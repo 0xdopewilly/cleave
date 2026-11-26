@@ -9,6 +9,7 @@ import Landing from './landing/Landing';
 
 // The app talks to Midnight (WASM ledger, proof provider, Lace), so it loads only when /app opens.
 const AppView = lazy(() => import('./app/AppView'));
+const Deck = lazy(() => import('./deck/Deck'));
 
 function useSmoothScroll() {
   useEffect(() => {
@@ -34,6 +35,14 @@ export function App() {
   const path = usePath();
   const onApp = path.startsWith('/app');
   useSmoothScroll();
+  if (path.startsWith('/deck'))
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense fallback={null}>
+          <Deck />
+        </Suspense>
+      </MotionConfig>
+    );
   return (
     <MotionConfig reducedMotion="user">
       <ChainViewProvider>
