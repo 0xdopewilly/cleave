@@ -209,7 +209,7 @@ export default function AppView() {
             </AnimatePresence>
           </ol>
           <p className="label feed-note">
-            Sandbox: the compiled Mutual contract running in this tab through compact-runtime. Same circuits, same asserts. No proofs, no
+            Sandbox: the compiled Cleave contract running in this tab through compact-runtime. Same circuits, same asserts. No proofs, no
             chain, no wallet.
           </p>
         </section>

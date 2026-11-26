@@ -29,7 +29,7 @@ export function Board() {
         </div>
         <div className="board">
           <div className="board-top label">
-            <span>Mutual · Midnight Preview</span>
+            <span>Cleave · Midnight Preview</span>
             <span className={`board-status is-${status}`}>
               <i aria-hidden /> {status === 'live' ? 'Live from the ledger' : status === 'pending' ? 'Connecting' : 'Awaiting Preview deployment'}
               {stats?.block ? ` · block ${stats.block.toLocaleString()}` : ''}
@@ -53,7 +53,7 @@ export function Board() {
 }
 
 const MANIFESTO =
-  'The first move should be free. Interest is information, and information leaks. We think the only fair way to find out whether someone wants what you want is to ask in a way that cannot be heard unless they are already asking back. That is all Mutual is: a sealed half, a silence that costs nothing, and a fit that only two people can see.';
+  'The first move should be free. Interest is information, and information leaks. We think the only fair way to find out whether someone wants what you want is to ask in a way that cannot be heard unless they are already asking back. That is all Cleave is: a sealed half, a silence that costs nothing, and a fit that only two people can see.';
 
 export function Manifesto() {
   return (
@@ -101,7 +101,7 @@ const NOTES = [
   },
   {
     q: 'Why Midnight?',
-    a: 'Because a Midnight contract can check a secret without seeing it. Every rule in Mutual is enforced in zero knowledge: membership, one half per person, and a match only if both sides sealed.',
+    a: 'Because a Midnight contract can check a secret without seeing it. Every rule in Cleave is enforced in zero knowledge: membership, one half per person, and a match only if both sides sealed.',
   },
   {
     q: 'What does the chain leave visible?',
@@ -154,7 +154,7 @@ export function Colophon({ contract = deployment.contract.address }: { contract?
     <footer className="colophon">
       <div className="wrap colophon-grid">
         <div className="colophon-mark">
-          <span className="wordmark colophon-word">MUTUAL</span>
+          <span className="wordmark colophon-word">CLEAVE</span>
         </div>
         <div className="colophon-cols">
           <div>

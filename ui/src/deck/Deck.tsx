@@ -32,7 +32,7 @@ function Slide({ n, kicker, children, night = false }: { n: number; kicker: stri
   return (
     <section className={`dk-slide${night ? ' night' : ''}`}>
       <header className="dk-top label">
-        <span>MUTUAL · {kicker}</span>
+        <span>CLEAVE · {kicker}</span>
         <span>{String(n).padStart(2, '0')} / 12</span>
       </header>
       <div className="dk-body">{children}</div>
@@ -88,7 +88,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
         <em>One-sided interest must be unprovable.</em>
       </h2>
       <p className="dk-lead">
-        The only fair way to ask is in a way that can’t be heard unless the other person is already asking back. Mutual makes
+        The only fair way to ask is in a way that can’t be heard unless the other person is already asking back. Cleave makes
         unreturned interest invisible to everyone: the target, the operator, the chain and us.
       </p>
     </Slide>
@@ -105,7 +105,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
           <p>Both post the tag, and two equal tags mean a match. But B can compute H(skB·pkX) for every member X and check the ledger, so B learns who likes them without committing.</p>
         </div>
         <div className="dk-card is-good">
-          <span className="label">Mutual</span>
+          <span className="label">Cleave</span>
           <p className="mono dk-code">E = e·G · tag = H(1, e·pkB)</p>
           <p>A stealth envelope only B can find. B learns a count, never a name. The match needs A’s proof that it authored E and that B answered it.</p>
         </div>

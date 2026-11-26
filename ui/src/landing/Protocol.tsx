@@ -8,7 +8,7 @@ const PROSE =
   'Every room where people choose each other has the same flaw: whoever moves first gives something away. The engineer who tells a rival company she is open has told her boss’s competitor. The founder who asks a fund for a term sheet has signalled that he needs one. The friend you would love to start a company with never says so, because a no would cost the friendship. So nobody asks, and good matches die in silence.';
 
 const PROSE_2 =
-  'Mutual removes the cost of asking. You seal your half. It sits on a public chain, yet nobody can read it, including the person you sealed it for. If they never seal theirs, nothing happens: no notification, no record anyone can read, no awkward silence. If they do, the halves fit, and only the two of you can tell.';
+  'Cleave removes the cost of asking. You seal your half. It sits on a public chain, yet nobody can read it, including the person you sealed it for. If they never seal theirs, nothing happens: no notification, no record anyone can read, no awkward silence. If they do, the halves fit, and only the two of you can tell.';
 
 const STEPS = [
   {
@@ -95,7 +95,7 @@ export function Protocol() {
                 checks the rules without learning the inputs.
               </li>
               <li>
-                <span className="mono">²</span> Mutual tells a member how many sealed halves are addressed to them, never by whom.
+                <span className="mono">²</span> Cleave tells a member how many sealed halves are addressed to them, never by whom.
               </li>
             </ol>
           </div>

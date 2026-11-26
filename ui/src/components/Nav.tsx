@@ -77,7 +77,7 @@ export function Nav({ onApp = false }: { onApp?: boolean }) {
               navigate('/');
             }}
           >
-            <span className="wordmark">MUTUAL</span>
+            <span className="wordmark">CLEAVE</span>
             <span className="label nav-issue">Nº 001</span>
           </a>
           {!onApp && (

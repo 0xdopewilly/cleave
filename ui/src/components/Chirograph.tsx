@@ -148,7 +148,7 @@ export function Chirograph({ progress, oneSided, onState }: Props) {
           <path d={geo.left} className="chiro-paper" />
           <g clipPath="url(#chiro-clip-l)">
             <text x="600" y="452" className="chiro-word">
-              MUTUAL
+              CLEAVE
             </text>
             <text x="64" y="96" className="chiro-small chiro-strong">
               PARTY A
@@ -176,7 +176,7 @@ export function Chirograph({ progress, oneSided, onState }: Props) {
           <path d={geo.right} className="chiro-paper chiro-paper-r" />
           <g clipPath="url(#chiro-clip-r)">
             <text x="600" y="452" className="chiro-word">
-              MUTUAL
+              CLEAVE
             </text>
             <text x="1136" y="96" className="chiro-small chiro-strong chiro-end">
               PARTY B

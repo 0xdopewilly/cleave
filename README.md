@@ -1,8 +1,10 @@
-# Mutual
+# Cleave
+
+*cleave (v.): to split apart; to cling together.*
 
 **Shoot your shot. If it isn't mutual, nobody ever knows.**
 
-Mutual is double-blind interest matching on [Midnight](https://midnight.network). You seal half of a signal for someone. It goes on a public chain, but nobody can read it, including the person it's for. If they never seal theirs, nothing ever happens. If they do, the two halves fit, and only the two of you can tell.
+Cleave is double-blind interest matching on [Midnight](https://midnight.network). You seal half of a signal for someone. It goes on a public chain, but nobody can read it, including the person it's for. If they never seal theirs, nothing ever happens. If they do, the two halves fit, and only the two of you can tell.
 
 The flagship room is **hiring**. You can tell three companies you're open, and your boss can never find out you looked. The same protocol works for co-founders, acquisitions ("would you sell?"), investors, and old colleagues who might want to work together again. These are all rooms where asking first costs something.
 
@@ -16,7 +18,7 @@ The flagship room is **hiring**. You can tell three companies you're open, and y
 
 The textbook approach gives both people the same Diffie-Hellman secret `s = skA·pkB = skB·pkA` and posts a tag `H(s)`. When both sides post it, it's a match. The problem is that **the target can compute `H(skB·pkX)` for every member X** and check whether the tag is already on the ledger. That reveals who likes them before they commit to anything. More generally, any scheme where the second signal alone completes the match leaks this way, because the target can simulate their own signal offline and check whether it would match.
 
-Mutual is built so that **the target learns how many people signalled them, never who**.
+Cleave is built so that **the target learns how many people signalled them, never who**.
 
 ## How it works
 
@@ -56,9 +58,9 @@ Timing correlation is possible: "an envelope appeared, then a respond followed".
 
 ## Midnight integration
 
-The contract is [`contract/mutual.compact`](contract/mutual.compact) (Compact 0.28, toolchain 0.36.1, ledger 9).
+The contract is [`contract/mutual.compact`](contract/mutual.compact) (Compact 0.28, toolchain 0.36.1, ledger 9). It keeps its working name, `mutual`, because its domain-separation tags are fixed on chain.
 
-| Midnight feature | How Mutual uses it |
+| Midnight feature | How Cleave uses it |
 |---|---|
 | **Dual ledger and witnesses** | Secret scalar, target, one-time key, slot and incoming entries are all witnesses. They never leave the device. Only tags, nullifiers, envelope points and match ids are `disclose`d. |
 | **Jubjub curve in-circuit** (`ecMulGenerator`, `ecMul`, `jubjubPointX/Y`) | Members are Jubjub keys. Envelopes are `e·G`. Shared points are computed in the circuit, so authorship and responses are *proven*, not trusted. |

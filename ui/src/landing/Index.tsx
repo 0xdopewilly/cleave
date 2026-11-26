@@ -44,7 +44,7 @@ export function IndexTable() {
             <span>Room</span>
             <span>Half A</span>
             <span>Half B</span>
-            <span>Why it needs Mutual</span>
+            <span>Why it needs Cleave</span>
           </div>
           <AnimatePresence initial={false} mode="popLayout">
             {rows.map((r) => (

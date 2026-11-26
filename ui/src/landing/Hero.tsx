@@ -38,12 +38,12 @@ export function Hero() {
   const cueOpacity = useTransform(scrollYProgress, [0.4, 0.55], [1, 0]);
 
   return (
-    <section ref={ref} className="hero" aria-label="Mutual">
+    <section ref={ref} className="hero" aria-label="Cleave">
       <div className="hero-sticky">
         <div className="wrap hero-grid">
           <div className="hero-copy">
             <p className="label hero-meta">
-              <Scramble text="VOL. I — ISSUE Nº 001 — FILED ON MIDNIGHT" duration={1100} delay={150} />
+              <Scramble text="CLEAVE, v. — TO SPLIT APART · TO CLING TOGETHER" duration={1100} delay={150} />
             </p>
             <h1 className="hero-title">
               <Line i={0}>Shoot your shot.</Line>
