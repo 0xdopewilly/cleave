@@ -1,137 +1,134 @@
-import { useCallback, useRef, useState } from 'react';
-import { motion, useScroll, useTransform } from 'motion/react';
-import { Chirograph, type ChiroState } from '../components/Chirograph';
-import { Scramble } from '../lib/Scramble';
-import { EASE_OUT } from '../lib/motion';
-import { navigate } from '../lib/router';
-import { scrollToHash } from '../components/Nav';
-import './hero.css';
+import { useEffect, useRef, useState } from 'react';
+import { animate, motion, useMotionValue, useMotionValueEvent, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react';
+import { useLedgerStats } from '../lib/stats';
+import { follow } from '../components/Nav';
+import { Arrow } from '../components/Brand';
+import { EASE_OUT, haptic, prefersReducedMotion } from '../lib/motion';
 
-function Line({ children, i, italic = false }: { children: string; i: number; italic?: boolean }) {
-  return (
-    <span className="hero-line">
-      <motion.span
-        className={italic ? 'serif-italic' : undefined}
-        initial={{ y: '108%' }}
-        animate={{ y: '0%' }}
-        transition={{ delay: 0.18 + i * 0.09, duration: 1.15, ease: EASE_OUT }}
-      >
-        {children}
-      </motion.span>
-    </span>
-  );
-}
-
-const CAPTION: Record<ChiroState, string> = {
-  apart: 'Their half: not present.',
-  mutual: 'It’s mutual.',
-  unrequited: 'Unrequited. Stored as a commitment. Revealed to: nobody.',
-};
+const LINES = [
+  { t: 'Shoot your shot.', dim: false },
+  { t: 'If it isn’t mutual,', dim: true },
+  { t: 'nobody ever knows.', dim: true },
+];
 
 export function Hero() {
   const ref = useRef<HTMLElement>(null);
-  const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] });
-  const [oneSided, setOneSided] = useState(false);
-  const [state, setState] = useState<ChiroState>('apart');
-  const onState = useCallback((s: ChiroState) => setState(s), []);
-  const cue = useTransform(scrollYProgress, [0, 0.46], [0, 1], { clamp: true });
-  const cueOpacity = useTransform(scrollYProgress, [0.4, 0.55], [1, 0]);
+  const { status, stats } = useLedgerStats();
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end start'] });
+
+  const go = (href: string) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    follow(href);
+  };
 
   return (
-    <section ref={ref} className="hero" aria-label="Cleave">
-      <div className="hero-sticky">
-        <div className="wrap hero-grid">
-          <div className="hero-copy">
-            <p className="label hero-meta">
-              <Scramble text="CLEAVE, v. — TO SPLIT APART · TO CLING TOGETHER" duration={1100} delay={150} />
-            </p>
-            <h1 className="hero-title">
-              <Line i={0}>Shoot your shot.</Line>
-              <Line i={1} italic>
-                If it isn’t mutual,
-              </Line>
-              <Line i={2} italic>
-                nobody ever knows.
-              </Line>
-            </h1>
-            <motion.p
-              className="hero-sub"
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.62, duration: 1, ease: EASE_OUT }}
-            >
-              Double-blind matching for jobs, co-founders and deals. Seal your half. If they never seal theirs, nothing happens, ever.
-              Not even the chain knows who you picked.
-            </motion.p>
-            <motion.div
-              className="hero-ctas"
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.74, duration: 1, ease: EASE_OUT }}
-            >
-              <a
-                className="btn solid"
-                href="/app"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate('/app');
-                }}
-              >
-                <span className="roll">
-                  <span>Seal a signal</span>
-                  <span aria-hidden>Seal a signal</span>
-                </span>
-                <span className="arrow">→</span>
-              </a>
-              <a
-                className="btn"
-                href="#how"
-                onClick={(e) => {
-                  e.preventDefault();
-                  scrollToHash('#how');
-                }}
-              >
-                <span className="roll">
-                  <span>Read the protocol</span>
-                  <span aria-hidden>Read the protocol</span>
-                </span>
-              </a>
-            </motion.div>
-          </div>
-
-          <motion.figure
-            className="hero-fig"
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.35, duration: 1.2, ease: EASE_OUT }}
-          >
-            <Chirograph progress={scrollYProgress} oneSided={oneSided} onState={onState} />
-            <figcaption className="hero-caption">
-              <span className="label">Fig. 1 — The chirograph</span>
-              <Scramble
-                as="span"
-                text={CAPTION[state]}
-                className={`hero-caption-state is-${state}`}
-                duration={600}
-                set="abcdefghijklmnopqrstuvwxyz"
-              />
-              <button type="button" className="hero-toggle" aria-pressed={oneSided} onClick={() => setOneSided((v) => !v)}>
-                <span className="hero-toggle-box" aria-hidden>
-                  {oneSided ? '■' : '□'}
-                </span>
-                <span className="label">Make it one-sided</span>
-              </button>
-            </figcaption>
-          </motion.figure>
-        </div>
-
-        <motion.div className="hero-cue" style={{ opacity: cueOpacity }} aria-hidden>
-          <span className="label">Scroll to bring their half</span>
-          <span className="hero-cue-track">
-            <motion.span className="hero-cue-fill" style={{ scaleX: cue }} />
-          </span>
+    <section className="hero" ref={ref}>
+      <div className="wrap hero-grid">
+        <motion.div className="hero-chip" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.05 }}>
+          <a className="chip" href="/app?mode=live" onClick={go('/app?mode=live')}>
+            <span className={`pulse-dot${status === 'live' ? '' : ' is-idle'}`} />
+            {status === 'live' && stats?.block ? (
+              <>
+                Live on Midnight Preview <span className="dim">· block {stats.block.toLocaleString()}</span>
+              </>
+            ) : (
+              'Live on Midnight Preview'
+            )}
+          </a>
         </motion.div>
+
+        <h1 className="display hero-h1" aria-label="Shoot your shot. If it isn’t mutual, nobody ever knows.">
+          {LINES.map((l, i) => (
+            <span className="line" key={i} aria-hidden>
+              <motion.span
+                className={l.dim ? 'dim' : undefined}
+                initial={{ y: '108%' }}
+                animate={{ y: '0%' }}
+                transition={{ duration: 1.15, ease: EASE_OUT, delay: 0.12 + i * 0.09 }}
+              >
+                {l.t}
+              </motion.span>
+            </span>
+          ))}
+        </h1>
+
+        <div className="hero-side">
+          <motion.p className="lead" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, ease: EASE_OUT, delay: 0.45 }}>
+            Cleave is double-blind matching on Midnight. Seal half a signal for someone. If they never seal theirs, it stays sealed for good. If they do, the
+            halves fit, and only the two of you can tell.
+          </motion.p>
+          <motion.div className="hero-ctas" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, ease: EASE_OUT, delay: 0.55 }}>
+            <a href="/app" className="btn solid lg" onClick={go('/app')}>
+              Launch app <Arrow />
+            </a>
+            <a href="/docs" className="btn lg" onClick={go('/docs')}>
+              Read the docs
+            </a>
+          </motion.div>
+        </div>
       </div>
+
+      <CleaveWord progress={scrollYProgress} />
     </section>
+  );
+}
+
+/**
+ * The wordmark, cut along its middle. The halves start apart and lock together as the hero scrolls away;
+ * the moment they meet, a vermilion seam runs the length of the cut. Everything here is transform and
+ * opacity on two layers, so it stays on the compositor.
+ */
+function CleaveWord({ progress }: { progress: MotionValue<number> }) {
+  const reduce = prefersReducedMotion();
+  const intro = useMotionValue(reduce ? 1 : 3.2);
+  const lockRaw = useTransform(progress, [0.04, 0.42], [0, 1], { clamp: true });
+  const lock = useSpring(lockRaw, { stiffness: 260, damping: 32, mass: 0.6 });
+  const [locked, setLocked] = useState(false);
+  const seamRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (reduce) return;
+    const c = animate(intro, 1, { duration: 1.6, ease: [0.16, 1, 0.3, 1], delay: 0.25 });
+    return () => c.stop();
+  }, [intro, reduce]);
+
+  // Offsets in em of the wordmark: the halves slide sideways and part a hair vertically.
+  const topX = useTransform([intro, lock] as MotionValue<number>[], ([i, l]: number[]) => `${-0.11 * i * (1 - l)}em`);
+  const botX = useTransform([intro, lock] as MotionValue<number>[], ([i, l]: number[]) => `${0.11 * i * (1 - l)}em`);
+  const topY = useTransform(lock, (l) => `${-0.018 * (1 - l)}em`);
+  const botY = useTransform(lock, (l) => `${0.018 * (1 - l)}em`);
+  const cutOpacity = useTransform(lock, [0.85, 1], [1, 0]);
+
+  useMotionValueEvent(lockRaw, 'change', (v) => {
+    if (v >= 0.995 && !locked) {
+      setLocked(true);
+      haptic(10);
+      const el = seamRef.current;
+      if (el && !reduce) {
+        el.animate(
+          [
+            { transform: 'scaleX(0)', opacity: 1 },
+            { transform: 'scaleX(1)', opacity: 1, offset: 0.55 },
+            { transform: 'scaleX(1)', opacity: 0 },
+          ],
+          { duration: 1100, easing: 'cubic-bezier(0.65, 0, 0.35, 1)' },
+        );
+      }
+    } else if (v < 0.9 && locked) setLocked(false);
+  });
+
+  return (
+    <div className={`cw${locked ? ' is-locked' : ''}`} aria-hidden>
+      <div className="cw-stage">
+        <motion.span className="cw-half cw-top" style={{ x: topX, y: topY }}>
+          Cleave
+        </motion.span>
+        <motion.span className="cw-half cw-bot" style={{ x: botX, y: botY }}>
+          Cleave
+        </motion.span>
+        <motion.span className="cw-cut" style={{ opacity: cutOpacity }} />
+        <span className="cw-seam" ref={seamRef} />
+      </div>
+    </div>
   );
 }

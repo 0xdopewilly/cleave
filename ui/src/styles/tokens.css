@@ -1,49 +1,90 @@
-/* Cleave design tokens: "Chirograph". Paper and ink. Vermilion only ever means "mutual". */
+/* Cleave design tokens.
+   Type: Funnel Display (headlines), Funnel Sans (text), Geist Mono (data).
+   Two themes, Day and Night, keyed on <html data-theme>. Vermilion only ever means "mutual". */
+
 :root {
-  --paper: #f1ece2;
-  --paper-2: #e6dfd1;
-  --hairline: #cfc7b6;
-  --ink: #121211;
-  --graphite: #5c5850;
-  --night: #0e0e0d;
-  --night-2: #1a1a18;
-  --night-text: #e9e4d8;
-  --night-line: #34322e;
-  --mutual: #ff4a1c;
+  --display: 'Funnel Display Variable', 'Funnel Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --sans: 'Funnel Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'Geist Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
-  --bg: var(--paper);
-  --fg: var(--ink);
-  --muted: var(--graphite);
-  --line: var(--hairline);
-  --panel: var(--paper-2);
+  --fs-hero: clamp(3rem, 1.2rem + 6.2vw, 7.4rem);
+  --fs-h2: clamp(2.25rem, 1.35rem + 3.1vw, 4.6rem);
+  --fs-h3: clamp(1.3rem, 1.1rem + 0.7vw, 1.75rem);
+  --fs-lead: clamp(1.12rem, 1.02rem + 0.35vw, 1.32rem);
+  --fs-body: 1.0625rem;
+  --fs-small: 0.9375rem;
+  --fs-label: 0.75rem;
 
-  --serif: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
-  --sans: 'Mona Sans Variable', ui-sans-serif, system-ui, sans-serif;
-  --mono: 'Martian Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace;
-  --sealed: 'Redaction 20', 'Martian Mono Variable', monospace;
-  --sealed-deep: 'Redaction 70', 'Martian Mono Variable', monospace;
-
-  --fs-hero: clamp(2.55rem, 0.9rem + 4.15vw, 5.6rem);
-  --fs-h2: clamp(2rem, 1.1rem + 3.2vw, 4.25rem);
-  --fs-h3: clamp(1.35rem, 1.1rem + 0.9vw, 1.9rem);
-  --fs-body: clamp(1.06rem, 0.98rem + 0.32vw, 1.28rem);
-  --fs-small: 0.94rem;
-  --fs-label: 0.68rem;
-
-  --gutter: clamp(16px, 3.2vw, 40px);
-  --maxw: 1360px;
-  --radius: 2px;
+  --gutter: clamp(16px, 3.6vw, 48px);
+  --maxw: 1320px;
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r-md: 16px;
+  --r-lg: 24px;
+  --r-pill: 999px;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-snap: cubic-bezier(0.2, 0.9, 0.1, 1.15);
+
+  --mutual: #ff4a1c;
 }
 
-/* Night sections (manifesto, app) flip the ink. */
-.night {
-  --bg: var(--night);
-  --fg: var(--night-text);
-  --muted: #8d877b;
-  --line: var(--night-line);
-  --panel: var(--night-2);
+/* ---------- Day ---------- */
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f4f1;
+  --bg-raised: #ffffff;
+  --bg-sunken: #eaeae5;
+  --bg-inverse: #0b0b0c;
+  --fg: #0b0b0c;
+  --fg-2: #4d4e53;
+  --fg-3: #8a8b90;
+  --fg-inverse: #f4f4f1;
+  --line: rgba(11, 11, 12, 0.09);
+  --line-2: rgba(11, 11, 12, 0.16);
+  --line-3: rgba(11, 11, 12, 0.32);
+  --accent: #ff4a1c;
+  --accent-soft: rgba(255, 74, 28, 0.1);
+  --on-accent: #ffffff;
+  --glass: rgba(244, 244, 241, 0.72);
+  --shadow-1: 0 1px 2px rgba(11, 11, 12, 0.05), 0 1px 1px rgba(11, 11, 12, 0.03);
+  --shadow-2: 0 12px 32px -12px rgba(11, 11, 12, 0.18), 0 2px 6px rgba(11, 11, 12, 0.05);
+  --shadow-3: 0 40px 80px -24px rgba(11, 11, 12, 0.28), 0 8px 24px -8px rgba(11, 11, 12, 0.1);
+  --code-bg: #ffffff;
+  --sel: #0b0b0c;
+  --sel-fg: #f4f4f1;
+}
+
+/* ---------- Night ---------- */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #09090a;
+  --bg-raised: #111113;
+  --bg-sunken: #161618;
+  --bg-inverse: #f4f4f1;
+  --fg: #ededee;
+  --fg-2: #a3a3aa;
+  --fg-3: #6c6c74;
+  --fg-inverse: #09090a;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-2: rgba(255, 255, 255, 0.13);
+  --line-3: rgba(255, 255, 255, 0.28);
+  --accent: #ff5a2e;
+  --accent-soft: rgba(255, 90, 46, 0.12);
+  --on-accent: #0b0b0c;
+  --glass: rgba(9, 9, 10, 0.66);
+  --shadow-1: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 40px -16px rgba(0, 0, 0, 0.7);
+  --shadow-3: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 48px 96px -32px rgba(0, 0, 0, 0.85);
+  --code-bg: #0e0e10;
+  --sel: #ededee;
+  --sel-fg: #09090a;
+}
+
+/* An always-inverted island (CTA bands, the app's seal sheet) regardless of theme. */
+.inverse {
+  --bg: var(--bg-inverse);
+  --fg: var(--fg-inverse);
 }

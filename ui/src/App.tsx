@@ -10,12 +10,13 @@ import Landing from './landing/Landing';
 // The app talks to Midnight (WASM ledger, proof provider, Lace), so it loads only when /app opens.
 const AppView = lazy(() => import('./app/AppView'));
 const Deck = lazy(() => import('./deck/Deck'));
+const Docs = lazy(() => import('./docs/Docs'));
 
 function useSmoothScroll() {
   useEffect(() => {
     // Smooth wheel scrolling on desktop only. Touch keeps native momentum, which is already ideal.
     if (!isFinePointer() || prefersReducedMotion()) return;
-    const lenis = new Lenis({ lerp: 0.105, wheelMultiplier: 0.95, smoothWheel: true });
+    const lenis = new Lenis({ lerp: 0.11, wheelMultiplier: 0.95, smoothWheel: true });
     (window as unknown as { __lenis?: Lenis }).__lenis = lenis;
     let raf = 0;
     const loop = (t: number) => {
@@ -31,9 +32,14 @@ function useSmoothScroll() {
   }, []);
 }
 
+function Page({ path }: { path: string }) {
+  if (path.startsWith('/app')) return <AppView />;
+  if (path.startsWith('/docs')) return <Docs />;
+  return <Landing />;
+}
+
 export function App() {
   const path = usePath();
-  const onApp = path.startsWith('/app');
   useSmoothScroll();
   if (path.startsWith('/deck'))
     return (
@@ -46,14 +52,10 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ChainViewProvider>
-        <Nav onApp={onApp} />
-        {onApp ? (
-          <Suspense fallback={<div className="app-loading label">Opening the ledger…</div>}>
-            <AppView />
-          </Suspense>
-        ) : (
-          <Landing />
-        )}
+        <Nav />
+        <Suspense fallback={<div className="route-loading" aria-busy="true" />}>
+          <Page path={path} />
+        </Suspense>
       </ChainViewProvider>
     </MotionConfig>
   );

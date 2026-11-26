@@ -1,182 +1,123 @@
-import { useRef, useState } from 'react';
-import { AnimatePresence, motion, useInView } from 'motion/react';
-import { SplitFlap } from '../components/SplitFlap';
-import { InkText } from '../components/InkText';
-import { useLedgerStats } from '../lib/stats';
-import { EASE_OUT } from '../lib/motion';
-import { navigate } from '../lib/router';
+import { useRef } from 'react';
+import { motion, useScroll, useTransform } from 'motion/react';
+import { follow } from '../components/Nav';
+import { Arrow, GitHubIcon, Mark, REPO } from '../components/Brand';
 import room from '../../../deployments/preview-room.json';
 
-export function Board() {
-  const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { once: true, margin: '0px 0px -20% 0px' });
-  const { status, stats } = useLedgerStats();
-  const v = (n: number | undefined) => (n === undefined ? '------' : String(n));
-  const rows = [
-    { k: 'Verified members', v: v(stats?.members) },
-    { k: 'Halves sealed', v: v(stats?.signals) },
-    { k: 'Mutuals revealed', v: v(stats?.matches), accent: true },
-    { k: 'One-sided signals revealed', v: '0', fixed: true },
-  ];
-  return (
-    <section className="section night board-section" id="board">
-      <div className="wrap" ref={ref}>
-        <div className="section-head">
-          <span className="label">§ 05 — The board</span>
-          <h2>
-            Departures, <em>arrivals.</em> Never names.
-          </h2>
-        </div>
-        <div className="board">
-          <div className="board-top label">
-            <span>Cleave · open room · Midnight Preview</span>
-            <span className={`board-status is-${status}`}>
-              <i aria-hidden /> {status === 'live' ? 'Live from the ledger' : status === 'pending' ? 'Connecting' : 'Awaiting Preview deployment'}
-              {stats?.block ? ` · block ${stats.block.toLocaleString()}` : ''}
-            </span>
-          </div>
-          {rows.map((r) => (
-            <div key={r.k} className="board-row">
-              <span className="board-k mono">{r.k}</span>
-              <SplitFlap value={r.v} start={inView} accent={r.accent} />
-              {r.fixed && <span className="label board-fixed">by construction</span>}
-            </div>
-          ))}
-          <p className="label board-note">
-            Counts are aggregates refreshed every 20 s. The board never shows single events, so it can’t be used to time anyone’s
-            move.
-          </p>
-        </div>
-      </div>
-    </section>
-  );
-}
+const go = (href: string) => (e: React.MouseEvent) => {
+  e.preventDefault();
+  follow(href);
+};
 
-const MANIFESTO =
-  'The first move should be free. Interest is information, and information leaks. We think the only fair way to find out whether someone wants what you want is to ask in a way that cannot be heard unless they are already asking back. That is all Cleave is: a sealed half, a silence that costs nothing, and a fit that only two people can see.';
-
-export function Manifesto() {
+export function Cta() {
   return (
-    <section className="section night manifesto-section">
+    <section className="cta-sec">
       <div className="wrap">
-        <span className="label">§ 06 — Manifesto</span>
-        <InkText text={MANIFESTO} className="manifesto" offset={['start 0.9', 'end 0.55']} />
-        <div className="manifesto-cta">
-          <a
-            className="btn manifesto-btn"
-            href="/app"
-            onClick={(e) => {
-              e.preventDefault();
-              navigate('/app');
-            }}
-          >
-            <span className="roll">
-              <span>Seal your first half</span>
-              <span aria-hidden>Seal your first half</span>
-            </span>
-            <span className="arrow">→</span>
-          </a>
+        <div className="cta inverse">
+          <div className="cta-copy">
+            <h2 className="h2">
+              Say it once.
+              <br />
+              <span className="dim">Only they can answer.</span>
+            </h2>
+            <p className="lead">Try it in your browser with the Sandbox, or bring Lace and seal a real half in the open room on Midnight Preview.</p>
+          </div>
+          <div className="cta-actions">
+            <a href="/app" className="btn lg cta-primary" onClick={go('/app')}>
+              Open the Sandbox <Arrow />
+            </a>
+            <a href="/app?mode=live" className="btn lg ghost cta-ghost" onClick={go('/app?mode=live')}>
+              Go live with Lace
+            </a>
+          </div>
+          <span className="cta-mark" aria-hidden>
+            <Mark size={340} />
+          </span>
         </div>
       </div>
     </section>
   );
 }
 
-const NOTES = [
+const COLS = [
   {
-    q: 'Is anything about me public?',
-    a: 'Your handle in the directory, because members need someone to pick. Beyond that, the chain records that some member made a move at some block. Never who, never for whom.',
+    h: 'Product',
+    l: [
+      { t: 'Sandbox', href: '/app' },
+      { t: 'Live room', href: '/app?mode=live' },
+      { t: 'Deck', href: '/deck' },
+    ],
   },
   {
-    q: 'Can the person I signal find out?',
-    a: 'They learn that someone sealed a half for them, nothing more. Only if they seal one back do the halves fit, and then you both know at the same moment.',
+    h: 'Docs',
+    l: [
+      { t: 'Quickstart', href: '/docs/quickstart' },
+      { t: 'How it works', href: '/docs/how-it-works' },
+      { t: 'Contract', href: '/docs/contract' },
+    ],
   },
   {
-    q: 'What stops spam and fishing?',
-    a: 'Each member has eight sealed halves, and each one needs a zero-knowledge proof of membership. You can seal only one half per person, and a nullifier enforces it without revealing who you are.',
-  },
-  {
-    q: 'Who decides who is a member?',
-    a: 'Each room has an operator who admits verified members: a recruiter network, a founder community, an alumni group. The operator sees the directory and nothing else.',
-  },
-  {
-    q: 'Why Midnight?',
-    a: 'Because a Midnight contract can check a secret without seeing it. Every rule in Cleave is enforced in zero knowledge: membership, one half per person, and a match only if both sides sealed.',
-  },
-  {
-    q: 'What does the chain leave visible?',
-    a: 'Which kind of action happened (seal, answer, confirm) and when. Not who acted, not who they picked. We say this plainly because privacy tools that overclaim do harm.',
+    h: 'Source',
+    l: [
+      { t: 'GitHub', href: REPO, ext: true },
+      { t: 'Contract source', href: `${REPO}/blob/main/contract/mutual.compact`, ext: true },
+      { t: 'Apache-2.0', href: `${REPO}/blob/main/LICENSE`, ext: true },
+    ],
   },
 ];
 
-export function Footnotes() {
-  const [open, setOpen] = useState<number | null>(0);
+export function Footer() {
+  const ref = useRef<HTMLElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start end', 'end end'] });
+  const y = useTransform(scrollYProgress, [0, 1], ['38%', '0%']);
+  const addr = room.contract.address as string;
   return (
-    <section className="section" id="notes">
-      <div className="wrap notes-grid">
-        <div>
-          <span className="label">Footnotes</span>
-          <h2 className="prose-title">
-            Questions, <em>answered plainly.</em>
-          </h2>
-        </div>
-        <div className="notes">
-          {NOTES.map((n, i) => (
-            <div key={n.q} className={`note${open === i ? ' is-open' : ''}`}>
-              <button className="note-q" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>
-                <span className="mono note-n">{String(i + 1).padStart(2, '0')}</span>
-                <span>{n.q}</span>
-                <span className="note-icon" aria-hidden />
-              </button>
-              <AnimatePresence initial={false}>
-                {open === i && (
-                  <motion.div
-                    className="note-a-wrap"
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.5, ease: EASE_OUT }}
-                  >
-                    <p className="note-a">{n.a}</p>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+    <footer className="footer" ref={ref}>
+      <div className="wrap">
+        <div className="foot-top">
+          <div className="foot-brand">
+            <a href="/" className="nav-brand" onClick={go('/')}>
+              <Mark /> <span>Cleave</span>
+            </a>
+            <p className="dim">
+              cleave (v.): to split apart; to cling together.
+              <br />
+              Double-blind matching on Midnight.
+            </p>
+            <a className="foot-gh" href={REPO} target="_blank" rel="noreferrer">
+              <GitHubIcon /> 0xdopewilly/cleave
+            </a>
+          </div>
+          {COLS.map((c) => (
+            <div key={c.h} className="foot-col">
+              <span className="label">{c.h}</span>
+              <ul>
+                {c.l.map((l) => (
+                  <li key={l.t}>
+                    {'ext' in l && l.ext ? (
+                      <a className="ulink" href={l.href} target="_blank" rel="noreferrer">
+                        {l.t}
+                      </a>
+                    ) : (
+                      <a className="ulink" href={l.href} onClick={go(l.href)}>
+                        {l.t}
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </div>
           ))}
         </div>
+        <div className="foot-meta mono">
+          <span>
+            Open room {addr.slice(0, 10)}…{addr.slice(-6)} · Midnight Preview
+          </span>
+          <span>Built for the Midnight Buildathon, Wave 3</span>
+        </div>
       </div>
-    </section>
-  );
-}
-
-export function Colophon({ contract = room.contract.address as string }: { contract?: string }) {
-  return (
-    <footer className="colophon">
-      <div className="wrap colophon-grid">
-        <div className="colophon-mark">
-          <span className="wordmark colophon-word">CLEAVE</span>
-        </div>
-        <div className="colophon-cols">
-          <div>
-            <span className="label">Colophon</span>
-            <p>Set in Newsreader, Martian Mono, Mona Sans and Redaction. Printed on Midnight Preview.</p>
-          </div>
-          <div>
-            <span className="label">Contract</span>
-            <p className="mono colophon-addr">{contract}</p>
-            <p className="label">Open room · Midnight Preview · block {Number(room.contract.blockHeight).toLocaleString()}</p>
-          </div>
-          <div>
-            <span className="label">Source</span>
-            <p>
-              <a href="https://github.com/0xdopewilly/cleave">github.com/0xdopewilly/cleave</a> · Apache-2.0
-            </p>
-          </div>
-          <div>
-            <span className="label">Built on</span>
-            <p>Midnight · Compact · zero-knowledge proofs</p>
-          </div>
-        </div>
+      <div className="foot-word" aria-hidden>
+        <motion.span style={{ y }}>Cleave</motion.span>
       </div>
     </footer>
   );
