@@ -44,6 +44,28 @@ function Step({ n, state, title, children }: { n: number; state: StepState; titl
   );
 }
 
+function CopyLine({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="ob-copy mono"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setDone(true);
+          window.setTimeout(() => setDone(false), 1600);
+        } catch {
+          /* clipboard blocked */
+        }
+      }}
+    >
+      <span className="ob-copy-t">{text}</span>
+      <span className="ob-copy-b">{done ? 'Copied' : 'Copy'}</span>
+    </button>
+  );
+}
+
 function readLast() {
   try {
     return localStorage.getItem(LAST) ?? '';
@@ -236,7 +258,11 @@ export function Onboard({
           <Step n={2} state={s2} title={wallet === 'connected' ? 'Wallet connected' : 'Connect your wallet'}>
             {s2 === 'doing' && (
               <>
-                <p className="ob-step-d">Lace pays the fees and proves each move. In Lace’s settings, set the proof server to Local (localhost:6300).</p>
+                <p className="ob-step-d">
+                  Lace pays the fees. Your proofs are made on your own computer, so your secrets never leave it: run Midnight’s proof server, then in Lace set
+                  Settings › Midnight › Proof server to Local (localhost:6300).
+                </p>
+                <CopyLine text="docker run -d -p 127.0.0.1:6300:6300 midnightntwrk/proof-server:9.0.2" />
                 <div className="ob-row">
                   <button className="btn solid sm" type="button" onClick={() => engine?.connect?.()} disabled={wallet === 'connecting' || !engine}>
                     {wallet === 'connecting' ? (
