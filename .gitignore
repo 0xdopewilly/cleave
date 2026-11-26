@@ -5,3 +5,7 @@ dist/
 # Compiler output. Regenerate it with `npm run compile`. The UI build copies
 # keys/ and zkir/ from here.
 contract/managed/
+# Wallet sync cache, members' private state and the private-state store. Secrets.
+.wallet-state/
+.mutual-state/
+midnight-level-db/
