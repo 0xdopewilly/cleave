@@ -52,8 +52,37 @@ export function LivePanel({ engine, view, onMutual }: { engine: Engine | null; v
     }
   };
 
+  // Lace is a desktop browser extension, so on a phone the honest move is to watch the room and hand off the link.
+  const onPhone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
   let body: React.ReactNode;
-  if (live.wallet === 'no-wallet') {
+  if (live.wallet === 'no-wallet' && onPhone) {
+    const link = `${window.location.origin}/app?mode=live`;
+    body = (
+      <>
+        <p className="live-title">You’re watching the open room live.</p>
+        <p className="live-note">
+          The room below is read straight from Midnight Preview. Sealing needs the Lace wallet, which runs in desktop Chrome or Edge. Open this page on a
+          computer to take part, or try the full flow right here in Sandbox.
+        </p>
+        <div className="live-actions">
+          <button
+            className="btn solid"
+            onClick={async () => {
+              try {
+                if (navigator.share) await navigator.share({ title: 'Cleave · live room', url: link });
+                else await navigator.clipboard.writeText(link);
+              } catch {
+                /* share sheet dismissed */
+              }
+            }}
+          >
+            Send to my computer <Arrow />
+          </button>
+        </div>
+      </>
+    );
+  } else if (live.wallet === 'no-wallet') {
     body = (
       <>
         <p className="live-title">Live mode needs the Lace wallet.</p>

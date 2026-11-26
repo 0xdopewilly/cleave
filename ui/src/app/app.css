@@ -158,7 +158,7 @@
   position: relative;
   display: inline-flex;
   overflow: hidden;
-  vertical-align: bottom;
+  vertical-align: text-bottom;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
@@ -1361,4 +1361,196 @@
 /* Show chain: avatars stay discs, just sealed solid like the rest. */
 html[data-chain='on'] .app-ava[data-seal] {
   border-radius: 50%;
+}
+
+/* ---------- phone app: compact header, one panel at a time, bottom tab bar ---------- */
+
+.app.is-mobile {
+  padding-top: calc(84px + env(safe-area-inset-top));
+  padding-bottom: calc(112px + env(safe-area-inset-bottom));
+}
+
+.m-head {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 16px;
+}
+.m-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.m-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  font-size: 0.7rem;
+  color: var(--fg-2);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  white-space: nowrap;
+}
+.m-title-wrap {
+  position: relative;
+  height: 2.6rem;
+  overflow: hidden;
+}
+.m-title {
+  position: absolute;
+  inset: 0 auto auto 0;
+  font-size: 2.4rem;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.m-head .mode-switch {
+  min-width: 0;
+  border-radius: 13px;
+}
+.m-head .mode-opt {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 8px;
+}
+.m-head .mode-opt-d {
+  font-size: 0.62rem;
+}
+.m-head .app-tools {
+  justify-content: space-between;
+}
+
+.m-panel {
+  display: grid;
+  gap: 12px;
+  will-change: transform, opacity;
+}
+.m-panel .live-panel {
+  margin-bottom: 0;
+}
+.m-panel .dir-head {
+  display: none;
+}
+.m-panel .feed {
+  margin-top: 0;
+}
+.m-panel .feed-head > div:first-child {
+  display: none;
+}
+.m-panel .feed-head {
+  padding-bottom: 4px;
+}
+.m-empty {
+  padding: 28px 18px;
+  text-align: center;
+  color: var(--fg-2);
+  background: var(--bg-raised);
+  border: 1px dashed var(--line-2);
+  border-radius: var(--r-md);
+}
+
+.you-strip {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px 11px 12px;
+  text-align: left;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-1);
+  transition: transform 0.2s var(--ease-out);
+}
+.you-strip:active {
+  transform: scale(0.985);
+}
+.you-strip-t b {
+  display: block;
+  font-weight: 500;
+  font-size: 0.98rem;
+}
+.you-strip-t > span {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--fg-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.you-strip-go {
+  color: var(--fg-3);
+}
+
+.tabbar {
+  position: fixed;
+  z-index: 70;
+  left: 12px;
+  right: 12px;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  height: 64px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: var(--shadow-3);
+}
+.tab {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  border-radius: 16px;
+  color: var(--fg-3);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  isolation: isolate;
+  transition: color 0.3s;
+  touch-action: manipulation;
+}
+.tab.is-on {
+  color: var(--fg);
+}
+.tab-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--fg) 8%, transparent);
+}
+.tab-ico {
+  display: grid;
+  transition: transform 0.25s var(--ease-snap);
+}
+.tab:active .tab-ico {
+  transform: scale(0.86);
+}
+.tab-dot {
+  position: absolute;
+  top: 8px;
+  left: calc(50% + 7px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-raised);
+}
+
+.live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

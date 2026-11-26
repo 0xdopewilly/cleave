@@ -2,7 +2,7 @@
 
 .site-nav {
   position: fixed;
-  top: 10px;
+  top: calc(10px + env(safe-area-inset-top));
   left: 0;
   right: 0;
   z-index: 60;
@@ -214,7 +214,7 @@
 
 .nav-sheet {
   position: absolute;
-  top: 72px;
+  top: calc(72px + env(safe-area-inset-top));
   left: max(10px, calc(var(--gutter) - 14px));
   right: max(10px, calc(var(--gutter) - 14px));
   pointer-events: auto;
