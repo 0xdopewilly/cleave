@@ -5,6 +5,7 @@ import { InkText } from '../components/InkText';
 import { useLedgerStats } from '../lib/stats';
 import { EASE_OUT } from '../lib/motion';
 import { navigate } from '../lib/router';
+import deployment from '../../../deployments/preview.json';
 
 export function Board() {
   const ref = useRef<HTMLDivElement>(null);
@@ -148,7 +149,7 @@ export function Footnotes() {
   );
 }
 
-export function Colophon({ contract }: { contract?: string }) {
+export function Colophon({ contract = deployment.contract.address }: { contract?: string }) {
   return (
     <footer className="colophon">
       <div className="wrap colophon-grid">
@@ -162,7 +163,8 @@ export function Colophon({ contract }: { contract?: string }) {
           </div>
           <div>
             <span className="label">Contract</span>
-            <p className="mono colophon-addr">{contract ?? 'Deploying to Preview'}</p>
+            <p className="mono colophon-addr">{contract}</p>
+            <p className="label">Midnight Preview · block {deployment.contract.blockHeight.toLocaleString()}</p>
           </div>
           <div>
             <span className="label">Source</span>
