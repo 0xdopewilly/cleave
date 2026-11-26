@@ -1,0 +1,142 @@
+{
+  "network": "preview",
+  "networkId": "preview",
+  "members": [
+    {
+      "handle": "alice",
+      "publicKey": {
+        "x": "0x1179cddf3129b376df8a14baf4a8c7d92b653f63301580a51ff63ad511125c7",
+        "y": "0x46a7f07da350487b2c767e55d252d3e26bde49feb07575516a0a8e982d8a56aa"
+      },
+      "admitTx": "06b34dfe68f397fa307765a1c54ff7a2cb8643fd3e0265a5350ebab87b60b0fc"
+    },
+    {
+      "handle": "acme",
+      "publicKey": {
+        "x": "0xa6f52faa8c4035a3be9f0c055a4a450669e9612d4bb3becffe0630faef41ee4",
+        "y": "0x14531623387527c8fd9d741faa07f4b2dec072a39f8b9fe250fccdcba65a91a1"
+      },
+      "admitTx": "33b8ef263b2095d0b094c34913850fbf8d4a2964f10fbf264585dc73469b0cdb"
+    },
+    {
+      "handle": "bob",
+      "publicKey": {
+        "x": "0x2a0ea0e7d07f86f92fed4be6410c3cf5ecbf519c5ca6f9d6d0d109eec34f47e6",
+        "y": "0x28e565ef893018d9c47f189131d6ec088bf992f90a11be090344445823e12a96"
+      },
+      "admitTx": "bad6b19e7f8cdf0b7b4b4ca64c43ea674eb5fd747458acb1a34ef0204275d4a7"
+    },
+    {
+      "handle": "globex",
+      "publicKey": {
+        "x": "0x59017f73cf5e58c6c0c518a3aea18f0c591a948511c0c3c6438be247f39f8b33",
+        "y": "0x72c9de5dac3c129dbc7fd3db7f3698ab2b5db7efad7eee9898b711a85375aee8"
+      },
+      "admitTx": "a9fc96e510ffda8fcff59682fe34066d89038e4ce21015b42d1029f30baf1be3"
+    },
+    {
+      "handle": "carol",
+      "publicKey": {
+        "x": "0x1162920da8dadde587b84ad4f89a9d81c023e42a86fe6b841f9206c1f88af5af",
+        "y": "0x3fb0b96f4c80583d3e1bc050d01ec3e859f427950a394a1eaccd3be62f3e92bc"
+      },
+      "admitTx": "21283c5b1ab0753f3f05e1c3cd275f6a92fe24f23c3fd8b3bf813611815b2e7d"
+    }
+  ],
+  "contract": {
+    "address": "84310b583f518243f5fe11c5b8c2a9ddc5af4362241264ac61a931f7c982472a",
+    "txId": "000e952144e5d73e9cf61555e17a2ded307d697b85076243518217cf4177b329eb",
+    "txHash": "346e7d76ef0a19e51fd02d6118fd4fa2666fa67d96c9366308c00b4f9256b8dd",
+    "blockHeight": 277474,
+    "blockHash": "a8c6be2876d98348d51a17968df35870fbe694ada49709389d07d9e469a639b1",
+    "deployer": "mn_addr_preview18fw0dt5742kxx2wxz8k6c5t7a6f0a0p0jx0styyfuyzsn5c5h7hsxr5a2p",
+    "deployedAt": "2026-11-26T08:23:39.354Z",
+    "deployMs": 22952
+  },
+  "e2e": {
+    "runAt": "2026-11-26T08:27:56.903Z",
+    "steps": [
+      {
+        "circuit": "signal",
+        "as": "alice",
+        "txId": "00c0ae469c7475b26f8190130c02649c15be9be17c232194025ea02684193fabcf",
+        "txHash": "3abc4ab81f6ca8a23b43ac392bae2b293ba3dbede96a0db6d95219d7ee9b8c9c",
+        "blockHeight": 277509,
+        "provingMs": 6536,
+        "totalMs": 26816,
+        "note": "alice signals acme"
+      },
+      {
+        "circuit": "signal",
+        "as": "acme",
+        "txId": "001e8ee32aeda6409bdcd7d9861493a1199c8d80739105a2b9167b495d3e590ea5",
+        "txHash": "9355d771c619bfaa4c222539e283130a202180d583636c43dcf53d597287b779",
+        "blockHeight": 277513,
+        "provingMs": 5635,
+        "totalMs": 23922,
+        "note": "acme signals alice (and answers her entry)"
+      },
+      {
+        "circuit": "confirm",
+        "as": "alice",
+        "txId": "001c69c7115b1f3912856832bd43247a477393621bf92c6418a07da52d148cec9f",
+        "txHash": "8da10d944ca5931cadcdc8f7e3fc9d0e5e96c32e59fe529fdf5dbac8af5395ce",
+        "blockHeight": 277517,
+        "provingMs": 3182,
+        "totalMs": 23951,
+        "note": "alice confirms"
+      }
+    ],
+    "checks": [
+      {
+        "name": "one-sided: no match yet",
+        "ok": true
+      },
+      {
+        "name": "acme sees one more admirer",
+        "ok": true,
+        "detail": "0 → 1"
+      },
+      {
+        "name": "carol sees nothing new",
+        "ok": true
+      },
+      {
+        "name": "new ledger values carry no member key",
+        "ok": true,
+        "detail": "9 new values"
+      },
+      {
+        "name": "acme has an unanswered entry to answer",
+        "ok": true,
+        "detail": "1 unanswered"
+      },
+      {
+        "name": "alice has a confirm pending",
+        "ok": true,
+        "detail": "[\"confirm\"]"
+      },
+      {
+        "name": "match visible to alice",
+        "ok": true
+      },
+      {
+        "name": "match visible to acme",
+        "ok": true
+      },
+      {
+        "name": "carol cannot see it",
+        "ok": true
+      },
+      {
+        "name": "acme has nothing left to do",
+        "ok": true
+      },
+      {
+        "name": "forged confirm rejected",
+        "ok": true,
+        "detail": "failed assert: No such signal"
+      }
+    ]
+  }
+}
