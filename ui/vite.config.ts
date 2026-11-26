@@ -1,10 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import wasm from 'vite-plugin-wasm';
 import topLevelAwait from 'vite-plugin-top-level-await';
 
+const here = path.dirname(fileURLToPath(import.meta.url));
+const nm = (p: string) => path.resolve(here, 'node_modules', p);
+
 export default defineConfig({
+  resolve: {
+    // The contract bindings and SDK live one level up (../contract, ../src) and
+    // import the runtime by bare name. Resolve those names to this package.
+    alias: {
+      '@midnight-ntwrk/compact-runtime': nm('@midnight-ntwrk/compact-runtime'),
+      '@midnightntwrk/onchain-runtime-v4': nm('@midnightntwrk/onchain-runtime-v4'),
+    },
+  },
   build: {
     target: 'esnext',
     cssCodeSplit: true,
@@ -26,5 +39,5 @@ export default defineConfig({
     esbuildOptions: { target: 'esnext' },
     exclude: ['@midnightntwrk/ledger-v9', '@midnightntwrk/onchain-runtime-v4', '@midnight-ntwrk/midnight-js-protocol'],
   },
-  server: { port: 5173, host: true },
+  server: { port: 5173, host: true, fs: { allow: [path.resolve(here, '..')] } },
 });

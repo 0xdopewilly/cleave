@@ -64,7 +64,7 @@ export function Nav({ onApp = false }: { onApp?: boolean }) {
   return (
     <>
       <motion.header
-        className={`nav${solid ? ' is-solid' : ''}`}
+        className={`nav${solid ? ' is-solid' : ''}${onApp ? ' night' : ''}`}
         animate={{ y: hidden ? '-100%' : '0%' }}
         transition={{ duration: 0.5, ease: EASE_OUT }}
       >
@@ -121,7 +121,7 @@ export function Nav({ onApp = false }: { onApp?: boolean }) {
       <AnimatePresence>
         {open && (
           <motion.div
-            className="nav-sheet"
+            className={`nav-sheet${onApp ? ' night' : ''}`}
             initial={{ clipPath: 'inset(0 0 100% 0)' }}
             animate={{ clipPath: 'inset(0 0 0% 0)' }}
             exit={{ clipPath: 'inset(0 0 100% 0)' }}

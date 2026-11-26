@@ -5,9 +5,14 @@
   height: 64px;
   display: flex;
   align-items: center;
+  color: var(--fg);
   transition:
     background-color 0.4s var(--ease-out),
     box-shadow 0.4s var(--ease-out);
+}
+
+.nav.night:not(.is-solid) {
+  background: transparent;
 }
 
 .nav.is-solid {

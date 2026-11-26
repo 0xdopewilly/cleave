@@ -93,12 +93,12 @@
   fill: var(--graphite);
 }
 
+/* No non-scaling-stroke here: it breaks the pathLength dash maths, and the draw-on would stop short. */
 .chiro-seam {
   fill: none;
   stroke: var(--mutual);
-  stroke-width: 3.2;
+  stroke-width: 5;
   stroke-linejoin: miter;
-  vector-effect: non-scaling-stroke;
 }
 
 .chiro-marks circle,
