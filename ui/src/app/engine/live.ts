@@ -388,7 +388,7 @@ export class LiveEngine implements Engine {
         fp: `${d.publicKey.x.toString(16).padStart(8, '0').slice(0, 4)}·${d.publicKey.y.toString(16).slice(-4)}`,
         isYou,
         youSealed: !isYou && M.alreadySignalled(l, this.sk, d.publicKey),
-        mutual: !isYou && M.isMatched(l, this.sk, d.publicKey),
+        mutual: !isYou && M.isMutual(l, this.sk, d.publicKey),
       };
     });
     const joined = live.joined;
@@ -649,7 +649,7 @@ export class LiveEngine implements Engine {
       const r = await this.sync();
       await this.refresh();
       if (r.mutualWith) return r;
-      return this.l && M.isMatched(this.l, this.sk, entry.publicKey) ? { mutualWith: target } : {};
+      return this.l && M.isMutual(this.l, this.sk, entry.publicKey) ? { mutualWith: target } : {};
     } finally {
       this.stage = null;
     }

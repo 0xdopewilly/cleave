@@ -90,6 +90,15 @@ export const alreadySignalled = (ledger: Ledger, sk: bigint, target: JubjubPoint
 export const isMatched = (ledger: Ledger, sk: bigint, them: JubjubPoint): boolean =>
   ledger.matches.member(pureCircuits.matchId(pairSecret(sk, them)));
 
+/**
+ * Whether this member and `them` are mutual, as an honest client must decide it: a match id is on
+ * chain AND this member really signalled them. In contract v1 a dishonest member can forge the
+ * target's answer and record a one-sided match id (see the test "a forged one-sided match"); this
+ * check keeps that record from ever being shown as mutual to the person who never sealed.
+ */
+export const isMutual = (ledger: Ledger, sk: bigint, them: JubjubPoint): boolean =>
+  alreadySignalled(ledger, sk, them) && isMatched(ledger, sk, them);
+
 /** Whether `them` has answered our signal, so that `confirm` will succeed. */
 export function canConfirm(ledger: Ledger, sk: bigint, sig: OutgoingSignal): boolean {
   const p = pureCircuits.dh(sig.target, sig.ephemeral);

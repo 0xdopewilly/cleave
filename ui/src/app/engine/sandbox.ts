@@ -172,7 +172,7 @@ export class SandboxEngine implements Engine {
       fp: fp(s.pk),
       isYou: s.handle === this.me,
       youSealed: s.handle !== this.me && M.alreadySignalled(l, me.sk, s.pk),
-      mutual: s.handle !== this.me && M.isMatched(l, me.sk, s.pk),
+      mutual: s.handle !== this.me && M.isMutual(l, me.sk, s.pk),
     }));
     return {
       ready: true,
@@ -286,7 +286,7 @@ export class SandboxEngine implements Engine {
       // Every other member's device syncs. If the target had sealed for us, their client confirms the match.
       for (const s of this.seats.values()) if (s.handle !== me.handle) await this.syncSeat(s);
       await this.syncSeat(me);
-      const mutual = M.isMatched(this.sim.ledger(), me.sk, them.pk);
+      const mutual = M.isMutual(this.sim.ledger(), me.sk, them.pk);
       return mutual ? { mutualWith: target } : {};
     } finally {
       this.busy = false;

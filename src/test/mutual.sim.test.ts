@@ -252,6 +252,35 @@ describe('mutual interest becomes a match for the pair only', () => {
     expect(l.matchCount).toBe(1n);
   });
 
+  it('a forged one-sided match (contract v1 limit) is never shown as mutual to the person who never sealed', async () => {
+    const { sim, m } = await setup(['a', 'b']);
+    const [a, b] = [m['a']!, m['b']!];
+    // A seals for B and, in the same transaction, smuggles a fake "incoming" point
+    // x = (e / skA)·pkB, so that skA·x = e·pkB: the answer only B should be able to post.
+    const prepared = M.prepareSignal(a.ps, sim.ledger(), b.pk);
+    const e = prepared.call!.ephemeral;
+    const inv = (k: bigint) => {
+      let [r, base, ex] = [1n, k % M.JUBJUB_ORDER, M.JUBJUB_ORDER - 2n];
+      while (ex > 0n) {
+        if (ex & 1n) r = (r * base) % M.JUBJUB_ORDER;
+        base = (base * base) % M.JUBJUB_ORDER;
+        ex >>= 1n;
+      }
+      return r;
+    };
+    const forged = pureCircuits.dh(b.pk, (e * inv(a.sk)) % M.JUBJUB_ORDER);
+    const incoming = [forged, ...prepared.call!.incoming.slice(1)];
+    await act(sim, a, { ...prepared, call: { ...prepared.call!, incoming } }, 'signal');
+    await act(sim, a, M.prepareConfirm(a.ps, a.ps.outgoing[0]!), 'confirm');
+
+    const l = sim.ledger();
+    // v1 accepts the record: a match id exists for the pair although B never sealed...
+    expect(M.alreadySignalled(l, b.sk, a.pk)).toBe(false);
+    expect(M.isMatched(l, b.sk, a.pk)).toBe(true);
+    // ...but an honest client never calls it mutual, because B did not seal for A.
+    expect(M.isMutual(l, b.sk, a.pk)).toBe(false);
+  });
+
   it('answers to strangers are noise: C → B with B → A does not match anyone', async () => {
     const { sim, m } = await setup(['a', 'b', 'c']);
     const [a, b, c] = [m['a']!, m['b']!, m['c']!];
