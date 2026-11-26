@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { useEngine } from './engine/useEngine';
+import { useEngine, type EngineMode } from './engine/useEngine';
+import { LivePanel } from './LivePanel';
 import type { DirectoryRow, SealStage } from './engine/types';
 import { SealSheet } from './SealSheet';
 import { Reveal } from './Reveal';
@@ -26,15 +27,47 @@ function Glyph({ row }: { row: DirectoryRow }) {
 }
 
 export default function AppView() {
-  const { engine, view, error } = useEngine();
+  const [mode, setModeState] = useState<EngineMode>(() =>
+    new URLSearchParams(window.location.search).get('mode') === 'live' ? 'live' : 'sandbox',
+  );
+  const setMode = (m: EngineMode) => {
+    setModeState(m);
+    const u = new URL(window.location.href);
+    if (m === 'live') u.searchParams.set('mode', 'live');
+    else u.searchParams.delete('mode');
+    window.history.replaceState({}, '', u.pathname + u.search);
+  };
+  const { engine, view, error } = useEngine(mode);
   const [target, setTarget] = useState<DirectoryRow | null>(null);
   const [reveal, setReveal] = useState<string | null>(null);
+  const isLive = mode === 'live';
+  const joined = !isLive || !!view.live?.joined;
+
+  // On Live, a match usually lands after the other side acts, not inside seal().
+  // So watch our own mutuals and reveal each new one once.
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!isLive || !view.ready || !view.live?.joined) return;
+    if (seen.current === null) {
+      seen.current = new Set(view.matches);
+      return;
+    }
+    for (const m of view.matches) {
+      if (!seen.current.has(m)) {
+        seen.current.add(m);
+        setReveal(m);
+      }
+    }
+  }, [isLive, view.ready, view.matches, view.live?.joined]);
 
   const onSeal = useCallback(
     async (t: string, stage: (s: SealStage) => void) => {
       if (!engine) throw new Error('Not ready');
       const r = await engine.seal(t, stage);
-      if (r.mutualWith) window.setTimeout(() => setReveal(r.mutualWith!), 450);
+      if (r.mutualWith) {
+        seen.current?.add(r.mutualWith);
+        window.setTimeout(() => setReveal(r.mutualWith!), 450);
+      }
       return r;
     },
     [engine],
@@ -47,22 +80,30 @@ export default function AppView() {
       <div className="wrap">
         <header className="app-head">
           <div>
-            <span className="label">Room 01 — Hiring · Sandbox</span>
+            <span className="label">Room 01 — Hiring · {isLive ? 'Live on Midnight Preview' : 'Sandbox'}</span>
             <h1 className="app-title">
               The <em>directory.</em>
             </h1>
           </div>
           <div className="app-head-side">
-            <span className="mode-pill">
-              <i /> Sandbox · real contract, in this tab
-            </span>
-            <button className="label app-reset" onClick={() => engine?.reset()} disabled={!view.ready || view.busy}>
-              Reset room ↺
-            </button>
+            <div className="mode-switch" role="tablist" aria-label="Mode">
+              {(['sandbox', 'live'] as const).map((m) => (
+                <button key={m} role="tab" aria-selected={mode === m} className={`mode-opt${mode === m ? ' is-on' : ''}`} onClick={() => setMode(m)}>
+                  {mode === m && <motion.span layoutId="mode-pill" className="mode-opt-bg" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
+                  <span>{m === 'sandbox' ? 'Sandbox · in this tab' : 'Live · Preview + Lace'}</span>
+                </button>
+              ))}
+            </div>
+            {!isLive && (
+              <button className="label app-reset" onClick={() => engine?.reset()} disabled={!view.ready || view.busy}>
+                Reset room ↺
+              </button>
+            )}
           </div>
         </header>
 
-        {error && <p className="app-error mono">Couldn’t start the contract runtime: {error}</p>}
+        {error && <p className="app-error mono">Couldn’t start {isLive ? 'Live mode' : 'the contract runtime'}: {error}</p>}
+        {isLive && <LivePanel engine={engine} view={view} onMutual={(h) => (seen.current?.add(h), setReveal(h))} />}
 
         <div className="app-grid">
           <aside className="app-side">
@@ -105,6 +146,7 @@ export default function AppView() {
               </div>
             </section>
 
+            {!isLive && (
             <section className="card seats-card">
               <span className="label">Act as · sandbox only</span>
               <p className="seats-note">Every seat’s device lives in this tab, so you can play both sides. On Preview you hold one key.</p>
@@ -119,6 +161,7 @@ export default function AppView() {
                 </div>
               </LayoutGroup>
             </section>
+            )}
           </aside>
 
           <section className="app-main">
@@ -160,7 +203,7 @@ export default function AppView() {
                     ) : r.youSealed ? (
                       <span className="dir-status">Sealed</span>
                     ) : (
-                      <button className="seal-btn" onClick={() => setTarget(r)} disabled={view.busy || view.slotsLeft === 0}>
+                      <button className="seal-btn" onClick={() => setTarget(r)} disabled={view.busy || view.slotsLeft === 0 || !joined}>
                         Seal <span aria-hidden>→</span>
                       </button>
                     )}
@@ -209,8 +252,9 @@ export default function AppView() {
             </AnimatePresence>
           </ol>
           <p className="label feed-note">
-            Sandbox: the compiled Cleave contract running in this tab through compact-runtime. Same circuits, same asserts. No proofs, no
-            chain, no wallet.
+            {isLive
+              ? 'Live: Cleave’s open room on Midnight Preview, read from the indexer every few seconds. Each move is a real zero-knowledge proof and a real transaction.'
+              : 'Sandbox: the compiled Cleave contract running in this tab through compact-runtime. Same circuits, same asserts. No proofs, no chain, no wallet.'}
           </p>
         </section>
       </div>

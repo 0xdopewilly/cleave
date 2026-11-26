@@ -6,6 +6,7 @@
 import { ContractState } from '@midnightntwrk/onchain-runtime-v4';
 import { ledger, type Ledger } from '../../../contract/managed/mutual/contract/index.js';
 import deployment from '../../../deployments/preview.json';
+import room from '../../../deployments/preview-room.json';
 import { installStatsReader, type LedgerStats } from '../lib/stats';
 
 export const PREVIEW = {
@@ -41,8 +42,9 @@ export async function readLedgerAt(address: string): Promise<{ ledger: Ledger; b
   return { ledger: ledger(cs.data), block: j.data?.block?.height ?? 0 };
 }
 
+/** The landing board counts the open room, which is where new moves land. */
 export async function readStats(): Promise<LedgerStats> {
-  const { ledger: l, block } = await readLedger();
+  const { ledger: l, block } = await readLedgerAt(room.contract.address as string);
   return { members: Number(l.memberCount), signals: Number(l.signalCount), matches: Number(l.matchCount), block };
 }
 

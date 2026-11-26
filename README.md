@@ -9,7 +9,9 @@ Cleave is double-blind interest matching on [Midnight](https://midnight.network)
 The flagship room is **hiring**. You can tell three companies you're open, and your boss can never find out you looked. The same protocol works for co-founders, acquisitions ("would you sell?"), investors, and old colleagues who might want to work together again. These are all rooms where asking first costs something.
 
 - **Contract on Midnight Preview:** `84310b583f518243f5fe11c5b8c2a9ddc5af4362241264ac61a931f7c982472a`. A real-proof end-to-end match passed all 11 checks ([below](#proof-on-preview)).
-- **Sandbox:** the compiled contract runs in your browser through `compact-runtime`. No wallet needed. It's at `/app` on the site.
+- **Live site:** https://cleave-midnight.vercel.app. The app is at [`/app`](https://cleave-midnight.vercel.app/app) and the deck at [`/deck`](https://cleave-midnight.vercel.app/deck).
+- **Sandbox:** the compiled contract runs in your browser through `compact-runtime`. No wallet needed.
+- **Live:** [`/app?mode=live`](https://cleave-midnight.vercel.app/app?mode=live) runs the **open room** on Preview, `55560cdca7997139987bb31067066cefc9eea6dde3bf2b9adbefb512df4b8a90`. Connect Lace, pick a handle, join, and seal. Every move is a real proof and a real transaction. The open room's operator key is public, `sha256("mutual:open-room:v1")`, so anyone can admit themselves. Real rooms keep it private, and the contract is the same.
 - **Built for:** Midnight Buildathon on AKINDO, Wave 3. This is a new project, and all of it was built during Wave 3.
 
 ---
@@ -131,8 +133,13 @@ npm run fund:preview      # waits for tNIGHT, registers DUST, waits for enough
 npm run deploy:preview    # deploy and admit the demo directory
 npm run e2e:preview       # real-proof match plus the privacy checks
 
+# The open room (public operator key), seeded to mirror the Sandbox story
+npm run room:preview
+npm run room:act -- --as acme --seal <handle>   # a cast member seals back, on chain
+npm run room:act -- --watch 10                  # keep the cast's clients answering and confirming for 10 minutes
+
 # Site and app
-cd ui && npm install && npm run dev     # http://localhost:5173 and /app
+cd ui && npm install && npm run dev     # http://localhost:5173, /app, /app?mode=live, /deck
 ```
 
 ## Layout
@@ -144,7 +151,9 @@ src/mutual.ts               SDK: keys, inbox scan, prepare signal/respond/confir
 src/session.ts, wallet.ts   Preview providers (proof server with 429 retry, level private state)
 scripts/                    deployer wallet, funding, deploy, real-proof e2e
 src/test/                   simulator harness and tests
-deployments/preview.json    public deployment and e2e record (no secrets)
+deployments/preview.json    first contract: deployment and real-proof e2e record (no secrets)
+deployments/preview-room.json  the open room: deployment, cast and seed transactions (no secrets)
+ui/src/app/engine/          Sandbox engine (compact-runtime) and Live engine (Lace DApp connector, Midnight.js 5)
 ui/                         landing page and app (Vite + React + Motion)
 ```
 
