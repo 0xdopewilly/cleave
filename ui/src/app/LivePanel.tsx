@@ -9,9 +9,9 @@ import { Since } from './Since';
 // what this device owes the protocol. Every button that opens Lace calls the
 // engine directly from the click, because the wallet popup needs the user gesture.
 
-const short = (s?: string) => (s ? `${s.slice(0, 14)}…${s.slice(-6)}` : '');
+export const short = (s?: string) => (s ? `${s.slice(0, 14)}…${s.slice(-6)}` : '');
 
-function download(name: string, text: string) {
+export function download(name: string, text: string) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   a.download = name;
@@ -19,7 +19,7 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function LivePanel({ engine, view, onMutual }: { engine: Engine | null; view: EngineView; onMutual: (h: string) => void }) {
+export function LivePanel({ engine, view, onMutual, bar = true }: { engine: Engine | null; view: EngineView; onMutual: (h: string) => void; bar?: boolean }) {
   const live = view.live;
   const [handle, setHandle] = useState('');
   const [joining, setJoining] = useState(false);
@@ -144,8 +144,12 @@ export function LivePanel({ engine, view, onMutual }: { engine: Engine | null; v
     body = null;
   }
 
+  // Without the status bar this is an action area only: nothing to do, nothing to show.
+  if (!bar && !body && !live.txInFlight && !(live.joined && owed > 0) && !err && !live.error) return null;
+
   return (
-    <section className="live-panel">
+    <section className={`live-panel${bar ? '' : ' no-bar'}`}>
+      {bar && (
       <div className="live-bar mono">
         <span className={`live-dot is-${live.wallet}`} />
         <span>{live.wallet === 'connected' ? `Lace · ${short(live.address)}` : live.wallet === 'no-wallet' ? 'No wallet' : 'Lace not connected'}</span>
@@ -161,6 +165,7 @@ export function LivePanel({ engine, view, onMutual }: { engine: Engine | null; v
           </button>
         )}
       </div>
+      )}
 
       <AnimatePresence mode="wait">
         {body && (

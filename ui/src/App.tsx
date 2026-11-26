@@ -52,7 +52,8 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ChainViewProvider>
-        <Nav />
+        {/* The app has its own shell; the site's nav belongs to the website and the docs. */}
+        {!path.startsWith('/app') && <Nav />}
         <Suspense fallback={<div className="route-loading" aria-busy="true" />}>
           <Page path={path} />
         </Suspense>

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Engine, EngineView } from './engine/types';
 import type { EngineMode } from './engine/useEngine';
-import { Arrow } from '../components/Brand';
+import { Arrow, Mark, ThemeToggle } from '../components/Brand';
+import { follow } from '../components/Nav';
 import { EASE_OUT } from '../lib/motion';
 import { TxStage } from './Since';
 
@@ -322,6 +323,35 @@ export function Onboard({
 
   return (
     <main className="app onboard">
+      <header className="ob-bar">
+        <a
+          className="side-brand"
+          href="/"
+          onClick={(e) => {
+            e.preventDefault();
+            follow('/');
+          }}
+        >
+          <Mark size={22} />
+          <span>Cleave</span>
+        </a>
+        <div className="ob-bar-r">
+          <ThemeToggle />
+          <a
+            className="side-site"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              follow('/');
+            }}
+          >
+            Website
+            <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden>
+              <path d="M4 2.5h5.5V8M9.5 2.5 3 9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </a>
+        </div>
+      </header>
       <div className="wrap ob">
         <motion.div className="ob-head" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE_OUT }}>
           <span className="eyebrow">

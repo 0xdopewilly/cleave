@@ -1,92 +1,91 @@
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { EngineView } from './engine/types';
 import { EASE_OUT } from '../lib/motion';
+import { HalfGlyph } from './bits';
 
-// "Your first match": four steps that tick themselves off from the room's real state,
-// so a newcomer always knows what to do next and why.
+// "Your first match", as one line: where you are of four steps, and the one thing to do next.
+// It ticks itself off from the room's real state.
 
-export function FirstSteps({ view, isLive, onDismiss }: { view: EngineView; isLive: boolean; onDismiss: () => void }) {
+export function NextStep({ view, isLive, onDismiss, onReveal }: { view: EngineView; isLive: boolean; onDismiss: () => void; onReveal: (h: string) => void }) {
+  const [copied, setCopied] = useState(false);
   const noticed = view.sealedForMe > 0;
   const sealed = view.directory.some((d) => d.youSealed) || view.matches.length > 0;
   const matched = view.matches.length > 0;
-  const steps = [
-    { done: true, t: 'Take a seat', d: `You’re @${view.me}. Your key lives on this device only.` },
-    {
-      done: noticed,
-      t: noticed ? `${view.sealedForMe} ${view.sealedForMe === 1 ? 'person has' : 'people have'} sealed for you` : 'Get noticed',
-      d: noticed
-        ? 'Cleave can count them. It can’t say who, and neither can anyone else.'
-        : isLive
-          ? 'Share your handle. When someone seals for you, this count goes up and nothing else.'
-          : 'Give the room a moment. When someone seals for you, you’ll see a count and nothing else.',
+  const done = [true, noticed, sealed, matched];
+  const doneCount = done.filter(Boolean).length;
+  // The next thing to do: sealing is up to you, so it comes before waiting to be noticed.
+  const step = matched ? 3 : !sealed ? 2 : !noticed ? 1 : 3;
+
+  const share = async () => {
+    const text = `I'm @${view.me} in Cleave's open room. Seal a half for me if you'd want to talk: ${window.location.origin}/app${isLive ? '?mode=live' : ''}`;
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1800);
+      }
+    } catch {
+      /* dismissed */
+    }
+  };
+
+  const copy: Record<number, { t: string; d: string; cta?: React.ReactNode }> = {
+    1: {
+      t: noticed ? `${view.sealedForMe} sealed for you` : 'Get noticed',
+      d: isLive
+        ? 'Share your handle. When someone seals for you, your count goes up. Never their name.'
+        : 'Give the room a moment. When someone seals for you, your count goes up. Never their name.',
+      cta: isLive ? (
+        <button className="btn sm" onClick={share}>
+          {copied ? 'Copied' : 'Share my handle'}
+        </button>
+      ) : undefined,
     },
-    {
-      done: sealed,
-      t: 'Seal for someone you’d want',
-      d: sealed ? 'Sealed. They see a count, never you.' : 'Press Seal next to a name and hold. It uses one of your 8 halves and can’t be undone.',
-    },
-    {
-      done: matched,
-      t: matched ? `It’s mutual with @${view.matches[0]}` : 'Find out if it fits',
-      d: matched ? 'You both sealed, so only the two of you can see it.' : 'If they sealed for you too, you both see it. If not, nobody ever knows you asked.',
-    },
-  ];
-  const current = steps.findIndex((s) => !s.done);
-  const doneCount = steps.filter((s) => s.done).length;
+    2: { t: 'Seal for someone you’d want', d: 'Press Seal next to a name below and hold. They see a count, never you.' },
+    3: matched
+      ? {
+          t: `It’s mutual with @${view.matches[0]}`,
+          d: 'You both sealed, so only the two of you can see it.',
+          cta: (
+            <button className="btn sm accent" onClick={() => onReveal(view.matches[0]!)}>
+              Open it
+            </button>
+          ),
+        }
+      : { t: 'Wait for a fit', d: 'If they seal for you too, you both see it at once. If not, nobody ever knows you asked.' },
+  };
+  const c = copy[step]!;
 
   return (
-    <section className="card first" aria-label="Your first match">
-      <div className="first-head">
-        <div>
-          <span className="label">Your first match</span>
-          <p className="first-progress mono">
-            {doneCount} of {steps.length}
-          </p>
-        </div>
-        <span className="first-bar" aria-hidden>
-          <motion.i initial={false} animate={{ scaleX: doneCount / steps.length }} transition={{ type: 'spring', stiffness: 160, damping: 24 }} />
+    <section className={`next card${matched ? ' is-mutual' : ''}`} aria-label="Your first match">
+      <div className="next-prog" aria-label={`${doneCount} of 4 done`}>
+        {done.map((d, i) => (
+          <i key={i} className={d ? 'is-done' : i === step ? 'is-now' : ''} />
+        ))}
+      </div>
+      <div className="next-body">
+        <span className="label">
+          Your first match <span className="dim">· {doneCount} of 4</span>
         </span>
-        <button className="first-x" onClick={onDismiss} aria-label="Hide the guide">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={c.t} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
+            <p className="next-t">
+              {matched && <HalfGlyph state="mutual" />} {c.t}
+            </p>
+            <p className="next-d">{c.d}</p>
+          </motion.div>
+        </AnimatePresence>
+      </div>
+      <div className="next-side">
+        {c.cta}
+        <button className="next-x" onClick={onDismiss} aria-label="Hide the guide">
           <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
             <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
         </button>
       </div>
-      <ol className="first-list">
-        {steps.map((s, i) => (
-          <li key={i} className={`first-step${s.done ? ' is-done' : ''}${i === current ? ' is-current' : ''}${matched && i === 3 ? ' is-mutual' : ''}`}>
-            <span className="first-dot" aria-hidden>
-              <AnimatePresence mode="popLayout" initial={false}>
-                {s.done ? (
-                  <motion.svg key="ok" viewBox="0 0 16 16" width="11" height="11" initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 620, damping: 24 }}>
-                    <path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </motion.svg>
-                ) : (
-                  <motion.span key="n" className="mono" exit={{ opacity: 0 }}>
-                    {i + 1}
-                  </motion.span>
-                )}
-              </AnimatePresence>
-            </span>
-            <div>
-              <p className="first-t">{s.t}</p>
-              <AnimatePresence initial={false}>
-                {(i === current || (s.done && i === doneCount - 1)) && (
-                  <motion.p
-                    className="first-d"
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.4, ease: EASE_OUT }}
-                  >
-                    {s.d}
-                  </motion.p>
-                )}
-              </AnimatePresence>
-            </div>
-          </li>
-        ))}
-      </ol>
     </section>
   );
 }
