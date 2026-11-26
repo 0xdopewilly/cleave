@@ -4,6 +4,7 @@ import { HoldToStamp } from './HoldToStamp';
 import { Avatar } from './bits';
 import { EASE_OUT } from '../lib/motion';
 import type { DirectoryRow, SealStage } from './engine/types';
+import { TxStage } from './Since';
 
 type Phase = 'ready' | SealStage | 'done' | 'error';
 
@@ -37,11 +38,14 @@ export function SealSheet({
   slotsLeft,
   onClose,
   onSeal,
+  live,
 }: {
   target: DirectoryRow | null;
   slotsLeft: number;
   onClose: () => void;
   onSeal: (t: string, stage: (s: SealStage) => void) => Promise<{ mutualWith?: string }>;
+  /** Live only: what Lace and the proof server are doing right now. */
+  live?: { stage?: string; since?: number };
 }) {
   const [phase, setPhase] = useState<Phase>('ready');
   const [err, setErr] = useState('');
@@ -202,6 +206,11 @@ export function SealSheet({
                       </li>
                     );
                   })}
+                  {live?.stage && (
+                    <li className="sheet-live">
+                      <TxStage stage={live.stage} since={live.since} />
+                    </li>
+                  )}
                 </motion.ol>
               )}
               {phase === 'done' && (

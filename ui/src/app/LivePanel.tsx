@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import type { Engine, EngineView } from './engine/types';
 import { EASE_OUT } from '../lib/motion';
 import { Arrow } from '../components/Brand';
+import { Since } from './Since';
 
 // Live mode's front door: install Lace, connect, join the open room, and pay
 // what this device owes the protocol. Every button that opens Lace calls the
@@ -173,6 +174,7 @@ export function LivePanel({ engine, view, onMutual }: { engine: Engine | null; v
         {live.txInFlight && (
           <motion.p className="live-tx mono" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <span className="spin" /> {live.txLabel ?? 'Working on a transaction…'}
+            {live.txStage && <span className="dim"> · {live.txStage}</span>} <Since t={live.txSince} />
           </motion.p>
         )}
       </AnimatePresence>

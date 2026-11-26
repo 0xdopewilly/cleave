@@ -4,6 +4,7 @@ import type { Engine, EngineView } from './engine/types';
 import type { EngineMode } from './engine/useEngine';
 import { Arrow } from '../components/Brand';
 import { EASE_OUT } from '../lib/motion';
+import { TxStage } from './Since';
 
 // The front door. One decision (try it here, or go live), one field (a handle), one button.
 // No accounts, no email, no password: your seat is a key made on this device and admitted to the room.
@@ -125,6 +126,7 @@ export function Onboard({
   const [role, setRole] = useState('');
   const [phase, setPhase] = useState<'form' | 'key' | 'admit' | 'done'>('form');
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const taken = view.directory.map((d) => d.handle);
   const ok = HANDLE.test(handle) && !taken.includes(handle);
@@ -160,13 +162,16 @@ export function Onboard({
 
   const joinLive = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!engine?.join || !ok) return;
+    if (!engine?.join || !ok || busy) return;
     setErr('');
+    setBusy(true);
     remember();
     try {
       await engine.join(handle);
     } catch (x) {
       setErr(x instanceof Error ? x.message : String(x));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -213,7 +218,8 @@ export function Onboard({
   const wallet = live?.wallet ?? 'disconnected';
   const s1: StepState = wallet === 'no-wallet' ? 'now' : 'done';
   const s2: StepState = wallet === 'connected' ? 'done' : wallet === 'connecting' ? 'doing' : s1 === 'done' ? 'now' : 'todo';
-  const s3: StepState = live?.joined ? 'done' : live?.txInFlight ? 'doing' : s2 === 'done' ? 'now' : 'todo';
+  const working = !!live?.txInFlight || busy;
+  const s3: StepState = live?.joined ? 'done' : working ? 'doing' : s2 === 'done' ? 'now' : 'todo';
 
   const liveBody = (
     <div className="ob-form">
@@ -286,7 +292,7 @@ export function Onboard({
               </>
             )}
           </Step>
-          <Step n={3} state={s3} title={live?.txInFlight ? live.txLabel ?? 'Joining the room…' : 'Pick a handle and join'}>
+          <Step n={3} state={s3} title={working ? live?.txLabel ?? `Joining as @${handle}` : 'Pick a handle and join'}>
             {s3 === 'now' && (
               <form className="ob-fields" onSubmit={joinLive}>
                 <HandleField value={handle} onChange={setHandle} taken={taken} />
@@ -296,7 +302,12 @@ export function Onboard({
                 <p className="ob-step-d">One Lace approval, then about 30 s for the proof and the block. Your key is made in this browser; back it up afterwards.</p>
               </form>
             )}
-            {live?.txInFlight && <p className="ob-step-d">Proving your membership and waiting for the block. Keep this tab open.</p>}
+            {working && (
+              <>
+                <TxStage stage={live?.txStage ?? 'Checking the room'} since={live?.txSince} />
+                <p className="ob-step-d">About 30 s in all: a few seconds to make the proof, your approval in Lace, then the next block. Keep this tab open.</p>
+              </>
+            )}
           </Step>
         </ol>
       )}

@@ -28,6 +28,61 @@ import type { CircuitName, DirectoryRow, Engine, EngineView, FeedItem, LiveStatu
 export const ROOM_ADDRESS: string = room.contract.address;
 const INDEXER_WS = 'wss://indexer.preview.midnight.network/api/v4/graphql/ws';
 const POLL_MS = 8_000;
+/** How long to wait for Lace's connect window before offering a retry. The request stays live, so a late approval still lands. */
+const CONNECT_PATIENCE_MS = 25_000;
+/** Lace's background worker falls asleep after ~30 s of silence, and then has to wake and re-sync before its window can draw. A light call every 20 s keeps it awake while this tab is open. */
+const HEARTBEAT_MS = 20_000;
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = window.setTimeout(() => reject(new Error('timeout')), ms);
+    p.then(
+      (v) => {
+        window.clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        window.clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
+
+/** Fetches each circuit's keys once per session and keeps them, so proving never waits on a 12–24 MB download it already did. */
+class CachedZk extends FetchZkConfigProvider<CircuitName> {
+  private memo = new Map<string, Promise<unknown>>();
+  private once<T>(key: string, load: () => Promise<T>): Promise<T> {
+    let p = this.memo.get(key) as Promise<T> | undefined;
+    if (!p) {
+      p = load();
+      this.memo.set(key, p);
+      p.catch(() => this.memo.delete(key));
+    }
+    return p;
+  }
+  override getProverKey(c: CircuitName) {
+    return this.once(`p:${c}`, () => super.getProverKey(c));
+  }
+  override getVerifierKey(c: CircuitName) {
+    return this.once(`v:${c}`, () => super.getVerifierKey(c));
+  }
+  override getZKIR(c: CircuitName) {
+    return this.once(`z:${c}`, () => super.getZKIR(c));
+  }
+  /** Downloads the next circuits' keys in the background, one at a time. */
+  async warm(circuits: CircuitName[]) {
+    for (const c of circuits) {
+      try {
+        await this.getZKIR(c);
+        await this.getVerifierKey(c);
+        await this.getProverKey(c);
+      } catch {
+        /* the real call will retry and report it */
+      }
+    }
+  }
+}
 const STORE_KEY = `mutual:live:v1:${ROOM_ADDRESS}`;
 
 const CompiledMutual = CompiledContract.make('MutualContract', Contract).pipe(
@@ -175,6 +230,10 @@ export class LiveEngine implements Engine {
   private stage: ((s: SealStage) => void) | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private timer = 0;
+  private api: ConnectedAPI | null = null;
+  private beat = 0;
+  private connectAttempt = 0;
+  private connectTimer = 0;
   private status: LiveStatus;
   private view: EngineView;
 
@@ -207,6 +266,8 @@ export class LiveEngine implements Engine {
 
   dispose() {
     window.clearInterval(this.timer);
+    window.clearInterval(this.beat);
+    window.clearTimeout(this.connectTimer);
   }
 
   // -- persistence
@@ -384,6 +445,7 @@ export class LiveEngine implements Engine {
       return Promise.resolve();
     }
     this.patch({ wallet: 'connecting', error: undefined });
+    const attempt = ++this.connectAttempt;
     let pending: Promise<ConnectedAPI>;
     try {
       pending = w.connect('preview');
@@ -391,19 +453,80 @@ export class LiveEngine implements Engine {
       this.patch({ wallet: 'error', error: explain(e) });
       return Promise.resolve();
     }
+    // If Lace's window hangs on its loading screen (its worker was asleep), let the person try again
+    // instead of leaving the button stuck. The first request stays open: approving it later still connects.
+    window.clearTimeout(this.connectTimer);
+    this.connectTimer = window.setTimeout(() => {
+      if (attempt === this.connectAttempt && this.status.wallet === 'connecting') {
+        this.patch({
+          wallet: 'error',
+          error: 'Lace hasn’t answered yet. If its window is stuck loading, close it and press Connect Lace again. Lace is usually ready on the second try.',
+        });
+      }
+    }, CONNECT_PATIENCE_MS);
     return pending
-      .then((api) => this.onConnected(api))
-      .catch((e) => this.patch({ wallet: 'error', error: explain(e) }));
+      .then((api) => {
+        window.clearTimeout(this.connectTimer);
+        if (this.status.wallet === 'connected') return;
+        return this.onConnected(api);
+      })
+      .catch((e) => {
+        if (attempt !== this.connectAttempt || this.status.wallet === 'connected') return;
+        window.clearTimeout(this.connectTimer);
+        this.patch({ wallet: 'error', error: explain(e) });
+      });
+  }
+
+  /** Forget a connection Lace has dropped, so the next click connects afresh. */
+  private dropWallet(error: string) {
+    window.clearInterval(this.beat);
+    this.api = null;
+    this.providers = null;
+    this.patch({ wallet: 'disconnected', error });
+  }
+
+  private async heartbeat() {
+    if (!this.api || this.status.txInFlight) return;
+    const s = await withTimeout(this.api.getConnectionStatus(), 10_000).catch(() => null);
+    if (s?.status === 'disconnected') this.dropWallet('Lace disconnected. Connect again to carry on.');
+  }
+
+  /** Reports each step of a transaction (and when it started) for the status line. */
+  private setStage(txStage: string) {
+    this.patch({ txStage, txSince: Date.now() });
   }
 
   private async onConnected(api: ConnectedAPI) {
-    const zkConfigProvider = new FetchZkConfigProvider<CircuitName>(`${window.location.origin}/zk`, { fetchFunc: fetch.bind(window) });
-    const proof = await dappConnectorProofProvider(api, zkConfigProvider, CostModel.initialCostModel());
-    const { walletProvider, midnightProvider } = await dappConnectorWalletProviders(api);
+    this.api = api;
+    const zk = new CachedZk(`${window.location.origin}/zk`, { fetchFunc: fetch.bind(window) });
+    const proof = await dappConnectorProofProvider(api, zk, CostModel.initialCostModel());
+    // Watch the two calls that open Lace, so the status line can say "Approve in Lace" at the right moment.
+    const watched = new Proxy(api, {
+      get: (t, k, r) => {
+        const v = Reflect.get(t, k, r) as unknown;
+        if (typeof v !== 'function') return v;
+        const fn = v as (...a: unknown[]) => Promise<unknown>;
+        if (k === 'balanceUnsealedTransaction')
+          return (...a: unknown[]) => {
+            this.setStage('Approve in Lace. Its window opens by itself');
+            return fn.apply(t, a);
+          };
+        if (k === 'submitTransaction')
+          return (...a: unknown[]) => {
+            this.setStage('Sending to Midnight');
+            return fn.apply(t, a).then((res) => {
+              this.setStage('Waiting for the next block');
+              return res;
+            });
+          };
+        return fn.bind(t);
+      },
+    });
+    const { walletProvider, midnightProvider } = await dappConnectorWalletProviders(watched);
     this.providers = {
       privateStateProvider: memoryPrivateStateProvider(),
       publicDataProvider: indexerPublicDataProvider(PREVIEW.indexer, INDEXER_WS, WebSocket as unknown as Parameters<typeof indexerPublicDataProvider>[2]),
-      zkConfigProvider,
+      zkConfigProvider: zk,
       proofProvider: this.hookProofs(proof),
       walletProvider,
       midnightProvider,
@@ -416,6 +539,10 @@ export class LiveEngine implements Engine {
       address = undefined;
     }
     this.patch({ wallet: 'connected', address, error: undefined });
+    window.clearInterval(this.beat);
+    this.beat = window.setInterval(() => void this.heartbeat(), HEARTBEAT_MS);
+    // Fetch the keys the next transactions need now, while the person is still typing.
+    void zk.warm(this.status.joined ? ['signal', 'respond', 'confirm'] : ['admit', 'signal', 'respond', 'confirm']);
   }
 
   /** Reports proving progress and retries the proof server's 429 (queue full) with backoff. */
@@ -424,12 +551,12 @@ export class LiveEngine implements Engine {
       supportedEras: (base as { supportedEras?: unknown }).supportedEras,
       proveTx: async (tx: unknown, cfg: unknown) => {
         this.stage?.('prove');
-        this.patch({ txLabel: 'Proving in Lace' });
+        this.setStage('Making your proof on this computer');
         for (let attempt = 0; ; attempt++) {
           try {
             const proven = await (base.proveTx as (t: unknown, c: unknown) => Promise<unknown>)(tx, cfg);
             this.stage?.('submit');
-            this.patch({ txLabel: 'Approve and submit in Lace' });
+            this.setStage('Approve in Lace. Its window opens by itself');
             return proven;
           } catch (e) {
             if (attempt < 4 && /\b429\b|Too Many Requests|job capacity/i.test(String((e as Error)?.message ?? e))) {
@@ -454,7 +581,15 @@ export class LiveEngine implements Engine {
 
   private async call(circuit: CircuitName, id: string, ps: MutualPrivateState, args: unknown[], label: string) {
     if (!this.providers || this.status.wallet !== 'connected') throw new Error('Connect Lace first.');
-    this.patch({ txInFlight: true, txLabel: label, error: undefined });
+    this.patch({ txInFlight: true, txLabel: label, txStage: 'Checking Lace is awake', txSince: Date.now(), error: undefined });
+    // A quick check first: it wakes Lace's worker now rather than at the approval, and catches a dropped connection.
+    const s = this.api ? await withTimeout(this.api.getConnectionStatus(), 8_000).catch(() => null) : null;
+    if (s?.status === 'disconnected') {
+      this.patch({ txInFlight: false, txLabel: undefined, txStage: undefined });
+      this.dropWallet('Lace disconnected. Connect again, then retry.');
+      throw new Error('Lace disconnected. Connect again, then retry.');
+    }
+    this.setStage('Building the transaction');
     try {
       const providers = this.providers as { privateStateProvider: ReturnType<typeof memoryPrivateStateProvider> };
       await providers.privateStateProvider.forContract(ROOM_ADDRESS).set(id, ps);
@@ -471,7 +606,7 @@ export class LiveEngine implements Engine {
       this.patch({ error: msg });
       throw new Error(msg);
     } finally {
-      this.patch({ txInFlight: false, txLabel: undefined });
+      this.patch({ txInFlight: false, txLabel: undefined, txStage: undefined, txSince: undefined });
     }
   }
 

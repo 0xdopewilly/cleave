@@ -541,7 +541,7 @@ export default function AppView() {
           ))}
         </nav>
 
-        <SealSheet target={target} slotsLeft={view.slotsLeft} onClose={() => setTarget(null)} onSeal={onSeal} />
+        <SealSheet target={target} slotsLeft={view.slotsLeft} onClose={() => setTarget(null)} onSeal={onSeal} live={isLive ? { stage: view.live?.txStage, since: view.live?.txSince } : undefined} />
         <Reveal me={view.me} them={reveal} block={view.block} onClose={() => setReveal(null)} />
       </main>
     );
@@ -585,7 +585,7 @@ export default function AppView() {
         {feed}
       </div>
 
-      <SealSheet target={target} slotsLeft={view.slotsLeft} onClose={() => setTarget(null)} onSeal={onSeal} />
+      <SealSheet target={target} slotsLeft={view.slotsLeft} onClose={() => setTarget(null)} onSeal={onSeal} live={isLive ? { stage: view.live?.txStage, since: view.live?.txSince } : undefined} />
       <Reveal me={view.me} them={reveal} block={view.block} onClose={() => setReveal(null)} />
     </main>
   );

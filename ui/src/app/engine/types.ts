@@ -47,8 +47,12 @@ export interface LiveStatus {
   pending: { respond: number; confirm: number };
   /** A transaction is being proved or submitted. */
   txInFlight: boolean;
-  /** What the current transaction is doing, for a status line. */
+  /** What the current transaction is for ("Joining as @ana"), for a status line. */
   txLabel?: string;
+  /** Where it is right now ("Making your proof on this computer", "Approve in Lace", ...). */
+  txStage?: string;
+  /** When the current stage started (ms since epoch), so the UI can count seconds. */
+  txSince?: number;
   /** When the ledger was last read (ms since epoch). */
   lastRead?: number;
 }
