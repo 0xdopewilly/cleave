@@ -111,7 +111,7 @@
   height: 4px;
   margin-left: -2px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--fg);
 }
 .nav-link-text {
   position: relative;
@@ -252,8 +252,11 @@
   color: var(--fg-3);
   transform: translateY(-0.6em);
 }
+.nav-sheet li a {
+  color: var(--fg-2);
+}
 .nav-sheet li a.is-active {
-  color: var(--accent);
+  color: var(--fg);
 }
 .nav-sheet-foot {
   display: flex;

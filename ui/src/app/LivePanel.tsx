@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Engine, EngineView } from './engine/types';
 import { EASE_OUT } from '../lib/motion';
+import { Arrow } from '../components/Brand';
 
 // Live mode's front door: install Lace, connect, join the open room, and pay
 // what this device owes the protocol. Every button that opens Lace calls the
@@ -61,8 +62,8 @@ export function LivePanel({ engine, view, onMutual }: { engine: Engine | null; v
           <li>Switch it to Preview. Get tNIGHT from the faucet and press Generate tDUST.</li>
           <li>Under Settings › Midnight, set the proof server to Local (http://localhost:6300).</li>
         </ol>
-        <a className="btn live-btn" href="https://chromewebstore.google.com/detail/lace/gafhhkghbfjjkeiendhlofajokpaflmk" target="_blank" rel="noreferrer">
-          Get Lace <span className="arrow">↗</span>
+        <a className="btn solid" href="https://chromewebstore.google.com/detail/lace/gafhhkghbfjjkeiendhlofajokpaflmk" target="_blank" rel="noreferrer">
+          Get Lace <Arrow />
         </a>
       </>
     );
@@ -73,13 +74,17 @@ export function LivePanel({ engine, view, onMutual }: { engine: Engine | null; v
         <p className="live-note">
           Your member key is made in this browser and stays here. Lace pays the fees and proves the transactions.
         </p>
-        <button className="btn solid live-btn" onClick={() => engine?.connect?.()}>
-          Connect Lace <span className="arrow">→</span>
+        <button className="btn solid" onClick={() => engine?.connect?.()}>
+          Connect Lace <Arrow />
         </button>
       </>
     );
   } else if (live.wallet === 'connecting') {
-    body = <p className="live-title live-pulse">Waiting for Lace…</p>;
+    body = (
+      <p className="live-title">
+        <span className="spin" /> Waiting for Lace…
+      </p>
+    );
   } else if (!live.joined) {
     body = (
       <>
@@ -88,7 +93,7 @@ export function LivePanel({ engine, view, onMutual }: { engine: Engine | null; v
           This is one Lace transaction, about 25 s. The open room’s operator key is public, so anyone can join. Real rooms keep it private.
         </p>
         <div className="live-join">
-          <span className="live-at">@</span>
+          <span className="live-at mono">@</span>
           <input
             className="live-input"
             value={handle}
@@ -114,19 +119,22 @@ export function LivePanel({ engine, view, onMutual }: { engine: Engine | null; v
       <div className="live-bar mono">
         <span className={`live-dot is-${live.wallet}`} />
         <span>{live.wallet === 'connected' ? `Lace · ${short(live.address)}` : live.wallet === 'no-wallet' ? 'No wallet' : 'Lace not connected'}</span>
-        <span className="muted">room {short(live.room)}</span>
+        <span className="dim">room {short(live.room)}</span>
         {live.joined && <span>@{live.handle}</span>}
-        {live.lastRead && <span className="muted">read {new Date(live.lastRead).toLocaleTimeString()}</span>}
+        {live.lastRead && <span className="dim">read {new Date(live.lastRead).toLocaleTimeString()}</span>}
         {live.joined && engine?.exportIdentity && (
-          <button className="label live-backup" onClick={() => download(`cleave-key-${live.handle ?? 'member'}.json`, engine.exportIdentity!())}>
-            Back up key ↓
+          <button className="btn sm live-backup" onClick={() => download(`cleave-key-${live.handle ?? 'member'}.json`, engine.exportIdentity!())}>
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden>
+              <path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Back up key
           </button>
         )}
       </div>
 
       <AnimatePresence mode="wait">
         {body && (
-          <motion.div key={live.wallet + String(live.joined)} className="live-card" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.45, ease: EASE_OUT }}>
+          <motion.div key={live.wallet + String(live.joined)} className="live-box" initial={{ opacity: 0, clipPath: 'inset(0 0 100% 0 round 16px)' }} animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0 round 16px)' }} exit={{ opacity: 0, transition: { duration: 0.18 } }} transition={{ duration: 0.5, ease: EASE_OUT }}>
             {body}
           </motion.div>
         )}
@@ -135,21 +143,21 @@ export function LivePanel({ engine, view, onMutual }: { engine: Engine | null; v
       <AnimatePresence>
         {live.txInFlight && (
           <motion.p className="live-tx mono" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <span className="live-spin" /> {live.txLabel ?? 'Working on a transaction…'}
+            <span className="spin" /> {live.txLabel ?? 'Working on a transaction…'}
           </motion.p>
         )}
       </AnimatePresence>
 
       <AnimatePresence>
         {live.joined && owed > 0 && !live.txInFlight && (
-          <motion.div className="live-owed" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.45, ease: EASE_OUT }}>
+          <motion.div className="live-owed" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 30 }}>
             <p>
               {live.pending.confirm > 0
                 ? 'Someone answered your half. Record it to see if it fits.'
                 : `${live.pending.respond} new half${live.pending.respond === 1 ? '' : 'ves'} for you to answer, so a match can land.`}
             </p>
             <button className="btn solid" onClick={sync}>
-              {live.pending.confirm > 0 ? 'Record it' : 'Answer'} <span className="arrow">→</span>
+              {live.pending.confirm > 0 ? 'Record it' : 'Answer'} <Arrow />
             </button>
           </motion.div>
         )}

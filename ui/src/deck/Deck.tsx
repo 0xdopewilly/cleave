@@ -1,39 +1,49 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { seamGeometry } from '../lib/seam';
 import { EASE_OUT } from '../lib/motion';
 import { navigate } from '../lib/router';
 import deployment from '../../../deployments/preview.json';
 import './deck.css';
 
-// The pitch deck, in the same paper and ink as the site. Arrow keys, swipe or
+// The pitch deck, in the site's Night palette and type. Arrow keys, swipe or
 // click to move between slides. `?print` lays every slide out as a 16:9 page
 // for the PDF export.
 
 const E2E = deployment.e2e?.steps ?? [];
 const short = (h: string) => `${h.slice(0, 8)}…${h.slice(-6)}`;
 
-function Seam({ seed, step }: { seed: string; step: 'apart' | 'mutual' }) {
-  const g = useMemo(() => seamGeometry(seed, { x0: 10, y0: 10, x1: 590, y1: 330 }, 9, [8, 22]), [seed]);
+/** The mark, large: a disc cut in half. Apart on the cover, closed and vermilion once it's mutual. */
+function Disc({ step }: { step: 'apart' | 'mutual' }) {
+  const apart = step === 'apart';
   return (
-    <svg viewBox="0 0 600 340" className="dk-seam" aria-hidden>
-      <path d={g.left} className="dk-paper" />
-      <path d={g.left} className="dk-edge" />
-      <g transform={step === 'apart' ? 'translate(90 0) rotate(3 450 170)' : undefined}>
-        <path d={g.right} className="dk-paper dk-paper-r" />
-        <path d={g.right} className="dk-edge" />
+    <svg viewBox="-150 -120 300 240" className={`dk-disc is-${step}`} aria-hidden>
+      <g transform={apart ? 'translate(-34 -10) rotate(-8 -50 0)' : undefined}>
+        <path d="M -2 -100 A 100 100 0 0 0 -2 100 Z" className="dk-half" />
       </g>
-      {step === 'mutual' && <path d={g.seam} className="dk-seam-ink" />}
+      <g transform={apart ? 'translate(34 10) rotate(8 50 0)' : undefined}>
+        <path d="M 2 -100 A 100 100 0 0 1 2 100 Z" className="dk-half" />
+      </g>
+      {!apart && <line x1="0" y1="-100" x2="0" y2="100" className="dk-cut" />}
     </svg>
   );
 }
 
 function Slide({ n, kicker, children, night = false }: { n: number; kicker: string; children: ReactNode; night?: boolean }) {
+  // `night` keeps its old name but now flips a slide to the Day palette, for rhythm against the dark deck.
   return (
-    <section className={`dk-slide${night ? ' night' : ''}`}>
-      <header className="dk-top label">
-        <span>CLEAVE · {kicker}</span>
-        <span>{String(n).padStart(2, '0')} / 12</span>
+    <section className={`dk-slide${night ? ' is-light' : ''}`}>
+      <header className="dk-top">
+        <span className="dk-brand">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+            <path d="M11 2.5a9.5 9.5 0 0 0 0 19z" fill="currentColor" transform="translate(0 -1.4)" />
+            <path d="M13 2.5a9.5 9.5 0 0 1 0 19z" fill="currentColor" transform="translate(0 1.4)" />
+          </svg>
+          Cleave
+        </span>
+        <span className="dk-kick mono">{kicker}</span>
+        <span className="dk-n mono">
+          {String(n).padStart(2, '0')} <span>/ {SLIDES.length}</span>
+        </span>
       </header>
       <div className="dk-body">{children}</div>
     </section>
@@ -52,14 +62,14 @@ const SLIDES: ((n: number) => ReactNode)[] = [
           <em>nobody ever knows.</em>
         </h1>
         <div className="dk-cover-side">
-          <Seam seed="9f3a51c2e07b48d6a1f0c39e5b2d7a84c61e0f93" step="mutual" />
+          <Disc step="apart" />
           <p className="label">Double-blind interest matching on Midnight</p>
         </div>
       </div>
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="§ 01 The problem">
+    <Slide n={n} kicker="The problem">
       <h2 className="dk-h">
         Asking first <em>costs you.</em>
       </h2>
@@ -81,7 +91,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="§ 02 The insight">
+    <Slide n={n} kicker="The insight">
       <h2 className="dk-h">
         Interest is information.
         <br />
@@ -94,7 +104,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="§ 03 Why the obvious design fails">
+    <Slide n={n} kicker="Why the obvious design fails">
       <h2 className="dk-h">
         Shared-secret tags <em>leak to the target.</em>
       </h2>
@@ -113,7 +123,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="§ 04 The protocol">
+    <Slide n={n} kicker="The protocol">
       <h2 className="dk-h">
         Three moves. <em>Nothing in between.</em>
       </h2>
@@ -137,7 +147,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="§ 05 Who sees what">
+    <Slide n={n} kicker="Who sees what">
       <h2 className="dk-h">
         What the chain sees. <em>What you see.</em>
       </h2>
@@ -186,7 +196,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="§ 06 Built on Midnight">
+    <Slide n={n} kicker="Built on Midnight">
       <h2 className="dk-h">
         Every rule, <em>in zero knowledge.</em>
       </h2>
@@ -208,7 +218,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="§ 07 Proof on Preview" night>
+    <Slide n={n} kicker="Proof on Preview" night>
       <h2 className="dk-h">
         A real match. <em>11 of 11 checks.</em>
       </h2>
@@ -237,22 +247,22 @@ const SLIDES: ((n: number) => ReactNode)[] = [
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="§ 08 The product">
+    <Slide n={n} kicker="The product">
       <h2 className="dk-h">
         Hold to seal. <em>Silence, or a fit.</em>
       </h2>
       <div className="dk-cols3">
         <div>
           <span className="label">Directory</span>
-          <p>An index of verified members. A half-seal glyph marks who you sealed for, and only your device can see it.</p>
+          <p>A list of verified members. A half-disc marks who you sealed for, and only your device can see it.</p>
         </div>
         <div>
           <span className="label">Hold to seal</span>
-          <p>A ticket stub showing what goes on chain next to what stays with you. You press and hold, because it can’t be taken back.</p>
+          <p>A sheet showing what goes on chain next to what stays with you. You press and hold, because it can’t be taken back.</p>
         </div>
         <div>
           <span className="label">The reveal</span>
-          <p>The halves slam together, the seam inks vermilion, the stamp lands. Only the two of you see it.</p>
+          <p>The two halves of the mark close on a spring and a vermilion seam floods the disc. Only the two of you see it.</p>
         </div>
       </div>
       <p className="dk-kicker">
@@ -261,7 +271,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="§ 09 Rooms and revenue">
+    <Slide n={n} kicker="Rooms and revenue">
       <h2 className="dk-h">
         Sold to the <em>room, not the person.</em>
       </h2>
@@ -282,7 +292,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="§ 10 Next">
+    <Slide n={n} kicker="Next">
       <h2 className="dk-h">
         What’s next, <em>plainly.</em>
       </h2>
@@ -309,7 +319,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
           Seal <em>your half.</em>
         </h1>
         <div className="dk-cover-side">
-          <Seam seed="41d7c0e2b95a3f86d1c47e20aa" step="mutual" />
+          <Disc step="mutual" />
           <p className="mono dk-links">
             github.com/0xdopewilly/cleave
             <br />
@@ -342,7 +352,14 @@ export default function Deck() {
     return () => window.removeEventListener('keydown', onKey);
   }, [go, print]);
 
-  if (print) return <main className="dk dk-print">{SLIDES.map((s, k) => <div key={k}>{s(k + 1)}</div>)}</main>;
+  if (print)
+    return (
+      <main className="dk dk-print">
+        {SLIDES.map((s, k) => (
+          <div key={k}>{s(k + 1)}</div>
+        ))}
+      </main>
+    );
 
   return (
     <main
@@ -360,25 +377,31 @@ export default function Deck() {
           key={i}
           className="dk-stage"
           custom={dir}
-          initial={{ opacity: 0, x: dir * 60 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: dir * -60 }}
-          transition={{ duration: 0.55, ease: EASE_OUT }}
+          initial={{ x: dir * 48, opacity: 0, clipPath: dir > 0 ? 'inset(0 0 0 12%)' : 'inset(0 12% 0 0)' }}
+          animate={{ x: 0, opacity: 1, clipPath: 'inset(0 0% 0 0%)' }}
+          exit={{ x: dir * -32, opacity: 0, transition: { duration: 0.3, ease: [0.65, 0, 0.35, 1] } }}
+          transition={{ duration: 0.6, ease: EASE_OUT }}
         >
           {SLIDES[i]!(i + 1)}
         </motion.div>
       </AnimatePresence>
       <nav className="dk-nav">
-        <button className="label" onClick={() => go(-1)} disabled={i === 0}>
-          ← Prev
+        <button className="dk-arrow" onClick={() => go(-1)} disabled={i === 0} aria-label="Previous slide">
+          <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden>
+            <path d="M10 6H2M5.5 2.5 2 6l3.5 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
         <div className="dk-dots">
           {SLIDES.map((_, k) => (
-            <button key={k} className={k === i ? 'is-on' : ''} aria-label={`Slide ${k + 1}`} onClick={() => (setDir(k > i ? 1 : -1), setI(k))} />
+            <button key={k} className={k === i ? 'is-on' : k < i ? 'is-past' : ''} aria-label={`Slide ${k + 1}`} onClick={() => (setDir(k > i ? 1 : -1), setI(k))}>
+              {k === i && <motion.span layoutId="dk-dot" className="dk-dot-on" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+            </button>
           ))}
         </div>
-        <button className="label" onClick={() => go(1)} disabled={i === SLIDES.length - 1}>
-          Next →
+        <button className="dk-arrow" onClick={() => go(1)} disabled={i === SLIDES.length - 1} aria-label="Next slide">
+          <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden>
+            <path d="M2 6h8M6.5 2.5 10 6l-3.5 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
       </nav>
     </main>

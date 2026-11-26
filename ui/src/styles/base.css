@@ -331,6 +331,12 @@ ol {
   opacity: 0;
   animation: pulse-ring 2.4s var(--ease-out) infinite;
 }
+.pulse-dot.is-idle {
+  background: var(--fg-3);
+}
+.pulse-dot.is-idle::after {
+  display: none;
+}
 @keyframes pulse-ring {
   0% {
     transform: scale(0.4);

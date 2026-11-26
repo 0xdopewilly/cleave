@@ -5,26 +5,28 @@ import { LivePanel } from './LivePanel';
 import type { DirectoryRow, SealStage } from './engine/types';
 import { SealSheet } from './SealSheet';
 import { Reveal } from './Reveal';
-import { SplitFlap } from '../components/SplitFlap';
-import { Scramble } from '../lib/Scramble';
+import { ChainSwitch } from '../components/Nav';
+import { Arrow } from '../components/Brand';
 import { EASE_OUT } from '../lib/motion';
+import { Avatar, HalfGlyph, Roll } from './bits';
 import './app.css';
+
+const SPRING = { type: 'spring', stiffness: 520, damping: 40 } as const;
 
 function Slots({ left }: { left: number }) {
   return (
-    <span className="slots" aria-label={`${left} of 8 halves left`}>
+    <span className="slot-meter" role="img" aria-label={`${left} of 8 halves left`}>
       {Array.from({ length: 8 }, (_, i) => (
-        <motion.i key={i} className={i < 8 - left ? 'is-used' : ''} layout transition={{ duration: 0.4, ease: EASE_OUT }} />
+        <i key={i} className={i < 8 - left ? 'is-used' : ''} />
       ))}
     </span>
   );
 }
 
-function Glyph({ row }: { row: DirectoryRow }) {
-  if (row.mutual) return <span className="glyph is-mutual" title="Mutual" aria-label="Mutual" />;
-  if (row.youSealed) return <span className="glyph is-half" title="You sealed a half. Only you can see this." aria-label="You sealed a half" />;
-  return <span className="glyph" aria-hidden />;
-}
+const MODES: { k: EngineMode; t: string; d: string }[] = [
+  { k: 'sandbox', t: 'Sandbox', d: 'in this tab' },
+  { k: 'live', t: 'Live', d: 'Preview + Lace' },
+];
 
 export default function AppView() {
   const [mode, setModeState] = useState<EngineMode>(() =>
@@ -74,145 +76,217 @@ export default function AppView() {
   );
 
   const me = view.directory.find((d) => d.isYou);
+  const showYou = !isLive || !!view.live?.joined;
 
   return (
-    <main className="night app">
+    <main className="app">
       <div className="wrap">
         <header className="app-head">
-          <div>
-            <span className="label">Room 01 — Hiring · {isLive ? 'Live on Midnight Preview' : 'Sandbox'}</span>
-            <h1 className="app-title">
-              The <em>directory.</em>
-            </h1>
+          <div className="app-head-main">
+            <span className="eyebrow">
+              Room 01 <span className="n">· Hiring</span>
+            </span>
+            <h1 className="app-title">Directory</h1>
+            <p className="app-sub">
+              Seal a half for anyone in the room. They learn a count, never a name. You both find out only if it’s mutual.
+            </p>
           </div>
           <div className="app-head-side">
             <div className="mode-switch" role="tablist" aria-label="Mode">
-              {(['sandbox', 'live'] as const).map((m) => (
-                <button key={m} role="tab" aria-selected={mode === m} className={`mode-opt${mode === m ? ' is-on' : ''}`} onClick={() => setMode(m)}>
-                  {mode === m && <motion.span layoutId="mode-pill" className="mode-opt-bg" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
-                  <span>{m === 'sandbox' ? 'Sandbox · in this tab' : 'Live · Preview + Lace'}</span>
+              {MODES.map((m) => (
+                <button key={m.k} role="tab" aria-selected={mode === m.k} className={`mode-opt${mode === m.k ? ' is-on' : ''}`} onClick={() => setMode(m.k)}>
+                  {mode === m.k && <motion.span layoutId="mode-pill" className="mode-opt-bg" transition={SPRING} />}
+                  <span className="mode-opt-t">{m.t}</span>
+                  <span className="mode-opt-d mono">{m.d}</span>
                 </button>
               ))}
             </div>
-            {!isLive && (
-              <button className="label app-reset" onClick={() => engine?.reset()} disabled={!view.ready || view.busy}>
-                Reset room ↺
-              </button>
-            )}
+            <div className="app-tools">
+              <ChainSwitch />
+              {!isLive && (
+                <button className="btn sm app-reset" onClick={() => engine?.reset()} disabled={!view.ready || view.busy}>
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden>
+                    <path d="M2.5 8a5.5 5.5 0 1 0 1.7-3.97M2.5 2.5v3h3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  Reset room
+                </button>
+              )}
+            </div>
           </div>
         </header>
+
+        <div className="app-status">
+          <span className="chip">
+            <span className={`pulse-dot${view.ready ? '' : ' is-idle'}`} />
+            {isLive ? 'Live · Midnight Preview' : 'Sandbox · contract running in this tab'}
+          </span>
+          {view.ready && (
+            <span className="chip">
+              block <Roll value={`#${view.block.toLocaleString()}`} />
+            </span>
+          )}
+        </div>
 
         {error && <p className="app-error mono">Couldn’t start {isLive ? 'Live mode' : 'the contract runtime'}: {error}</p>}
         {isLive && <LivePanel engine={engine} view={view} onMutual={(h) => (seen.current?.add(h), setReveal(h))} />}
 
-        <div className="app-grid">
+        <div className={`app-grid${showYou || !isLive ? '' : ' no-side'}`}>
+          {(showYou || !isLive) && (
           <aside className="app-side">
-            <section className="card you-card">
-              <span className="label">Your half</span>
-              <AnimatePresence mode="wait">
-                <motion.div key={view.me} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.35, ease: EASE_OUT }}>
-                  <p className="you-handle" data-seal>
-                    @{view.me}
-                  </p>
-                  <p className="you-role">{me ? `${me.role} · ${me.org}` : ' '}</p>
-                  <p className="mono you-fp">key {me ? me.fp : '····'}</p>
-                </motion.div>
-              </AnimatePresence>
+            {showYou && (
+              <section className="card you-card">
+                <div className="card-head">
+                  <span className="label">You</span>
+                  <span className="label you-fp mono">key {me ? me.fp : '····'}</span>
+                </div>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={view.me}
+                    className="you-id"
+                    initial={{ opacity: 0, x: 12 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -12 }}
+                    transition={{ duration: 0.3, ease: EASE_OUT }}
+                  >
+                    <Avatar handle={view.me} size={44} />
+                    <div>
+                      <p className="you-handle" data-seal>
+                        @{view.me}
+                      </p>
+                      <p className="you-role">{me ? `${me.role} · ${me.org}` : ' '}</p>
+                    </div>
+                  </motion.div>
+                </AnimatePresence>
 
-              <div className="you-inbox">
-                <span className="label">Sealed for you</span>
-                <SplitFlap value={String(view.sealedForMe)} length={2} start={view.ready} />
-                <p className="you-inbox-note">{view.sealedForMe === 0 ? 'Nobody yet. Or nobody you’d know about.' : 'Not who. Ever. Unless it’s mutual.'}</p>
-              </div>
-
-              <div className="you-row">
-                <span className="label">Halves left</span>
-                <Slots left={view.slotsLeft} />
-              </div>
-
-              <div className="you-row">
-                <span className="label">Mutuals</span>
-                <span className="you-matches">
-                  {view.matches.length === 0 ? (
-                    <span className="muted">None yet</span>
-                  ) : (
-                    view.matches.map((m) => (
-                      <span key={m} className="match-chip" data-seal>
-                        @{m}
-                      </span>
-                    ))
-                  )}
-                </span>
-              </div>
-            </section>
+                <div className="you-stats">
+                  <div className="you-stat you-inbox">
+                    <span className="label">Sealed for you</span>
+                    <Roll value={view.sealedForMe} className="you-big" />
+                    <p className="you-note">{view.sealedForMe === 0 ? 'Nobody yet, or nobody you’d know about.' : 'Not who. Ever. Unless it’s mutual.'}</p>
+                  </div>
+                  <div className="you-stat">
+                    <span className="label">Halves left</span>
+                    <span className="you-mid mono">
+                      <Roll value={view.slotsLeft} /> / 8
+                    </span>
+                    <Slots left={view.slotsLeft} />
+                  </div>
+                  <div className="you-stat">
+                    <span className="label">Mutuals</span>
+                    <span className="you-matches">
+                      {view.matches.length === 0 ? (
+                        <span className="dim">None yet</span>
+                      ) : (
+                        view.matches.map((m) => (
+                          <motion.span key={m} className="match-chip" data-seal initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 26 }}>
+                            <HalfGlyph state="mutual" /> @{m}
+                          </motion.span>
+                        ))
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </section>
+            )}
 
             {!isLive && (
-            <section className="card seats-card">
-              <span className="label">Act as · sandbox only</span>
-              <p className="seats-note">Every seat’s device lives in this tab, so you can play both sides. On Preview you hold one key.</p>
-              <LayoutGroup id="seats">
-                <div className="seats">
-                  {view.seats.map((s) => (
-                    <button key={s.handle} className={`seat-chip${s.handle === view.me ? ' is-on' : ''}`} onClick={() => engine?.actAs(s.handle)} disabled={!view.ready || view.busy}>
-                      {s.handle === view.me && <motion.span layoutId="seat-on" className="seat-chip-bg" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
-                      <span>@{s.handle}</span>
-                    </button>
-                  ))}
+              <section className="card app-seats">
+                <div className="card-head">
+                  <span className="label">Act as</span>
+                  <span className="label dim">sandbox only</span>
                 </div>
-              </LayoutGroup>
-            </section>
+                <p className="seats-note">Every seat’s device lives in this tab, so you can play both sides. On Preview you hold one key.</p>
+                <LayoutGroup id="seats">
+                  <div className="seats">
+                    {view.seats.map((s) => (
+                      <button key={s.handle} className={`seat-chip${s.handle === view.me ? ' is-on' : ''}`} onClick={() => engine?.actAs(s.handle)} disabled={!view.ready || view.busy}>
+                        {s.handle === view.me && <motion.span layoutId="seat-on" className="seat-chip-bg" transition={SPRING} />}
+                        <span>@{s.handle}</span>
+                      </button>
+                    ))}
+                  </div>
+                </LayoutGroup>
+              </section>
             )}
           </aside>
+          )}
 
-          <section className="app-main">
-            <div className="dir">
-              <div className="dir-head label">
-                <span>№</span>
-                <span>Member</span>
-                <span>Role</span>
-                <span className="dir-key">Key</span>
-                <span />
-              </div>
-              {!view.ready && (
-                <div className="dir-loading">
-                  <Scramble text={isLive ? "Reading the room from Midnight Preview…" : "Deploying the contract in this tab…"} className="mono" />
-                </div>
-              )}
-              {view.directory.map((r, i) => (
-                <motion.div
-                  key={r.handle}
-                  className={`dir-row${r.isYou ? ' is-you' : ''}${r.mutual ? ' is-mutual' : ''}`}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.04, duration: 0.5, ease: EASE_OUT }}
-                >
-                  <span className="mono dir-n">{String(i + 1).padStart(2, '0')}</span>
-                  <span className="dir-who">
-                    <Glyph row={r} />
-                    <span data-seal>@{r.handle}</span>
-                    {r.isYou && <span className="label dir-you">you</span>}
-                  </span>
-                  <span className="dir-role">
-                    {r.role}
-                    <span className="muted"> · {r.org}</span>
-                  </span>
-                  <span className="mono dir-key">{r.fp}</span>
-                  <span className="dir-act">
-                    {r.isYou ? null : r.mutual ? (
-                      <span className="dir-status is-mutual">Mutual</span>
-                    ) : r.youSealed ? (
-                      <span className="dir-status">Sealed</span>
-                    ) : (
-                      <button className="seal-btn" onClick={() => setTarget(r)} disabled={view.busy || view.slotsLeft === 0 || !joined}>
-                        Seal <span aria-hidden>→</span>
-                      </button>
-                    )}
-                  </span>
-                </motion.div>
-              ))}
+          <section className="card dir" aria-label="Directory">
+            <div className="card-head dir-top">
+              <h2 className="h3">Members</h2>
+              <span className="label">{view.ready ? `${view.directory.length} verified` : 'loading'}</span>
             </div>
-            <p className="label dir-legend">
-              <span className="glyph is-half" /> you sealed a half · only this device can see it &nbsp;&nbsp; <span className="glyph is-mutual" /> mutual
+            <div className="dir-head label">
+              <span>Member</span>
+              <span className="dir-role-h">Role</span>
+              <span className="dir-key">Key</span>
+              <span />
+            </div>
+            {!view.ready && (
+              <div className="dir-loading">
+                {Array.from({ length: 6 }, (_, i) => (
+                  <div key={i} className="dir-skel" style={{ animationDelay: `${i * 90}ms` }}>
+                    <i />
+                    <b />
+                    <b />
+                  </div>
+                ))}
+                <p className="mono dir-loading-t">
+                  <span className="spin" /> {isLive ? 'Reading the room from Midnight Preview…' : 'Deploying the contract in this tab…'}
+                </p>
+              </div>
+            )}
+            {view.directory.map((r, i) => (
+              <motion.div
+                key={r.handle}
+                className={`dir-row${r.isYou ? ' is-you' : ''}${r.mutual ? ' is-mutual' : ''}`}
+                initial={{ opacity: 0, clipPath: 'inset(0 0 100% 0)' }}
+                animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0)' }}
+                transition={{ delay: i * 0.035, duration: 0.5, ease: EASE_OUT }}
+              >
+                <span className="dir-who">
+                  <Avatar handle={r.handle} mutual={r.mutual} />
+                  <span className="dir-who-t">
+                    <span className="dir-handle">
+                      <span data-seal>@{r.handle}</span>
+                      {r.isYou && <span className="you-tag">you</span>}
+                    </span>
+                    <span className="dir-role-m">
+                      {r.role} · {r.org}
+                    </span>
+                  </span>
+                </span>
+                <span className="dir-role">
+                  {r.role}
+                  <span className="dim"> · {r.org}</span>
+                </span>
+                <span className="mono dir-key">{r.fp}</span>
+                <span className="dir-act">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {r.isYou ? null : r.mutual ? (
+                      <motion.span key="m" className="status-pill is-mutual" initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 24 }}>
+                        <HalfGlyph state="mutual" /> Mutual
+                      </motion.span>
+                    ) : r.youSealed ? (
+                      <motion.span key="s" className="status-pill" title="You sealed a half. Only this device can see it." initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} transition={{ type: 'spring', stiffness: 520, damping: 30 }}>
+                        <HalfGlyph state="half" /> Sealed
+                      </motion.span>
+                    ) : (
+                      <motion.button key="b" className="btn sm dir-seal" onClick={() => setTarget(r)} disabled={view.busy || view.slotsLeft === 0 || !joined} exit={{ scale: 0.8, opacity: 0 }}>
+                        Seal <Arrow />
+                      </motion.button>
+                    )}
+                  </AnimatePresence>
+                </span>
+              </motion.div>
+            ))}
+            <p className="dir-legend">
+              <span>
+                <HalfGlyph state="half" /> you sealed a half · only this device knows
+              </span>
+              <span>
+                <HalfGlyph state="mutual" /> mutual
+              </span>
             </p>
           </section>
         </div>
@@ -220,21 +294,40 @@ export default function AppView() {
         <section className="feed">
           <div className="feed-head">
             <div>
-              <span className="label">What the chain saw</span>
-              <h2 className="feed-title">
-                The ledger, <em>verbatim.</em>
-              </h2>
+              <span className="eyebrow">
+                Ledger <span className="n">· verbatim</span>
+              </span>
+              <h2 className="h2 feed-title">What the chain saw</h2>
             </div>
-            <div className="feed-stats mono">
-              <span>{view.stats.members} members</span>
-              <span>{view.stats.signals} halves</span>
-              <span className="is-mutual">{view.stats.matches} mutuals</span>
+            <div className="feed-stats">
+              <span className="chip">
+                <Roll value={view.stats.members} /> members
+              </span>
+              <span className="chip">
+                <Roll value={view.stats.signals} /> halves
+              </span>
+              <span className="chip is-mutual">
+                <Roll value={view.stats.matches} /> mutuals
+              </span>
             </div>
+          </div>
+          <div className="feed-cols label">
+            <span>Block</span>
+            <span>Circuit</span>
+            <span>Public values</span>
           </div>
           <ol className="feed-list">
             <AnimatePresence initial={false}>
               {view.feed.slice(0, 14).map((f) => (
-                <motion.li key={f.id} className="feed-item" layout initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.45, ease: EASE_OUT }}>
+                <motion.li
+                  key={f.id}
+                  className={`feed-item${f.mine ? ' is-mine' : ''}`}
+                  layout="position"
+                  initial={{ opacity: 0, clipPath: 'inset(0 100% 0 0)' }}
+                  animate={{ opacity: 1, clipPath: 'inset(0 0% 0 0)' }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.6, ease: EASE_OUT }}
+                >
                   <span className="mono feed-block">#{f.block.toLocaleString()}</span>
                   <span className={`feed-circuit is-${f.circuit}`}>{f.circuit}</span>
                   <span className="feed-bits mono">
@@ -242,16 +335,16 @@ export default function AppView() {
                       ? 'state update'
                       : f.bits.map((b, i) => (
                           <span key={i} className="feed-bit">
-                            <span className="muted">{b.label}</span> {b.hex}
+                            <span className="dim">{b.label}</span> {b.hex}
                           </span>
                         ))}
                   </span>
-                  {f.mine && <span className="label feed-mine">yours · only you can tell</span>}
+                  {f.mine && <span className="feed-mine">yours · only you can tell</span>}
                 </motion.li>
               ))}
             </AnimatePresence>
           </ol>
-          <p className="label feed-note">
+          <p className="feed-note">
             {isLive
               ? 'Live: Cleave’s open room on Midnight Preview, read from the indexer every few seconds. Each move is a real zero-knowledge proof and a real transaction.'
               : 'Sandbox: the compiled Cleave contract running in this tab through compact-runtime. Same circuits, same asserts. No proofs, no chain, no wallet.'}

@@ -1,20 +1,28 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { seamGeometry } from '../lib/seam';
-import { Scramble } from '../lib/Scramble';
 import { haptic } from '../lib/motion';
 
-// The reveal. Two halves fly in from opposite edges, the teeth lock, the seam
-// floods vermilion, the stamp lands. Seen only by the two people in the pair.
+// The reveal, seen only by the two people in the pair. Two halves of the mark slam
+// together, a vermilion seam draws down the cut and floods the disc, one shockwave
+// leaves it, then the words rise out of a clip. About 1.5 s, and any click or Esc skips it.
 
-const BOX = { x0: 20, y0: 20, x1: 780, y1: 440 };
+const HIT = 0.46; // seconds until the halves touch
+const EASE_OUT = [0.16, 1, 0.3, 1] as const;
+
+function Line({ delay, children, className = '' }: { delay: number; children: React.ReactNode; className?: string }) {
+  return (
+    <span className={`reveal-line ${className}`}>
+      <motion.span initial={{ y: '105%' }} animate={{ y: '0%' }} transition={{ delay, duration: 0.6, ease: EASE_OUT }}>
+        {children}
+      </motion.span>
+    </span>
+  );
+}
 
 export function Reveal({ me, them, block, onClose }: { me: string; them: string | null; block: number; onClose: () => void }) {
-  const geo = useMemo(() => seamGeometry((them ?? 'x') + me + '41d7c0e2b95a3f86d1c47e20', BOX, 9, [10, 28]), [me, them]);
-
   useEffect(() => {
     if (!them) return;
-    const t = window.setTimeout(() => haptic(30), 900);
+    const t = window.setTimeout(() => haptic(28), HIT * 1000);
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => {
@@ -33,58 +41,105 @@ export function Reveal({ me, them, block, onClose }: { me: string; them: string 
           aria-label={`It's mutual with @${them}`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.4 } }}
-          transition={{ duration: 0.3 }}
+          exit={{ opacity: 0, transition: { duration: 0.35 } }}
+          transition={{ duration: 0.25 }}
+          onClick={onClose}
         >
-          <motion.div className="reveal-flash" initial={{ opacity: 0 }} animate={{ opacity: [0, 0, 0.9, 0] }} transition={{ duration: 1.3, times: [0, 0.6, 0.66, 1] }} />
-          <div className="reveal-inner">
-            <span className="label reveal-meta">Block {block.toLocaleString()} · match recorded</span>
-            <svg viewBox="0 0 800 470" className="reveal-card" aria-hidden>
-              <motion.g initial={{ x: -520, rotate: -6 }} animate={{ x: 0, rotate: 0 }} transition={{ duration: 0.85, ease: [0.7, 0, 0.2, 1] }} style={{ transformBox: 'view-box', transformOrigin: '200px 230px' }}>
-                <path d={geo.left} className="reveal-paper" />
-                <path d={geo.left} className="reveal-edge" />
-                <text x="44" y="70" className="reveal-who">
-                  @{me}
-                </text>
-                <text x="44" y="96" className="reveal-small">
-                  HALF 1 OF 2
-                </text>
-              </motion.g>
-              <motion.g initial={{ x: 520, rotate: 6 }} animate={{ x: 0, rotate: 0 }} transition={{ duration: 0.85, ease: [0.7, 0, 0.2, 1] }} style={{ transformBox: 'view-box', transformOrigin: '600px 230px' }}>
-                <path d={geo.right} className="reveal-paper reveal-paper-r" />
-                <path d={geo.right} className="reveal-edge" />
-                <text x="756" y="70" className="reveal-who" textAnchor="end">
-                  @{them}
-                </text>
-                <text x="756" y="96" className="reveal-small" textAnchor="end">
-                  HALF 2 OF 2
-                </text>
-              </motion.g>
-              <motion.path d={geo.seam} className="reveal-seam" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.85, duration: 0.55, ease: [0.16, 1, 0.3, 1] }} />
-              <motion.text
-                x="400"
-                y="300"
-                className="reveal-word"
-                initial={{ opacity: 0, scale: 1.25 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: 0.95, duration: 0.5, ease: [0.2, 0.9, 0.1, 1.15] }}
-                style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
-              >
-                MUTUAL
-              </motion.text>
-            </svg>
-            <motion.div className="reveal-stamp" initial={{ opacity: 0, scale: 2.2, rotate: -26 }} animate={{ opacity: 1, scale: 1, rotate: -12 }} transition={{ delay: 1.25, duration: 0.42, ease: [0.2, 0.9, 0.1, 1.15] }}>
-              <span>MUTUAL</span>
-              <span className="mono">B·{block}</span>
+          <div className="reveal-inner" onClick={(e) => e.stopPropagation()}>
+            <motion.div
+              className="reveal-disc"
+              initial={{ scale: 1 }}
+              animate={{ scale: [1, 1, 1.07, 0.985, 1] }}
+              transition={{ duration: 0.75, times: [0, HIT / 0.75, (HIT + 0.08) / 0.75, (HIT + 0.2) / 0.75, 1], ease: 'easeOut' }}
+            >
+              <svg viewBox="-130 -130 260 260" aria-hidden>
+                <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: HIT, duration: 0.01 }}>
+                  <motion.circle
+                    r="100"
+                    className="reveal-wave"
+                    initial={{ scale: 1, opacity: 0.55 }}
+                    animate={{ scale: 1.55, opacity: 0 }}
+                    transition={{ delay: HIT + 0.04, duration: 0.8, ease: EASE_OUT }}
+                  />
+                </motion.g>
+                <motion.path
+                  d="M 0 -100 A 100 100 0 0 0 0 100 Z"
+                  className="reveal-half"
+                  initial={{ x: -150, rotate: -16 }}
+                  animate={{ x: 0, rotate: 0 }}
+                  transition={{ duration: HIT, ease: [0.55, 0, 0.9, 0.4] }}
+                  style={{ transformOrigin: '-50px 0px', transformBox: 'view-box' }}
+                />
+                <motion.path
+                  d="M 0 -100 A 100 100 0 0 1 0 100 Z"
+                  className="reveal-half"
+                  initial={{ x: 150, rotate: 16 }}
+                  animate={{ x: 0, rotate: 0 }}
+                  transition={{ duration: HIT, ease: [0.55, 0, 0.9, 0.4] }}
+                  style={{ transformOrigin: '50px 0px', transformBox: 'view-box' }}
+                />
+                <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: HIT, duration: 0.01 }}>
+                  <motion.circle
+                    r="100.5"
+                    className="reveal-flood"
+                    initial={{ clipPath: 'inset(0 50% 0 50%)' }}
+                    animate={{ clipPath: 'inset(0 0% 0 0%)' }}
+                    transition={{ delay: HIT + 0.12, duration: 0.5, ease: [0.65, 0, 0.35, 1] }}
+                  />
+                  <motion.line
+                    x1="0"
+                    y1="-104"
+                    x2="0"
+                    y2="104"
+                    className="reveal-seam"
+                    initial={{ scaleY: 0, opacity: 1 }}
+                    animate={{ scaleY: [0, 1, 1], opacity: [1, 1, 0] }}
+                    transition={{ delay: HIT, duration: 0.6, times: [0, 0.35, 1], ease: 'easeOut' }}
+                    style={{ transformOrigin: '0px 0px', transformBox: 'view-box' }}
+                  />
+                  <motion.line
+                    x1="0"
+                    y1="-100"
+                    x2="0"
+                    y2="100"
+                    className="reveal-cut"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: HIT + 0.55, duration: 0.4 }}
+                  />
+                </motion.g>
+              </svg>
             </motion.div>
+
+            <motion.span className="label reveal-meta" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: HIT + 0.3, duration: 0.4 }}>
+              Block #{block.toLocaleString()} · match recorded
+            </motion.span>
             <h2 className="reveal-title">
-              <Scramble text="It’s mutual." delay={1100} duration={700} set="abcdefghijklmnopqrstuvwxyz" />
+              <Line delay={HIT + 0.26}>It’s mutual.</Line>
             </h2>
-            <p className="reveal-sub">
-              You and <strong data-seal>@{them}</strong> both sealed a half. Only the two of you can see this. To everyone else it is one more
-              match id on the ledger.
+            <p className="reveal-pair">
+              <Line delay={HIT + 0.42}>
+                <span data-seal>@{me}</span>
+                <span className="reveal-join" aria-hidden>
+                  <i />
+                  <b />
+                  <i />
+                </span>
+                <span data-seal className="is-them">
+                  @{them}
+                </span>
+              </Line>
             </p>
-            <motion.button className="btn reveal-btn" onClick={onClose} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.7, duration: 0.5 }}>
+            <motion.p className="reveal-sub" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: HIT + 0.6, duration: 0.5 }}>
+              You both sealed a half. Only the two of you can see this. To everyone else it is one more match id on the ledger.
+            </motion.p>
+            <motion.button
+              className="btn solid reveal-btn"
+              onClick={onClose}
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: HIT + 0.7, type: 'spring', stiffness: 420, damping: 26 }}
+            >
               Back to the room
             </motion.button>
           </div>
