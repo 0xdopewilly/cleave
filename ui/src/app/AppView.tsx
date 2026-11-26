@@ -10,6 +10,8 @@ import { Arrow } from '../components/Brand';
 import { EASE_OUT } from '../lib/motion';
 import { Avatar, HalfGlyph, Roll } from './bits';
 import { useMedia } from '../lib/media';
+import { Onboard } from './Onboard';
+import { FirstSteps } from './FirstSteps';
 import './app.css';
 
 const SPRING = { type: 'spring', stiffness: 520, damping: 40 } as const;
@@ -24,10 +26,6 @@ function Slots({ left }: { left: number }) {
   );
 }
 
-const MODES: { k: EngineMode; t: string; d: string }[] = [
-  { k: 'sandbox', t: 'Sandbox', d: 'in this tab' },
-  { k: 'live', t: 'Live', d: 'Preview + Lace' },
-];
 
 type Tab = 'room' | 'you' | 'ledger';
 const ICO = { width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': true } as const;
@@ -90,13 +88,18 @@ export default function AppView() {
   const [target, setTarget] = useState<DirectoryRow | null>(null);
   const [reveal, setReveal] = useState<string | null>(null);
   const isLive = mode === 'live';
-  const joined = !isLive || !!view.live?.joined;
+  const joined = isLive ? !!view.live?.joined : !!view.joined;
+  const [spectate, setSpectate] = useState(false);
+  const [guide, setGuide] = useState(true);
+  const [toast, setToast] = useState<string | null>(null);
 
-  // On Live, a match usually lands after the other side acts, not inside seal().
-  // So watch our own mutuals and reveal each new one once.
+  // A match can land after the other side acts, not inside seal(): watch our mutuals and reveal each new one once.
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
-    if (!isLive || !view.ready || !view.live?.joined) return;
+    if (!joined || !view.ready) {
+      seen.current = null;
+      return;
+    }
     if (seen.current === null) {
       seen.current = new Set(view.matches);
       return;
@@ -107,7 +110,23 @@ export default function AppView() {
         setReveal(m);
       }
     }
-  }, [isLive, view.ready, view.matches, view.live?.joined]);
+  }, [joined, view.ready, view.matches]);
+
+  // Someone sealed for you: say so, briefly, without a name (there isn't one to say).
+  const lastCount = useRef<number | null>(null);
+  useEffect(() => {
+    if (!joined || !view.ready) {
+      lastCount.current = null;
+      return;
+    }
+    if (lastCount.current !== null && view.sealedForMe > lastCount.current) {
+      setToast(view.sealedForMe === 1 ? 'Someone sealed a half for you.' : `${view.sealedForMe} people have sealed for you.`);
+      const t = window.setTimeout(() => setToast(null), 4200);
+      lastCount.current = view.sealedForMe;
+      return () => window.clearTimeout(t);
+    }
+    lastCount.current = view.sealedForMe;
+  }, [joined, view.ready, view.sealedForMe]);
 
   const onSeal = useCallback(
     async (t: string, stage: (s: SealStage) => void) => {
@@ -123,7 +142,7 @@ export default function AppView() {
   );
 
   const me = view.directory.find((d) => d.isYou);
-  const showYou = !isLive || !!view.live?.joined;
+  const showYou = joined;
 
   // Phones get an app layout: one panel at a time behind a bottom tab bar.
   const mobile = useMedia('(max-width: 760px)');
@@ -140,41 +159,27 @@ export default function AppView() {
   };
 
   const modeSwitch = (
-    <div className="mode-switch" role="tablist" aria-label="Mode">
-      {MODES.map((m) => (
-        <button key={m.k} role="tab" aria-selected={mode === m.k} className={`mode-opt${mode === m.k ? ' is-on' : ''}`} onClick={() => setMode(m.k)}>
-          {mode === m.k && <motion.span layoutId="mode-pill" className="mode-opt-bg" transition={SPRING} />}
-          <span className="mode-opt-t">{m.t}</span>
-          <span className="mode-opt-d mono">{m.d}</span>
-        </button>
-      ))}
+    <div className="room-mode">
+      <span className="chip">
+        <span className={`pulse-dot${view.ready ? '' : ' is-idle'}`} />
+        {isLive ? 'Live room · Midnight Preview' : 'Sandbox room · in this tab'}
+      </span>
+      <button className="room-mode-sw ulink" onClick={() => setMode(isLive ? 'sandbox' : 'live')}>
+        {isLive ? 'Back to Sandbox' : 'Go live on Midnight'}
+      </button>
     </div>
   );
 
   const tools = (
     <div className="app-tools">
       <ChainSwitch />
-      {!isLive && (
-        <button className="btn sm app-reset" onClick={() => engine?.reset()} disabled={!view.ready || view.busy} aria-label="Reset room">
+      {!isLive && joined && (
+        <button className="btn sm app-reset" onClick={() => engine?.reset()} disabled={!view.ready || view.busy} aria-label="Start over">
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden>
             <path d="M2.5 8a5.5 5.5 0 1 0 1.7-3.97M2.5 2.5v3h3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          <span className="app-reset-t">Reset room</span>
+          <span className="app-reset-t">Start over</span>
         </button>
-      )}
-    </div>
-  );
-
-  const status = (
-    <div className="app-status">
-      <span className="chip">
-        <span className={`pulse-dot${view.ready ? '' : ' is-idle'}`} />
-        {isLive ? 'Live · Midnight Preview' : mobile ? 'Sandbox · runs in this tab' : 'Sandbox · contract running in this tab'}
-      </span>
-      {view.ready && (
-        <span className="chip">
-          block <Roll value={`#${view.block.toLocaleString()}`} />
-        </span>
       )}
     </div>
   );
@@ -238,13 +243,13 @@ export default function AppView() {
     </section>
   );
 
-  const seatsCard = !isLive && (
-    <section className="card app-seats">
-      <div className="card-head">
-        <span className="label">Act as</span>
+  const seatsCard = !isLive && joined && (
+    <details className="card app-seats">
+      <summary className="card-head">
+        <span className="label">See the room as someone else</span>
         <span className="label dim">sandbox only</span>
-      </div>
-      <p className="seats-note">Every seat’s device lives in this tab, so you can play both sides. On Preview you hold one key.</p>
+      </summary>
+      <p className="seats-note">Every member’s device lives in this tab, so you can sit in their seat and see exactly what they see. On Preview you only ever hold your own key.</p>
       <LayoutGroup id="seats">
         <div className="seats">
           {view.seats.map((s) => (
@@ -255,7 +260,39 @@ export default function AppView() {
           ))}
         </div>
       </LayoutGroup>
-    </section>
+    </details>
+  );
+
+  const guideEl = joined && guide && view.ready && <FirstSteps view={view} isLive={isLive} onDismiss={() => setGuide(false)} />;
+  const watchBanner = isLive && !joined && (
+    <div className="watch-banner">
+      <span>
+        <span className="pulse-dot" /> Watching the live room. Take a seat to seal.
+      </span>
+      <button className="btn solid sm" onClick={() => setSpectate(false)}>
+        Take a seat <Arrow />
+      </button>
+    </div>
+  );
+  const toastEl = (
+    <AnimatePresence>
+      {toast && (
+        <motion.div
+          className="toast"
+          role="status"
+          initial={{ opacity: 0, y: -16, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -10, scale: 0.98 }}
+          transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+          onClick={() => setToast(null)}
+        >
+          <HalfGlyph state="half" />
+          <span>
+            <b>{toast}</b> Not who. Seal for the people you’d want.
+          </span>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 
   // A one-line summary of you above the directory on phones. Tapping it opens the You tab.
@@ -422,6 +459,10 @@ export default function AppView() {
     </section>
   );
 
+  if (!joined && !(isLive && spectate)) {
+    return <Onboard mode={mode} setMode={setMode} engine={engine} view={view} error={error} onWatch={() => setSpectate(true)} />;
+  }
+
   if (mobile) {
     const title = TABS.find((t) => t.k === tab)!.title;
     return (
@@ -454,7 +495,6 @@ export default function AppView() {
               </AnimatePresence>
             </div>
             {modeSwitch}
-            {tools}
           </header>
           {errorEl}
 
@@ -470,15 +510,18 @@ export default function AppView() {
             >
               {tab === 'room' && (
                 <>
+                  {watchBanner}
                   {liveEl}
+                  {guideEl}
                   {youStrip}
                   {directory}
                 </>
               )}
               {tab === 'you' && (
                 <>
-                  {youCard || <p className="m-empty">Join the open room to get your own seat here.</p>}
+                  {youCard || <p className="m-empty">Take a seat in the room to get your own counts here.</p>}
                   {seatsCard}
+                  {tools}
                 </>
               )}
               {tab === 'ledger' && feed}
@@ -486,6 +529,7 @@ export default function AppView() {
           </AnimatePresence>
         </div>
 
+        {toastEl}
         <nav className="tabbar" aria-label="App">
           {TABS.map((t) => (
             <button key={t.k} className={`tab${tab === t.k ? ' is-on' : ''}`} onClick={() => goTab(t.k)} aria-current={tab === t.k ? 'page' : undefined}>
@@ -522,19 +566,21 @@ export default function AppView() {
           </div>
         </header>
 
-        {status}
         {errorEl}
+        {watchBanner}
         {liveEl}
 
-        <div className={`app-grid${showYou || !isLive ? '' : ' no-side'}`}>
-          {(showYou || !isLive) && (
+        <div className={`app-grid${showYou ? '' : ' no-side'}`}>
+          {showYou && (
             <aside className="app-side">
+              {guideEl}
               {youCard}
               {seatsCard}
             </aside>
           )}
           {directory}
         </div>
+        {toastEl}
 
         {feed}
       </div>

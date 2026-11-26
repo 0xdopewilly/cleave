@@ -56,6 +56,8 @@ export interface LiveStatus {
 export interface EngineView {
   ready: boolean;
   mode: 'sandbox' | 'live';
+  /** Whether this device holds a seat in the room yet (Sandbox: after join; Live: same as live.joined). */
+  joined?: boolean;
   me: string;
   /** Seats this device holds keys for. Several in Sandbox, one on Live. */
   seats: Person[];
@@ -79,8 +81,8 @@ export interface Engine {
   reset(): Promise<void>;
   /** Live only: connect Lace. Call it straight from a click handler: the wallet popup needs the user gesture. */
   connect?(): Promise<void>;
-  /** Live only: admit this browser's key to the open room under `handle` (one Lace transaction). */
-  join?(handle: string): Promise<void>;
+  /** Admit this device's new key to the room under `handle`. Sandbox: instant. Live: one Lace transaction. */
+  join?(handle: string, profile?: { role?: string; org?: string }): Promise<void>;
   /** Live only: run the respond/confirm transactions this device owes (one Lace approval each). */
   sync?(): Promise<{ mutualWith?: string }>;
   /** Live only: a JSON backup of this browser's member key and outgoing signals. Losing it loses the ability to confirm. */

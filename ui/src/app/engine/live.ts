@@ -299,6 +299,7 @@ export class LiveEngine implements Engine {
       return {
         ready: false,
         mode: 'live',
+        joined: this.status.joined,
         me: this.handle ?? 'you',
         seats: [],
         directory: [],
@@ -327,6 +328,7 @@ export class LiveEngine implements Engine {
     return {
       ready: true,
       mode: 'live',
+      joined,
       me: this.handle ?? 'you',
       seats: this.handle ? [this.meta(this.handle)] : [],
       directory,

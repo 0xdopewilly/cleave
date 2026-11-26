@@ -50,7 +50,9 @@ function snapshot(l: Ledger) {
 export class SandboxEngine implements Engine {
   private sim!: MutualSim;
   private seats = new Map<string, Seat>();
-  private me = 'alice';
+  private me = '';
+  private joined = false;
+  private timers: number[] = [];
   private listeners = new Set<() => void>();
   private feed: FeedItem[] = [];
   private block = 1_204_310;
@@ -141,18 +143,22 @@ export class SandboxEngine implements Engine {
 
   private computeView(): EngineView {
     const ready = this.ready && !!this.sim;
-    if (!ready) {
+    if (!ready || !this.joined) {
+      const l = ready ? this.sim.ledger() : null;
       return {
-        ready: false,
+        ready,
         mode: 'sandbox',
+        joined: false,
         me: this.me,
         seats: CAST,
-        directory: [],
+        directory: ready
+          ? [...this.seats.values()].map((s) => ({ handle: s.handle, role: s.role, org: s.org, fp: fp(s.pk), isYou: false, youSealed: false, mutual: false }))
+          : [],
         sealedForMe: 0,
         slotsLeft: 8,
         matches: [],
-        stats: { members: 0, signals: 0, matches: 0 },
-        feed: [],
+        stats: l ? { members: Number(l.memberCount), signals: Number(l.signalCount), matches: Number(l.matchCount) } : { members: 0, signals: 0, matches: 0 },
+        feed: this.feed.map((f) => ({ ...f })),
         block: this.block,
         busy: this.busy,
       };
@@ -171,8 +177,9 @@ export class SandboxEngine implements Engine {
     return {
       ready: true,
       mode: 'sandbox',
+      joined: true,
       me: this.me,
-      seats: CAST,
+      seats: [...this.seats.values()].map(({ handle, role, org }) => ({ handle, role, org })),
       directory,
       sealedForMe: M.admirerCount(l, me.sk),
       slotsLeft: M.slotsLeft(l, me.sk),
@@ -195,6 +202,61 @@ export class SandboxEngine implements Engine {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
   };
+
+  /**
+   * Your seat: a fresh key made in this tab and admitted by the room's operator, exactly as on Preview.
+   * Then the room comes alive around you: a couple of members quietly seal for the newcomer. You see the count
+   * rise and never who, which is the whole point. Seal for the people you'd want and find out which fit.
+   */
+  async join(handle: string, profile?: { role?: string; org?: string }) {
+    const h = handle.trim().toLowerCase();
+    if (!/^[a-z0-9_.-]{2,24}$/.test(h)) throw new Error('Use 2–24 letters, numbers, dots, dashes or underscores.');
+    if (this.seats.has(h)) throw new Error(`@${h} is taken in this room. Try another handle.`);
+    this.busy = true;
+    this.emit();
+    try {
+      const id = M.newIdentity();
+      const seat: Seat = {
+        handle: h,
+        role: profile?.role?.trim() || 'Member',
+        org: profile?.org?.trim() || 'New here',
+        sk: id.secretKey,
+        pk: id.publicKey,
+        ps: { ...emptyPrivateState(), secretKey: id.secretKey },
+      };
+      await sleep(450);
+      this.sim.privateState = this.adminState();
+      await this.run('admit', null, () => this.sim.call('admit', M.handleBytes(h), id.publicKey));
+      this.seats.set(h, seat);
+      this.me = h;
+      this.joined = true;
+      await sleep(350);
+    } finally {
+      this.busy = false;
+      this.emit();
+    }
+    // The room notices you. Each of these is a real signal in the contract, sealed by another member's key.
+    this.later(2600, () => this.signalRaw('acme', h));
+    this.later(7800, () => this.signalRaw('globex', h));
+  }
+
+  private later(ms: number, fn: () => Promise<void>) {
+    const id = window.setTimeout(async () => {
+      if (!this.joined || this.busy) {
+        this.later(900, fn);
+        return;
+      }
+      try {
+        await fn();
+        // Every client syncs, so if you had already sealed for them, your client records the match now.
+        await this.syncAll();
+      } catch {
+        /* the room was reset */
+      }
+      this.emit();
+    }, ms);
+    this.timers.push(id);
+  }
 
   actAs(handle: string) {
     if (!this.seats.has(handle)) return;
@@ -233,7 +295,10 @@ export class SandboxEngine implements Engine {
   }
 
   async reset() {
-    this.me = 'alice';
+    this.timers.forEach((t) => window.clearTimeout(t));
+    this.timers = [];
+    this.me = '';
+    this.joined = false;
     this.emit();
     await this.init();
   }
