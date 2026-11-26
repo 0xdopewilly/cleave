@@ -175,7 +175,7 @@ export default function AppView() {
               </div>
               {!view.ready && (
                 <div className="dir-loading">
-                  <Scramble text="Deploying the contract in this tab…" className="mono" />
+                  <Scramble text={isLive ? "Reading the room from Midnight Preview…" : "Deploying the contract in this tab…"} className="mono" />
                 </div>
               )}
               {view.directory.map((r, i) => (
