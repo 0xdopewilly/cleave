@@ -1,7 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Engine, EngineView } from './types';
 
+export type EngineMode = 'sandbox' | 'live';
+
 let sandbox: Promise<Engine> | null = null;
+let live: Promise<Engine> | null = null;
 
 /** One Sandbox per tab. The compiled contract and runtime load on first use. */
 function getSandbox(): Promise<Engine> {
@@ -15,10 +18,25 @@ function getSandbox(): Promise<Engine> {
   return sandbox;
 }
 
-const idle: EngineView = {
+/** One Live engine per tab. Midnight.js and the wallet connector load only when Live is first opened. */
+function getLive(): Promise<Engine> {
+  if (!live) {
+    live = import('./live').then(async ({ LiveEngine }) => {
+      const e = new LiveEngine();
+      await e.init();
+      return e;
+    });
+    live.catch(() => {
+      live = null;
+    });
+  }
+  return live;
+}
+
+const idle = (mode: EngineMode): EngineView => ({
   ready: false,
-  mode: 'sandbox',
-  me: 'alice',
+  mode,
+  me: mode === 'live' ? 'you' : 'alice',
   seats: [],
   directory: [],
   sealedForMe: 0,
@@ -28,22 +46,25 @@ const idle: EngineView = {
   feed: [],
   block: 0,
   busy: false,
-};
+});
 
+const idleViews = { sandbox: idle('sandbox'), live: idle('live') };
 const noopSub = () => () => {};
 
-export function useEngine(): { engine: Engine | null; view: EngineView; error: string | null } {
-  const [engine, setEngine] = useState<Engine | null>(null);
+export function useEngine(mode: EngineMode = 'sandbox'): { engine: Engine | null; view: EngineView; error: string | null } {
+  const [engines, setEngines] = useState<Partial<Record<EngineMode, Engine>>>({});
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    getSandbox()
-      .then((e) => alive && setEngine(e))
+    setError(null);
+    (mode === 'live' ? getLive() : getSandbox())
+      .then((e) => alive && setEngines((m) => ({ ...m, [mode]: e })))
       .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       alive = false;
     };
-  }, []);
-  const view = useSyncExternalStore(engine ? engine.subscribe : noopSub, engine ? engine.getView : () => idle);
+  }, [mode]);
+  const engine = engines[mode] ?? null;
+  const view = useSyncExternalStore(engine ? engine.subscribe : noopSub, engine ? engine.getView : () => idleViews[mode]);
   return { engine, view, error };
 }

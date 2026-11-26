@@ -23,7 +23,17 @@
     "motion": "14.12.0",
     "react": "19.2.9",
     "react-dom": "19.2.9",
-    "@midnight-ntwrk/compact-runtime": "0.21.0"
+    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnight-ntwrk/midnight-js-contracts": "5.0.1",
+    "@midnight-ntwrk/midnight-js-dapp-connector-proof-provider": "5.0.1",
+    "@midnight-ntwrk/midnight-js-fetch-zk-config-provider": "5.0.1",
+    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.1",
+    "@midnight-ntwrk/midnight-js-protocol": "5.0.1",
+    "@midnight-ntwrk/midnight-js-types": "5.0.1",
+    "@midnight-ntwrk/midnight-js-utils": "5.0.1",
+    "@midnight-ntwrk/dapp-connector-api": "4.0.1",
+    "buffer": "6.0.3",
+    "rxjs": "7.8.2"
   },
   "devDependencies": {
     "@types/react": "^19.2.2",
@@ -31,14 +41,15 @@
     "@vitejs/plugin-react": "5.1.2",
     "typescript": "^5.9.3",
     "vite": "6.4.5",
-    "vite-plugin-top-level-await": "1.5.0",
     "vite-plugin-wasm": "3.4.1"
   },
   "allowScripts": {
-    "esbuild@0.25.12": true,
-    "@swc/core@1.16.22": true
+    "esbuild@0.25.12": true
   },
   "overrides": {
-    "@midnightntwrk/onchain-runtime-v4": "4.0.2"
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2",
+    "@midnightntwrk/zkir-v3": "3.2.1",
+    "bn.js": "5.2.5"
   }
 }

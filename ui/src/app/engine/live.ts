@@ -1,0 +1,537 @@
+// Live engine: Mutual's open demo room on Midnight Preview, through the Lace
+// DApp connector. Proofs come from the wallet's proving provider (Lace's
+// configured proof server), fees and submission go through Lace, and the ledger
+// is read straight from the Preview indexer. The circuits, witnesses and SDK
+// are the same ones the Sandbox and the Node tests use.
+//
+// Wallet wiring follows midnight-examples/examples/leaderboard/ui
+// (BrowserLeaderboardManager.ts, in-memory-private-state-provider.ts),
+// Copyright (C) Midnight Foundation, Apache-2.0.
+// SPDX-License-Identifier: Apache-2.0
+import './polyfills';
+import { submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
+import { CompiledContract } from '@midnight-ntwrk/midnight-js-protocol/v9/compact-js';
+import { CostModel } from '@midnight-ntwrk/midnight-js-protocol/v9';
+import { FetchZkConfigProvider } from '@midnight-ntwrk/midnight-js-fetch-zk-config-provider';
+import { dappConnectorProofProvider, dappConnectorWalletProviders } from '@midnight-ntwrk/midnight-js-dapp-connector-proof-provider';
+import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
+import type { ConnectedAPI, InitialAPI } from '@midnight-ntwrk/dapp-connector-api';
+import type { ProofProvider } from '@midnight-ntwrk/midnight-js-types';
+import type { JubjubPoint } from '@midnight-ntwrk/compact-runtime';
+import { Contract, pureCircuits, witnesses, type Ledger, type MutualPrivateState, type OutgoingSignal } from '../../../../contract/index';
+import * as M from '../../../../src/mutual';
+import { ROOM_CAST, roomAdminSecret } from '../../../../src/room-public';
+import room from '../../../../deployments/preview-room.json';
+import { PREVIEW, readLedgerAt } from '../ledger';
+import type { CircuitName, DirectoryRow, Engine, EngineView, FeedItem, LiveStatus, Person, SealStage } from './types';
+
+export const ROOM_ADDRESS: string = room.contract.address;
+const INDEXER_WS = 'wss://indexer.preview.midnight.network/api/v4/graphql/ws';
+const POLL_MS = 8_000;
+const STORE_KEY = `mutual:live:v1:${ROOM_ADDRESS}`;
+
+const CompiledMutual = CompiledContract.make('MutualContract', Contract).pipe(
+  CompiledContract.withWitnesses(witnesses),
+  CompiledContract.withCompiledFileAssets('./managed/mutual'),
+);
+
+// ---- this browser's member identity ----------------------------------------
+
+type Saved = { v: 1; sk: string; handle?: string; outgoing: { tx: string; ty: string; e: string; slot: number }[] };
+
+function loadSaved(): Saved | null {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Saved;
+    if (s.v !== 1 || typeof s.sk !== 'string' || !Array.isArray(s.outgoing)) return null;
+    BigInt(`0x${s.sk}`);
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+function toSaved(sk: bigint, handle: string | undefined, outgoing: readonly OutgoingSignal[]): Saved {
+  return {
+    v: 1,
+    sk: sk.toString(16),
+    handle,
+    outgoing: outgoing.map((o) => ({ tx: o.target.x.toString(16), ty: o.target.y.toString(16), e: o.ephemeral.toString(16), slot: o.slot })),
+  };
+}
+
+function fromSaved(s: Saved): { sk: bigint; handle?: string; outgoing: OutgoingSignal[] } {
+  return {
+    sk: BigInt(`0x${s.sk}`),
+    handle: s.handle,
+    outgoing: s.outgoing.map((o) => ({
+      target: { x: BigInt(`0x${o.tx}`), y: BigInt(`0x${o.ty}`) } as JubjubPoint,
+      ephemeral: BigInt(`0x${o.e}`),
+      slot: o.slot,
+    })),
+  };
+}
+
+// ---- providers ---------------------------------------------------------------
+
+/** Private state lives in this tab's memory. The durable part (key and outgoing signals) is in localStorage, above. */
+function memoryPrivateStateProvider() {
+  const states = new Map<string, Map<string, unknown>>();
+  const keys = new Map<string, unknown>();
+  const unsupported = (m: string) => async (): Promise<never> => {
+    throw new Error(`${m} is not supported here`);
+  };
+  return {
+    forContract(address: string) {
+      const a = address.toLowerCase();
+      const scoped = () => {
+        let m = states.get(a);
+        if (!m) states.set(a, (m = new Map()));
+        return m;
+      };
+      return {
+        contractAddress: a,
+        set: async (id: string, s: unknown) => void scoped().set(id, s),
+        get: async (id: string) => states.get(a)?.get(id) ?? null,
+        remove: async (id: string) => void states.get(a)?.delete(id),
+        clear: async () => void states.delete(a),
+        exportPrivateStates: unsupported('exportPrivateStates'),
+        importPrivateStates: unsupported('importPrivateStates'),
+      };
+    },
+    clearAll: async () => states.clear(),
+    setSigningKey: async (a: string, k: unknown) => void keys.set(a, k),
+    getSigningKey: async (a: string) => keys.get(a) ?? null,
+    removeSigningKey: async (a: string) => void keys.delete(a),
+    clearSigningKeys: async () => keys.clear(),
+    exportSigningKeys: unsupported('exportSigningKeys'),
+    importSigningKeys: unsupported('importSigningKeys'),
+  };
+}
+
+/** Turns wallet and proof-server failures into sentences a person can act on. */
+export function explain(e: unknown): string {
+  const err = e as { code?: string; reason?: string; message?: string; cause?: unknown };
+  const msg = `${err?.reason ?? ''} ${err?.message ?? String(e)} ${String((err?.cause as { message?: string })?.message ?? '')}`;
+  if (err?.code === 'Rejected' || err?.code === 'PermissionRejected' || /rejected|declined|denied/i.test(msg)) return 'You declined in Lace. Nothing was sent.';
+  if (err?.code === 'Disconnected' || /disconnected/i.test(msg)) return 'Lace disconnected. Connect again.';
+  if (/\b429\b|Too Many Requests|job capacity/i.test(msg)) return 'The proof server is busy. Try again in a few seconds.';
+  if (/Not a member/i.test(msg)) return 'This key is not in the room yet. Join first.';
+  if (/Handle already taken/i.test(msg)) return 'That handle is taken. Pick another.';
+  if (/already signalled/i.test(msg)) return 'You already sealed a half for them.';
+  if (/No signal slots left|slot already used/i.test(msg)) return 'All eight of your halves are sealed.';
+  if (/Failed to fetch|NetworkError|ECONNREFUSED|6300/i.test(msg)) return 'Could not reach the proof server. In Lace, set Settings › Midnight › Proof server to Local (localhost:6300) and make sure it is running.';
+  if (/insufficient|not enough|dust|fee/i.test(msg)) return 'Your Lace wallet has no tDUST to pay fees yet. Generate tDUST in Lace, then try again.';
+  return (err?.message ?? String(e)).slice(0, 220);
+}
+
+function findLace(): InitialAPI | undefined {
+  const all = (window as unknown as { midnight?: Record<string, unknown> }).midnight;
+  if (!all) return undefined;
+  const wallets = Object.values(all).filter(
+    (w): w is InitialAPI => !!w && typeof w === 'object' && 'apiVersion' in w && /^4\./.test(String((w as InitialAPI).apiVersion)),
+  );
+  return wallets.find((w) => w.rdns === 'io.lace.wallet') ?? wallets[0];
+}
+
+// ---- the ledger as a feed ----------------------------------------------------
+
+type Snap = { inbox: Set<string>; spent: Set<string>; responses: Set<string>; matches: Set<string>; members: number };
+
+function snap(l: Ledger): Snap {
+  return {
+    inbox: new Set([...l.inbox].map(([t]) => M.toHex(t))),
+    spent: new Set([...l.spent].map((n) => M.toHex(n))),
+    responses: new Set([...l.responses].map((r) => M.toHex(r))),
+    matches: new Set([...l.matches].map((m) => M.toHex(m))),
+    members: Number(l.memberCount),
+  };
+}
+
+const shortHex = (x: string) => `${x.slice(0, 4)}…${x.slice(-4)}`;
+
+// ---- the engine --------------------------------------------------------------
+
+export class LiveEngine implements Engine {
+  private listeners = new Set<() => void>();
+  private sk: bigint;
+  private handle: string | undefined;
+  private outgoing: OutgoingSignal[];
+  private l: Ledger | null = null;
+  private block = 0;
+  private prev: Snap | null = null;
+  private feed: FeedItem[] = [];
+  private feedId = 0;
+  private own = new Set<string>();
+  private ownRespond = false;
+  private providers: Record<string, unknown> | null = null;
+  private stage: ((s: SealStage) => void) | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+  private timer = 0;
+  private status: LiveStatus;
+  private view: EngineView;
+
+  constructor() {
+    const saved = loadSaved();
+    const id = saved ? fromSaved(saved) : { sk: M.randomScalar(), handle: undefined, outgoing: [] as OutgoingSignal[] };
+    this.sk = id.sk;
+    this.handle = id.handle;
+    this.outgoing = id.outgoing;
+    if (!saved) this.save();
+    this.status = {
+      wallet: findLace() ? 'disconnected' : 'no-wallet',
+      room: ROOM_ADDRESS,
+      joined: false,
+      handle: this.handle,
+      pending: { respond: 0, confirm: 0 },
+      txInFlight: false,
+    };
+    this.view = this.computeView();
+    // Lace injects window.midnight a moment after page load.
+    window.setTimeout(() => {
+      if (this.status.wallet === 'no-wallet' && findLace()) this.patch({ wallet: 'disconnected' });
+    }, 1200);
+  }
+
+  async init(): Promise<void> {
+    await this.refresh().catch((e) => this.patch({ error: `Could not read the room on Preview: ${explain(e)}` }));
+    this.timer = window.setInterval(() => void this.refresh().catch(() => {}), POLL_MS);
+  }
+
+  dispose() {
+    window.clearInterval(this.timer);
+  }
+
+  // -- persistence
+
+  private save() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(toSaved(this.sk, this.handle, this.outgoing)));
+    } catch {
+      /* storage blocked; this session still works and the key just won't survive a reload */
+    }
+  }
+
+  exportIdentity(): string {
+    return JSON.stringify({ room: ROOM_ADDRESS, ...toSaved(this.sk, this.handle, this.outgoing) }, null, 2);
+  }
+
+  importIdentity(json: string): void {
+    const s = JSON.parse(json) as Saved & { room?: string };
+    if (s.room && s.room !== ROOM_ADDRESS) throw new Error('This backup is for a different room.');
+    const id = fromSaved(s);
+    this.sk = id.sk;
+    this.handle = id.handle;
+    this.outgoing = id.outgoing;
+    this.save();
+    void this.refresh();
+  }
+
+  private ps(): MutualPrivateState {
+    return { secretKey: this.sk, outgoing: this.outgoing };
+  }
+
+  // -- reading
+
+  private async refresh(): Promise<void> {
+    const { ledger: l, block } = await readLedgerAt(ROOM_ADDRESS);
+    this.l = l;
+    this.block = block;
+    const myPk = M.publicKey(this.sk);
+    const entry = M.directory(l).find((d) => M.samePoint(d.publicKey, myPk));
+    if (entry && entry.handle !== this.handle) {
+      this.handle = entry.handle;
+      this.save();
+    }
+    const next = snap(l);
+    if (this.prev) {
+      const item = this.diff(this.prev, next, block);
+      if (item) this.feed = [item, ...this.feed].slice(0, 40);
+    }
+    this.prev = next;
+    const todo = entry ? M.pendingActions(l, this.ps()) : [];
+    this.patch({
+      joined: !!entry,
+      handle: this.handle,
+      pending: { respond: todo.filter((t) => t.kind === 'respond').length, confirm: todo.filter((t) => t.kind === 'confirm').length },
+      lastRead: Date.now(),
+    });
+  }
+
+  private diff(a: Snap, b: Snap, block: number): FeedItem | null {
+    const bits: FeedItem['bits'] = [];
+    let mine = false;
+    const add = (label: string, x: Set<string>, y: Set<string>) => {
+      for (const v of y)
+        if (!x.has(v)) {
+          bits.push({ label, hex: shortHex(v) });
+          if (this.own.has(v)) mine = true;
+        }
+    };
+    add('envelope', a.inbox, b.inbox);
+    add('nullifier', a.spent, b.spent);
+    add('response', a.responses, b.responses);
+    add('match id', a.matches, b.matches);
+    const grew = b.members > a.members;
+    if (!bits.length && !grew) return null;
+    const circuit: CircuitName = b.matches.size > a.matches.size ? 'confirm' : b.inbox.size > a.inbox.size ? 'signal' : grew ? 'admit' : 'respond';
+    if (circuit === 'respond' && this.ownRespond) {
+      mine = true;
+      this.ownRespond = false;
+    }
+    if (circuit === 'admit' && this.own.has('admit')) {
+      mine = true;
+      this.own.delete('admit');
+    }
+    return { id: ++this.feedId, block, circuit, bits, mine };
+  }
+
+  private meta(handle: string): Person {
+    const m = (room.members as { handle: string; role?: string; org?: string }[]).find((x) => x.handle === handle) ?? ROOM_CAST.find((x) => x.handle === handle);
+    return { handle, role: m?.role ?? 'Member', org: m?.org ?? 'Open room' };
+  }
+
+  private computeView(): EngineView {
+    const l = this.l;
+    const live = { ...this.status };
+    if (!l) {
+      return {
+        ready: false,
+        mode: 'live',
+        me: this.handle ?? 'you',
+        seats: [],
+        directory: [],
+        sealedForMe: 0,
+        slotsLeft: M.SLOTS,
+        matches: [],
+        stats: { members: 0, signals: 0, matches: 0 },
+        feed: [],
+        block: this.block,
+        busy: this.status.txInFlight,
+        live,
+      };
+    }
+    const myPk = M.publicKey(this.sk);
+    const directory: DirectoryRow[] = M.directory(l).map((d) => {
+      const isYou = M.samePoint(d.publicKey, myPk);
+      return {
+        ...this.meta(d.handle),
+        fp: `${d.publicKey.x.toString(16).padStart(8, '0').slice(0, 4)}·${d.publicKey.y.toString(16).slice(-4)}`,
+        isYou,
+        youSealed: !isYou && M.alreadySignalled(l, this.sk, d.publicKey),
+        mutual: !isYou && M.isMatched(l, this.sk, d.publicKey),
+      };
+    });
+    const joined = live.joined;
+    return {
+      ready: true,
+      mode: 'live',
+      me: this.handle ?? 'you',
+      seats: this.handle ? [this.meta(this.handle)] : [],
+      directory,
+      sealedForMe: joined ? M.admirerCount(l, this.sk) : 0,
+      slotsLeft: M.slotsLeft(l, this.sk),
+      matches: directory.filter((d) => d.mutual).map((d) => d.handle),
+      stats: { members: Number(l.memberCount), signals: Number(l.signalCount), matches: Number(l.matchCount) },
+      feed: this.feed.map((f) => ({ ...f })),
+      block: this.block,
+      busy: this.status.txInFlight,
+      live,
+    };
+  }
+
+  private patch(p: Partial<LiveStatus>) {
+    this.status = { ...this.status, ...p };
+    this.emit();
+  }
+
+  private emit() {
+    this.view = this.computeView();
+    this.listeners.forEach((l) => l());
+  }
+
+  getView = (): EngineView => this.view;
+
+  subscribe = (cb: () => void) => {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  };
+
+  actAs(): void {
+    /* Live holds exactly one key: this browser's. */
+  }
+
+  async reset(): Promise<void> {
+    await this.refresh();
+  }
+
+  // -- the wallet
+
+  /** Call it straight from a click: the Lace popup needs the user gesture, so nothing is awaited before connect(). */
+  connect(): Promise<void> {
+    const w = findLace();
+    if (!w) {
+      this.patch({ wallet: 'no-wallet', error: 'Lace with a Midnight wallet was not found in this browser. Install Lace (Chrome or Edge) and enable Midnight.' });
+      return Promise.resolve();
+    }
+    this.patch({ wallet: 'connecting', error: undefined });
+    let pending: Promise<ConnectedAPI>;
+    try {
+      pending = w.connect('preview');
+    } catch (e) {
+      this.patch({ wallet: 'error', error: explain(e) });
+      return Promise.resolve();
+    }
+    return pending
+      .then((api) => this.onConnected(api))
+      .catch((e) => this.patch({ wallet: 'error', error: explain(e) }));
+  }
+
+  private async onConnected(api: ConnectedAPI) {
+    const zkConfigProvider = new FetchZkConfigProvider<CircuitName>(`${window.location.origin}/zk`, { fetchFunc: fetch.bind(window) });
+    const proof = await dappConnectorProofProvider(api, zkConfigProvider, CostModel.initialCostModel());
+    const { walletProvider, midnightProvider } = await dappConnectorWalletProviders(api);
+    this.providers = {
+      privateStateProvider: memoryPrivateStateProvider(),
+      publicDataProvider: indexerPublicDataProvider(PREVIEW.indexer, INDEXER_WS, WebSocket as unknown as Parameters<typeof indexerPublicDataProvider>[2]),
+      zkConfigProvider,
+      proofProvider: this.hookProofs(proof),
+      walletProvider,
+      midnightProvider,
+      config: { networkId: 'preview', ttlSeconds: 3600 },
+    };
+    let address: string | undefined;
+    try {
+      address = (await api.getUnshieldedAddress()).unshieldedAddress;
+    } catch {
+      address = undefined;
+    }
+    this.patch({ wallet: 'connected', address, error: undefined });
+  }
+
+  /** Reports proving progress and retries the proof server's 429 (queue full) with backoff. */
+  private hookProofs(base: ProofProvider): ProofProvider {
+    return {
+      supportedEras: (base as { supportedEras?: unknown }).supportedEras,
+      proveTx: async (tx: unknown, cfg: unknown) => {
+        this.stage?.('prove');
+        this.patch({ txLabel: 'Proving in Lace' });
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const proven = await (base.proveTx as (t: unknown, c: unknown) => Promise<unknown>)(tx, cfg);
+            this.stage?.('submit');
+            this.patch({ txLabel: 'Approve and submit in Lace' });
+            return proven;
+          } catch (e) {
+            if (attempt < 4 && /\b429\b|Too Many Requests|job capacity/i.test(String((e as Error)?.message ?? e))) {
+              await new Promise((r) => setTimeout(r, 2_000 * 2 ** attempt));
+              continue;
+            }
+            throw e;
+          }
+        }
+      },
+    } as unknown as ProofProvider;
+  }
+
+  // -- transactions
+
+  /** One transaction at a time: Lace approves them in order, and the proof server queue stays small. */
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async call(circuit: CircuitName, id: string, ps: MutualPrivateState, args: unknown[], label: string) {
+    if (!this.providers || this.status.wallet !== 'connected') throw new Error('Connect Lace first.');
+    this.patch({ txInFlight: true, txLabel: label, error: undefined });
+    try {
+      const providers = this.providers as { privateStateProvider: ReturnType<typeof memoryPrivateStateProvider> };
+      await providers.privateStateProvider.forContract(ROOM_ADDRESS).set(id, ps);
+      const res = (await submitCallTx(this.providers as never, {
+        compiledContract: CompiledMutual,
+        contractAddress: ROOM_ADDRESS,
+        privateStateId: id,
+        circuitId: circuit,
+        args,
+      } as never)) as { public: { txHash: string; blockHeight: number } };
+      return res.public;
+    } catch (e) {
+      const msg = explain(e);
+      this.patch({ error: msg });
+      throw new Error(msg);
+    } finally {
+      this.patch({ txInFlight: false, txLabel: undefined });
+    }
+  }
+
+  async join(handle: string): Promise<void> {
+    const h = handle.trim().replace(/^@/, '').toLowerCase();
+    if (!/^[a-z0-9._-]{2,24}$/.test(h)) throw new Error('Use 2–24 letters, digits, dots, dashes or underscores.');
+    await this.refresh();
+    if (this.status.joined) return;
+    if (this.l?.directory.member(M.handleBytes(h))) throw new Error('That handle is taken. Pick another.');
+    const adminSecret = await roomAdminSecret();
+    this.own.add('admit');
+    await this.serial(() => this.call('admit', 'room-admin', { adminSecret, outgoing: [] }, [M.handleBytes(h), M.publicKey(this.sk)], `Joining as @${h}`));
+    this.handle = h;
+    this.save();
+    await this.refresh();
+  }
+
+  async seal(target: string, onStage?: (s: SealStage) => void): Promise<{ mutualWith?: string }> {
+    if (!this.status.joined) throw new Error('Join the room first.');
+    await this.refresh();
+    const l = this.l!;
+    const entry = M.directory(l).find((d) => d.handle === target);
+    if (!entry) throw new Error(`@${target} is not in the room.`);
+    if (M.alreadySignalled(l, this.sk, entry.publicKey)) throw new Error('You already sealed a half for them.');
+    const prepared = M.prepareSignal(this.ps(), l, entry.publicKey);
+    const sig = prepared.outgoing[prepared.outgoing.length - 1]!;
+    this.stage = onStage ?? null;
+    try {
+      onStage?.('prove');
+      await this.serial(() => this.call('signal', 'member', prepared, [], `Sealing a half for @${target}`));
+      // Keep the one-time key: it is needed later to confirm a match.
+      this.outgoing = [...prepared.outgoing];
+      this.save();
+      this.own.add(M.toHex(pureCircuits.inboxTag(pureCircuits.dh(entry.publicKey, sig.ephemeral))));
+      this.own.add(M.toHex(pureCircuits.slotNullifier(this.sk, BigInt(sig.slot))));
+      this.own.add(M.toHex(pureCircuits.pairNullifier(this.sk, entry.publicKey)));
+      onStage?.('filed');
+      await this.refresh();
+      onStage?.('sync');
+      const r = await this.sync();
+      await this.refresh();
+      if (r.mutualWith) return r;
+      return this.l && M.isMatched(this.l, this.sk, entry.publicKey) ? { mutualWith: target } : {};
+    } finally {
+      this.stage = null;
+    }
+  }
+
+  /** The respond/confirm transactions this device owes. Each one needs a Lace approval, so the UI runs this on a click or right after a seal. */
+  async sync(): Promise<{ mutualWith?: string }> {
+    let mutualWith: string | undefined;
+    for (let round = 0; round < 6; round++) {
+      await this.refresh();
+      const l = this.l!;
+      const todo = M.pendingActions(l, this.ps());
+      if (!todo.length) break;
+      const a = todo[0]!;
+      const who = M.directory(l).find((d) => M.samePoint(d.publicKey, a.sig.target))?.handle ?? 'them';
+      if (a.kind === 'confirm') {
+        await this.serial(() => this.call('confirm', 'member', M.prepareConfirm(this.ps(), a.sig), [], `Recording the match with @${who}`));
+        this.own.add(M.toHex(pureCircuits.matchId(M.pairSecret(this.sk, a.sig.target))));
+        mutualWith = who;
+      } else {
+        this.ownRespond = true;
+        await this.serial(() => this.call('respond', 'member', M.prepareRespond(this.ps(), l, a.sig), [], `Answering ${a.count} sealed half${a.count === 1 ? '' : 'ves'}`));
+      }
+    }
+    await this.refresh();
+    return mutualWith ? { mutualWith } : {};
+  }
+}

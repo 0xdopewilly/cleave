@@ -1,0 +1,185 @@
+{
+  "network": "preview",
+  "networkId": "preview",
+  "kind": "open-room",
+  "adminSecret": {
+    "derivation": "sha256(utf8(\"mutual:open-room:v1\"))",
+    "note": "Public on purpose. Anyone can admit themselves to this one demo room. Real rooms keep the operator secret private."
+  },
+  "members": [
+    {
+      "handle": "alice",
+      "role": "Staff engineer",
+      "org": "Initech",
+      "publicKey": {
+        "x": "0x3298097592b2f2f8f3febf8c5da351e2b51fafc5cc3fc967bbfb0798157fbf67",
+        "y": "0x5ef05171d778c2898bdce74e2bf3fed3fb5d23fae936b1656fc8e44edd7a9034"
+      },
+      "admitTx": "5969558d28e0f9db0ce075711204199131a685ee61d0e165967e3bb1e6d5852f"
+    },
+    {
+      "handle": "acme",
+      "role": "Hiring · platform team",
+      "org": "Acme Robotics",
+      "publicKey": {
+        "x": "0x6927ab59117ccbf3cc0b038ae23dabd9d945bb22196647d8de13d6c868e47c1c",
+        "y": "0x1968e50755dc015a5c5c154e1d6b4c4316c9fdfeee8fcc28822ddf0ee128d391"
+      },
+      "admitTx": "3f8e23aa330a1fedb714a2713657bd756eb1d981c74ab178b5d854cf9e45e4b7"
+    },
+    {
+      "handle": "globex",
+      "role": "Hiring · infrastructure",
+      "org": "Globex",
+      "publicKey": {
+        "x": "0x6f393316a2ece98dd9f5d151caeeddfc185c377687eaae79184c470d67220339",
+        "y": "0x280dc7e6f5c920ef332f1c7b7b2057ddd75eec3340e64a02b6f1bfa659a7ee20"
+      },
+      "admitTx": "f91cb2312a8cb8f11a713f7b2fde577e0d49799a3e8d06e8b5e568aaaf416dca"
+    },
+    {
+      "handle": "umbra",
+      "role": "Founding engineer search",
+      "org": "Umbra Labs",
+      "publicKey": {
+        "x": "0x46d56495837d664e86ae12f9c1e5b4baec186c431c6a755e51ed8d8d27603f8c",
+        "y": "0x4dd99ad0ff02c0a55e1be72699667e3067124ead910dbe1e51ede793a5f69916"
+      },
+      "admitTx": "458135e61386fade8ae4b90f617f6bab09f6fa61ac84e100d5e4ca5d34164c8a"
+    },
+    {
+      "handle": "hooli",
+      "role": "Hiring · payments",
+      "org": "Hooli",
+      "publicKey": {
+        "x": "0xcb6614662f1a7ed07244e0e6859f73ae30c0491e347a38bdd555f25df812bd5",
+        "y": "0x54ec09dc0dff219a687fbd727b0729d749b998c4a2fdddd3c8cd56bec7da55bf"
+      },
+      "admitTx": "b0e325fc7827537c244f0970c8dc620c40f8d150e7a07469918c6416c27977a5"
+    },
+    {
+      "handle": "bob",
+      "role": "Engineering manager",
+      "org": "Pied Piper",
+      "publicKey": {
+        "x": "0x4095514509a378ec6959bdbd269fbe79aa279e7a27179dd0d7a156cd3ca69a35",
+        "y": "0x50a0c5333d7070315e41a71c803cd4a0e4f0234c669d971da2376f6bdedb7a5f"
+      },
+      "admitTx": "f4650c29de61ba18fce65ccd364be57ac208729a880213db6022102b87e3c963"
+    },
+    {
+      "handle": "carol",
+      "role": "Product designer",
+      "org": "Initech",
+      "publicKey": {
+        "x": "0x1a830e825bd98a7cc38a1c8a754040a736901ffd0549bb12fcff9c2d34d01984",
+        "y": "0x2e3fd35252804bdff6e6694cca1a88ae7f07ddd82a4f846fd58f45ef24c19d96"
+      },
+      "admitTx": "088493d76b48ac342715af24bbc760be7535455c07f8d6e27b8df5439a7a6f11"
+    },
+    {
+      "handle": "probe",
+      "role": "Member",
+      "org": "—",
+      "publicKey": {
+        "x": "0x720dceceb40879ed51d31822971f78005f3a9dbba87afb2400e23d045ad28c28",
+        "y": "0x1df9087aa8936289d29f71ca70b54b715d055ee203bec541fcc6df0d578102f9"
+      },
+      "admitTx": "211fdb88e1c670e58dda80dfd46f54299d0cce8e11bf429328e5aa5aefd69d2f"
+    }
+  ],
+  "seeds": [
+    {
+      "circuit": "signal",
+      "as": "globex",
+      "txId": "00ec9adfb373f358c99ee11d977755799e6db557c2528f33376b2c63fd1360b951",
+      "txHash": "e2be84ce41a29dafd0240119f72b9810ea9323f4cc6af79a8de066cdbb577d9e",
+      "blockHeight": 277633,
+      "provingMs": 5698,
+      "totalMs": 24656,
+      "note": "seed: globex seals for alice"
+    },
+    {
+      "circuit": "signal",
+      "as": "acme",
+      "txId": "0079ae258ba9c60eb8a7ea4f1f2e846bff10e5d08b4cb5e08432838176c7938aaa",
+      "txHash": "3fb9599c80de13d47b81de00583098d71258d77be5e13a44332bf1c207fd8463",
+      "blockHeight": 277637,
+      "provingMs": 5524,
+      "totalMs": 24037,
+      "note": "seed: acme seals for alice"
+    },
+    {
+      "circuit": "signal",
+      "as": "bob",
+      "txId": "0031249d2173b9a1b499e041d9dbb06b754823f9c1d9d722dec866902bc8d540cd",
+      "txHash": "ac8bbd7082c727b9c91f01e3f00cde5e3295759521a46b5783cfbdc51ac198e4",
+      "blockHeight": 277641,
+      "provingMs": 5532,
+      "totalMs": 23930,
+      "note": "seed: bob seals for carol"
+    },
+    {
+      "circuit": "signal",
+      "as": "carol",
+      "txId": "009be34084d844c12d0405645415fb4cb4be491d0452e42ffda91710e3a5f38d69",
+      "txHash": "d84e486d0201462a8f994e85db6032131fb21d7788462653bcd32bcfe5a0d44c",
+      "blockHeight": 277645,
+      "provingMs": 5583,
+      "totalMs": 23954,
+      "note": "seed: carol seals for bob"
+    },
+    {
+      "circuit": "confirm",
+      "as": "bob",
+      "txId": "00b54a024f8aea58cfbe16e361ac2a13a5762f9f192f87d76411c8301df1418260",
+      "txHash": "a36c4f3a97fa27b029307be6988de9d78d377ec6d076a3741a9e9aeb76e921b8",
+      "blockHeight": 277649,
+      "provingMs": 2834,
+      "totalMs": 23977,
+      "note": "seed sync: bob confirms"
+    },
+    {
+      "circuit": "signal",
+      "as": "hooli",
+      "txId": "000fc1ba61b703f91b241f3a0edf98e713456fb2a2c77e206a705658b122c410e7",
+      "txHash": "1b15dbae186afa23c34e4b9f0137f7f3c047beb33c4d90344360baf98a68ae45",
+      "blockHeight": 277653,
+      "provingMs": 5540,
+      "totalMs": 23901,
+      "note": "seed: hooli seals for carol"
+    }
+  ],
+  "acts": [
+    {
+      "circuit": "admit",
+      "as": "admin",
+      "txId": "001e46bb66b8cfed47666242b224269529bf0c6c31440ea3811b631a41a689ee50",
+      "txHash": "211fdb88e1c670e58dda80dfd46f54299d0cce8e11bf429328e5aa5aefd69d2f",
+      "blockHeight": 277672,
+      "provingMs": 2850,
+      "totalMs": 22436,
+      "note": "act: admit @probe"
+    },
+    {
+      "circuit": "signal",
+      "as": "acme",
+      "txId": "00191e9b1ca50937afca171690622b9cedfed186af7bb135ff28f68bcaefd32390",
+      "txHash": "03c81665d3bfd1f98420fb85ee8a9499224619db0dabbc751bb01caed848232a",
+      "blockHeight": 277676,
+      "provingMs": 5636,
+      "totalMs": 23925,
+      "note": "act: @acme seals for @probe"
+    }
+  ],
+  "contract": {
+    "address": "55560cdca7997139987bb31067066cefc9eea6dde3bf2b9adbefb512df4b8a90",
+    "txId": "00c083b5e78c45fa580e33778e36e92b1e38a3992aed24790d8980e292c6b92dec",
+    "txHash": "a6550ad86d6eac05eea6901550a129b44ad552dd0e0709a0358c05dfff85f932",
+    "blockHeight": 277601,
+    "blockHash": "ebc908a0c817a23e24509adc9ec6bab87be6902d452164bd987370a0ebda4724",
+    "deployer": "mn_addr_preview18fw0dt5742kxx2wxz8k6c5t7a6f0a0p0jx0styyfuyzsn5c5h7hsxr5a2p",
+    "deployedAt": "2026-11-26T08:36:20.233Z",
+    "deployMs": 19370
+  }
+}

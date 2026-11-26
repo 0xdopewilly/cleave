@@ -23,10 +23,15 @@ function fromHex(hex: string): Uint8Array {
 }
 
 export async function readLedger(): Promise<{ ledger: Ledger; block: number }> {
+  return readLedgerAt(PREVIEW.address);
+}
+
+/** Decodes any Mutual contract's public ledger on Preview, for example the open room. */
+export async function readLedgerAt(address: string): Promise<{ ledger: Ledger; block: number }> {
   const r = await fetch(PREVIEW.indexer, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ query: QUERY, variables: { a: PREVIEW.address } }),
+    body: JSON.stringify({ query: QUERY, variables: { a: address } }),
   });
   if (!r.ok) throw new Error(`indexer ${r.status}`);
   const j = (await r.json()) as { data?: { contract?: { state: string }; block?: { height: number } }; errors?: unknown };

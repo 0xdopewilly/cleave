@@ -17,7 +17,9 @@
     "new:deployer": "vite-node scripts/new-deployer.ts",
     "fund:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/fund-deployer.ts",
     "deploy:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/deploy.ts",
-    "e2e:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/e2e-preview.ts"
+    "e2e:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/e2e-preview.ts",
+    "room:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/room.ts",
+    "room:act": "MIDNIGHT_NETWORK=preview vite-node scripts/room-act.ts"
   },
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "0.21.0",

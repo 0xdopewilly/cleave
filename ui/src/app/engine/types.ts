@@ -29,6 +29,30 @@ export interface FeedItem {
 
 export type SealStage = 'prove' | 'submit' | 'filed' | 'sync';
 
+/** Live mode only: the wallet connection and this browser's membership. */
+export interface LiveStatus {
+  /** no-wallet: Lace isn't installed or has no Midnight wallet. */
+  wallet: 'no-wallet' | 'disconnected' | 'connecting' | 'connected' | 'error';
+  /** The Lace unshielded address, once connected. */
+  address?: string;
+  /** The last error, in plain words. */
+  error?: string;
+  /** The open room's contract address on Preview. */
+  room: string;
+  /** Whether this browser's member key is in the room's directory. */
+  joined: boolean;
+  /** Our handle, once joined. */
+  handle?: string;
+  /** Actions this device owes the protocol (it answered nothing yet, or has a match to record). Each one is a Lace transaction. */
+  pending: { respond: number; confirm: number };
+  /** A transaction is being proved or submitted. */
+  txInFlight: boolean;
+  /** What the current transaction is doing, for a status line. */
+  txLabel?: string;
+  /** When the ledger was last read (ms since epoch). */
+  lastRead?: number;
+}
+
 export interface EngineView {
   ready: boolean;
   mode: 'sandbox' | 'live';
@@ -43,6 +67,8 @@ export interface EngineView {
   feed: FeedItem[];
   block: number;
   busy: boolean;
+  /** Present on the Live engine only. */
+  live?: LiveStatus;
 }
 
 export interface Engine {
@@ -51,6 +77,15 @@ export interface Engine {
   actAs(handle: string): void;
   seal(target: string, onStage?: (s: SealStage) => void): Promise<{ mutualWith?: string }>;
   reset(): Promise<void>;
+  /** Live only: connect Lace. Call it straight from a click handler: the wallet popup needs the user gesture. */
+  connect?(): Promise<void>;
+  /** Live only: admit this browser's key to the open room under `handle` (one Lace transaction). */
+  join?(handle: string): Promise<void>;
+  /** Live only: run the respond/confirm transactions this device owes (one Lace approval each). */
+  sync?(): Promise<{ mutualWith?: string }>;
+  /** Live only: a JSON backup of this browser's member key and outgoing signals. Losing it loses the ability to confirm. */
+  exportIdentity?(): string;
+  importIdentity?(json: string): void;
 }
 
 export const SLOTS = 8;
