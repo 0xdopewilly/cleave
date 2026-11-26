@@ -1,0 +1,49 @@
+/* Mutual design tokens: "Chirograph". Paper and ink. Vermilion only ever means "mutual". */
+:root {
+  --paper: #f1ece2;
+  --paper-2: #e6dfd1;
+  --hairline: #cfc7b6;
+  --ink: #121211;
+  --graphite: #5c5850;
+  --night: #0e0e0d;
+  --night-2: #1a1a18;
+  --night-text: #e9e4d8;
+  --night-line: #34322e;
+  --mutual: #ff4a1c;
+
+  --bg: var(--paper);
+  --fg: var(--ink);
+  --muted: var(--graphite);
+  --line: var(--hairline);
+  --panel: var(--paper-2);
+
+  --serif: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
+  --sans: 'Mona Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Martian Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --sealed: 'Redaction 20', 'Martian Mono Variable', monospace;
+  --sealed-deep: 'Redaction 70', 'Martian Mono Variable', monospace;
+
+  --fs-hero: clamp(2.55rem, 0.9rem + 4.15vw, 5.6rem);
+  --fs-h2: clamp(2rem, 1.1rem + 3.2vw, 4.25rem);
+  --fs-h3: clamp(1.35rem, 1.1rem + 0.9vw, 1.9rem);
+  --fs-body: clamp(1.06rem, 0.98rem + 0.32vw, 1.28rem);
+  --fs-small: 0.94rem;
+  --fs-label: 0.68rem;
+
+  --gutter: clamp(16px, 3.2vw, 40px);
+  --maxw: 1360px;
+  --radius: 2px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-snap: cubic-bezier(0.2, 0.9, 0.1, 1.15);
+}
+
+/* Night sections (manifesto, app) flip the ink. */
+.night {
+  --bg: var(--night);
+  --fg: var(--night-text);
+  --muted: #8d877b;
+  --line: var(--night-line);
+  --panel: var(--night-2);
+}
