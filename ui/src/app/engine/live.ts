@@ -114,7 +114,12 @@ function memoryPrivateStateProvider() {
 export function explain(e: unknown): string {
   const err = e as { code?: string; reason?: string; message?: string; cause?: unknown };
   const msg = `${err?.reason ?? ''} ${err?.message ?? String(e)} ${String((err?.cause as { message?: string })?.message ?? '')}`;
-  if (err?.code === 'Rejected' || err?.code === 'PermissionRejected' || /rejected|declined|denied/i.test(msg)) return 'You declined in Lace. Nothing was sent.';
+  // Keep the full error in the console: Lace's reasons are the only clue when a transaction fails.
+  console.error('[cleave] Lace / proof error', e);
+  const raw = (err?.reason || err?.message || String(e)).trim().slice(0, 200);
+  if (err?.code === 'PermissionRejected') return 'Lace did not grant access to this site. Connect again and approve.';
+  if (/user (rejected|declined|denied|cancel)|rejected by (the )?user|cancell?ed by (the )?user/i.test(msg))
+    return 'You declined in Lace. Nothing was sent.';
   if (err?.code === 'Disconnected' || /disconnected/i.test(msg)) return 'Lace disconnected. Connect again.';
   if (/\b429\b|Too Many Requests|job capacity/i.test(msg)) return 'The proof server is busy. Try again in a few seconds.';
   if (/Not a member/i.test(msg)) return 'This key is not in the room yet. Join first.';
@@ -123,7 +128,8 @@ export function explain(e: unknown): string {
   if (/No signal slots left|slot already used/i.test(msg)) return 'All eight of your halves are sealed.';
   if (/Failed to fetch|NetworkError|ECONNREFUSED|6300/i.test(msg)) return 'Could not reach the proof server. In Lace, set Settings › Midnight › Proof server to Local (localhost:6300) and make sure it is running.';
   if (/insufficient|not enough|dust|fee/i.test(msg)) return 'Your Lace wallet has no tDUST to pay fees yet. Generate tDUST in Lace, then try again.';
-  return (err?.message ?? String(e)).slice(0, 220);
+  if (err?.code === 'Rejected') return `Lace rejected the transaction: ${raw || 'no reason given'}. Nothing was sent.`;
+  return `${err?.code ? err.code + ': ' : ''}${raw}`;
 }
 
 function findLace(): InitialAPI | undefined {
