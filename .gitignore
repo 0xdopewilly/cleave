@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env*
+*.log
+# Compiler output. Regenerate it with `npm run compile`. The UI build copies
+# keys/ and zkir/ from here.
+contract/managed/

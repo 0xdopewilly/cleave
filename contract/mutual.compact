@@ -1,0 +1,232 @@
+// Mutual: double-blind interest matching on Midnight.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Members are verified Jubjub public keys in a Merkle tree. A member can signal
+// interest in another member. The signal says nothing about who sent it or who
+// it is for. A match is recorded only when both members have signalled each
+// other. Nobody, the target included, learns about one-sided interest. The
+// target learns only that *some* member signalled them, never which one.
+//
+// Protocol, with skA and skB secret scalars, pkX = skX·G, and s = skA·pkB = skB·pkA:
+//
+//   signal (A → B)  A picks a fresh ephemeral e, posts E = e·G with
+//                   inbox tag H(1, e·pkB). B finds it by computing H(1, skB·E),
+//                   which shows "someone signalled me" but not who. A also posts
+//                   responses H(2, skA·X, s) for every entry X addressed to A
+//                   that A wants to answer.
+//   respond         The same responses for an existing signal, posted later
+//                   (for entries that arrived after it).
+//   confirm         A proves it authored the entry E for B and that B posted
+//                   H(2, skB·E, s) = H(2, e·pkB, s). That holds only if B
+//                   signalled A, so the match H(5, s) is recorded. Both of
+//                   them, and only they, can recognise it.
+//
+// Nothing written to the ledger can be computed without a member's secret
+// scalar or an ephemeral scalar. Signals are rate-limited by SLOTS nullifiers
+// per member, and a member can signal the same person only once.
+
+pragma language_version 0.28;
+import CompactStandardLibrary;
+
+// Hashes use transientHash (cheap in-circuit) over Field vectors. In-circuit,
+// the proving backend can't hash a JubjubPoint or JubjubScalar directly, so
+// points are hashed by their affine coordinates and scalars are cast to Field.
+// Every hash starts with a domain tag, 1–5.
+
+// The operator who admits verified members (a recruiter network, a founder
+// community and so on). They see the public directory, nothing more.
+export sealed ledger admin: Bytes<32>;
+
+// Member public keys. Proving membership against this root hides which member
+// is acting.
+export ledger members: MerkleTree<10, JubjubPoint>;
+// Public directory: handle → public key. This is what the UI shows and what
+// members pick targets from.
+export ledger directory: Map<Bytes<32>, JubjubPoint>;
+export ledger memberCount: Counter;
+
+// inbox tag → ephemeral point E. Recipients scan it with their secret key.
+export ledger inbox: Map<Bytes<32>, JubjubPoint>;
+// Signal-slot nullifiers and per-pair nullifiers. They are unlinkable to members.
+export ledger spent: Set<Bytes<32>>;
+// Responses H(2, sk·X, s). They are meaningful only to the pair that shares s.
+export ledger responses: Set<Bytes<32>>;
+// Match identifiers H(5, s). Only the two members of the pair can recognise them.
+export ledger matches: Set<Bytes<32>>;
+
+export ledger signalCount: Counter;
+export ledger matchCount: Counter;
+
+// Private inputs. They never leave the member's device.
+witness adminSecret(): Bytes<32>;
+witness secretKey(): JubjubScalar;
+witness target(): JubjubPoint;
+witness ephemeral(): JubjubScalar;
+witness slot(): Uint<8>;
+witness incoming(): Vector<4, JubjubPoint>;
+witness memberPath(pk: JubjubPoint): MerkleTreePath<10, JubjubPoint>;
+
+constructor() {
+  admin = disclose(adminKey(adminSecret()));
+}
+
+// ---- pure helpers (also used off-chain through `pureCircuits`) -------------
+
+export pure circuit adminKey(s: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "mutual:admin"), s]);
+}
+
+export pure circuit publicKey(sk: JubjubScalar): JubjubPoint {
+  return ecMulGenerator(sk);
+}
+
+// The point both sides derive: e·pkB on the sender side, skB·E on the
+// recipient side.
+export pure circuit dh(p: JubjubPoint, k: JubjubScalar): JubjubPoint {
+  return ecMul(p, k);
+}
+
+export pure circuit h1(dom: Field, a: JubjubPoint): Bytes<32> {
+  return upgradeFromTransient(transientHash<Vector<3, Field>>([dom, jubjubPointX(a), jubjubPointY(a)]));
+}
+
+export pure circuit h2(dom: Field, a: JubjubPoint, b: JubjubPoint): Bytes<32> {
+  return upgradeFromTransient(transientHash<Vector<5, Field>>(
+    [dom, jubjubPointX(a), jubjubPointY(a), jubjubPointX(b), jubjubPointY(b)]));
+}
+
+// Inbox tag for an entry, from the shared point e·pkB (= skB·E).
+export pure circuit inboxTag(p: JubjubPoint): Bytes<32> {
+  return h1(1 as Field, p);
+}
+
+// A response to entry X: H(2, sk·X, s).
+export pure circuit responseTag(p: JubjubPoint, s: JubjubPoint): Bytes<32> {
+  return h2(2 as Field, p, s);
+}
+
+// Signal-slot nullifier: H(3, sk, slot).
+export pure circuit slotNullifier(sk: JubjubScalar, i: Field): Bytes<32> {
+  return upgradeFromTransient(transientHash<Vector<3, Field>>([3 as Field, sk as Field, i]));
+}
+
+// Per-pair, per-direction nullifier: H(4, sk, target). It is keyed by the
+// sender's secret scalar, so the target can't compute it. (An earlier
+// H(4, s, me) form let the target test for a sender, because the target
+// knows s and the sender's public key.)
+export pure circuit pairNullifier(sk: JubjubScalar, t: JubjubPoint): Bytes<32> {
+  return upgradeFromTransient(transientHash<Vector<4, Field>>(
+    [4 as Field, sk as Field, jubjubPointX(t), jubjubPointY(t)]));
+}
+
+// Match identifier: H(5, s). It is symmetric, so both members compute the same value.
+export pure circuit matchId(s: JubjubPoint): Bytes<32> {
+  return h1(5 as Field, s);
+}
+
+// ---- internal --------------------------------------------------------------
+
+circuit requireAdmin(): [] {
+  assert(disclose(adminKey(adminSecret()) == admin), "Only the admin can do this");
+}
+
+// Proves `pk` is an admitted member without revealing which one.
+circuit requireMember(pk: JubjubPoint): [] {
+  const path = memberPath(pk);
+  assert(disclose(path.leaf == pk), "Path is not for this key");
+  assert(members.checkRoot(disclose(merkleTreePathRoot<10, JubjubPoint>(path))), "Not a member");
+}
+
+// Posts one response for each incoming entry. The member pads unused slots with
+// random points, so the responses reveal nothing about how many entries are real.
+circuit postResponses(sk: JubjubScalar, s: JubjubPoint): [] {
+  for (const x of incoming()) {
+    const r = disclose(responseTag(dh(x, sk), s));
+    if (!responses.member(r)) {
+      responses.insert(r);
+    }
+  }
+}
+
+// Proves that the caller authored the inbox entry for member `t`: they know an
+// `e` with H(1, e·t) in the inbox. `t` must be a member, otherwise the
+// recipient of an entry could "claim" it with t = E and e = their own secret,
+// since H(1, skB·E) is exactly the tag. The entry's point is never read back
+// in-circuit, because the proving backend can't load a JubjubPoint from ledger
+// state.
+circuit requireAuthor(t: JubjubPoint, e: JubjubScalar): JubjubPoint {
+  requireMember(t);
+  const p = dh(t, e);
+  const tag = disclose(inboxTag(p));
+  assert(inbox.member(tag), "No such signal");
+  return p;
+}
+
+// ---- public circuits -------------------------------------------------------
+
+// The admin admits a verified member under a public handle.
+export circuit admit(handle: Bytes<32>, pk: JubjubPoint): [] {
+  requireAdmin();
+  const h = disclose(handle);
+  const k = disclose(pk);
+  assert(!directory.member(h), "Handle already taken");
+  assert(memberCount.read() < 1024, "Directory is full");
+  directory.insert(h, k);
+  members.insert(k);
+  memberCount.increment(1);
+}
+
+// Signal interest in `target()`. Posts an inbox entry for the target and
+// responses to entries the caller has received.
+export circuit signal(): [] {
+  const sk = secretKey();
+  const me = publicKey(sk);
+  requireMember(me);
+  const t = target();
+  requireMember(t);
+  assert(disclose(t != me), "You can't signal yourself");
+
+  // Rate limit: one of SLOTS signals per member.
+  const i = slot();
+  assert(disclose(i < 8), "No signal slots left");
+  const nSlot = disclose(slotNullifier(sk, i as Field));
+  assert(!spent.member(nSlot), "Signal slot already used");
+  spent.insert(nSlot);
+
+  // One signal per (sender, target) pair.
+  const s = dh(t, sk);
+  const nPair = disclose(pairNullifier(sk, t));
+  assert(!spent.member(nPair), "You already signalled them");
+  spent.insert(nPair);
+
+  // The inbox entry, which only the target can find.
+  const e = ephemeral();
+  const tag = disclose(inboxTag(dh(t, e)));
+  assert(!inbox.member(tag), "Reused ephemeral");
+  inbox.insert(tag, disclose(publicKey(e)));
+
+  postResponses(sk, s);
+  signalCount.increment(1);
+}
+
+// Answer entries that arrived after the caller signalled `target()`. The
+// caller must be the author of that earlier signal.
+export circuit respond(): [] {
+  const sk = secretKey();
+  const t = target();
+  requireAuthor(t, ephemeral());
+  postResponses(sk, dh(t, sk));
+}
+
+// Record a match: the caller signalled `target()` and the target answered that entry.
+export circuit confirm(): [] {
+  const sk = secretKey();
+  const t = target();
+  const p = requireAuthor(t, ephemeral());
+  const s = dh(t, sk);
+  assert(responses.member(disclose(responseTag(p, s))), "Not mutual (yet)");
+  const m = disclose(matchId(s));
+  assert(!matches.member(m), "Already matched");
+  matches.insert(m);
+  matchCount.increment(1);
+}
