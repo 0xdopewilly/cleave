@@ -169,7 +169,7 @@ export function Colophon({ contract = deployment.contract.address }: { contract?
           <div>
             <span className="label">Source</span>
             <p>
-              <a href="https://github.com/0xdopewilly/mutual">github.com/0xdopewilly/mutual</a> · Apache-2.0
+              <a href="https://github.com/0xdopewilly/cleave">github.com/0xdopewilly/cleave</a> · Apache-2.0
             </p>
           </div>
           <div>

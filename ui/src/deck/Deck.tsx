@@ -311,7 +311,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
         <div className="dk-cover-side">
           <Seam seed="41d7c0e2b95a3f86d1c47e20aa" step="mutual" />
           <p className="mono dk-links">
-            github.com/0xdopewilly/mutual
+            github.com/0xdopewilly/cleave
             <br />
             contract {short(deployment.contract.address)} · Midnight Preview
           </p>
