@@ -1564,6 +1564,7 @@ html[data-chain='on'] .app-ava[data-seal] {
 .ob {
   max-width: 640px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 22px;
 }
 .ob-head {
@@ -1582,6 +1583,7 @@ html[data-chain='on'] .app-ava[data-seal] {
 }
 .ob-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   padding: 10px 10px 20px;
   background: var(--bg-raised);
@@ -1667,6 +1669,7 @@ html[data-chain='on'] .app-ava[data-seal] {
 
 .ob-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding: 0 10px;
 }
@@ -1744,6 +1747,7 @@ html[data-chain='on'] .app-ava[data-seal] {
   list-style: none;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .ob-step {
@@ -1753,14 +1757,19 @@ html[data-chain='on'] .app-ava[data-seal] {
   padding: 12px 4px;
   position: relative;
 }
-.ob-step + .ob-step::before {
+/* one continuous rail from each dot down to the next */
+.ob-step:not(:last-child)::after {
   content: '';
   position: absolute;
   left: 17.5px;
-  top: -9px;
-  height: 18px;
+  top: 46px;
+  bottom: -8px;
   width: 1px;
   background: var(--line-2);
+  transition: background-color 0.35s;
+}
+.ob-step.is-done:not(:last-child)::after {
+  background: var(--fg-3);
 }
 .ob-step-dot {
   display: grid;
@@ -1776,6 +1785,7 @@ html[data-chain='on'] .app-ava[data-seal] {
     border-color 0.35s,
     color 0.35s;
 }
+.ob-step.is-now .ob-step-dot,
 .ob-step.is-doing .ob-step-dot {
   border-color: var(--fg);
   color: var(--fg);
@@ -1787,14 +1797,22 @@ html[data-chain='on'] .app-ava[data-seal] {
 }
 .ob-step-body {
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 10px;
+  min-width: 0;
   padding-top: 3px;
+}
+.ob-step-body > .ob-fields,
+.ob-step-body > .ob-copy {
+  justify-self: stretch;
 }
 .ob-step-t {
   font-weight: 500;
   color: var(--fg-3);
   transition: color 0.3s;
 }
+.ob-step.is-now .ob-step-t,
 .ob-step.is-doing .ob-step-t,
 .ob-step.is-done .ob-step-t {
   color: var(--fg);
@@ -1814,11 +1832,17 @@ html[data-chain='on'] .app-ava[data-seal] {
   color: #dc2626;
   padding: 0 10px;
 }
-.ob-watch {
-  justify-self: center;
-  margin-top: 4px;
-  font-size: 0.9rem;
-  color: var(--fg-2);
+.ob-alt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin-top: 2px;
+  padding: 14px 4px 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.88rem;
+  color: var(--fg-3);
 }
 .ob-phone {
   display: grid;
@@ -2025,11 +2049,13 @@ details.app-seats[open] > summary::after {
 .ob-copy {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  padding: 10px 10px 10px 12px;
+  min-width: 0;
+  padding: 11px 10px 11px 14px;
   text-align: left;
-  font-size: 0.74rem;
+  font-size: 0.78rem;
+  line-height: 1.55;
   color: var(--fg);
   background: var(--bg-sunken);
   border: 1px solid var(--line);
@@ -2038,9 +2064,12 @@ details.app-seats[open] > summary::after {
 .ob-copy-t {
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  white-space: nowrap;
-  scrollbar-width: none;
+  overflow-wrap: anywhere;
+}
+.ob-copy-p {
+  color: var(--fg-3);
+  margin-right: 0.6em;
+  user-select: none;
 }
 .ob-copy-b {
   flex: none;

@@ -16,7 +16,8 @@ const MODES: { k: EngineMode; t: string; d: string; meta: string }[] = [
   { k: 'live', t: 'Live on Midnight', d: 'Real proofs and real transactions in the open room on Midnight Preview. Needs the Lace wallet.', meta: 'Preview · about 2 min' },
 ];
 
-type StepState = 'todo' | 'doing' | 'done';
+// now = waiting on you (highlighted number); doing = actually working (spinner).
+type StepState = 'todo' | 'now' | 'doing' | 'done';
 
 function Step({ n, state, title, children }: { n: number; state: StepState; title: string; children?: React.ReactNode }) {
   return (
@@ -60,7 +61,12 @@ function CopyLine({ text }: { text: string }) {
         }
       }}
     >
-      <span className="ob-copy-t">{text}</span>
+      <span className="ob-copy-t">
+        <span className="ob-copy-p" aria-hidden>
+          $
+        </span>
+        {text}
+      </span>
       <span className="ob-copy-b">{done ? 'Copied' : 'Copy'}</span>
     </button>
   );
@@ -205,9 +211,9 @@ export function Onboard({
 
   // Live: three steps that tick themselves off as the wallet connects and the join lands.
   const wallet = live?.wallet ?? 'disconnected';
-  const s1: StepState = wallet === 'no-wallet' ? 'doing' : 'done';
-  const s2: StepState = wallet === 'connected' ? 'done' : wallet === 'connecting' ? 'doing' : s1 === 'done' ? 'doing' : 'todo';
-  const s3: StepState = live?.joined ? 'done' : live?.txInFlight ? 'doing' : s2 === 'done' ? 'doing' : 'todo';
+  const s1: StepState = wallet === 'no-wallet' ? 'now' : 'done';
+  const s2: StepState = wallet === 'connected' ? 'done' : wallet === 'connecting' ? 'doing' : s1 === 'done' ? 'now' : 'todo';
+  const s3: StepState = live?.joined ? 'done' : live?.txInFlight ? 'doing' : s2 === 'done' ? 'now' : 'todo';
 
   const liveBody = (
     <div className="ob-form">
@@ -256,7 +262,7 @@ export function Onboard({
             )}
           </Step>
           <Step n={2} state={s2} title={wallet === 'connected' ? 'Wallet connected' : 'Connect your wallet'}>
-            {s2 === 'doing' && (
+            {(s2 === 'now' || s2 === 'doing') && (
               <>
                 <p className="ob-step-d">
                   Lace pays the fees. Your proofs are made on your own computer, so your secrets never leave it: run Midnight’s proof server, then in Lace set
@@ -281,7 +287,7 @@ export function Onboard({
             )}
           </Step>
           <Step n={3} state={s3} title={live?.txInFlight ? live.txLabel ?? 'Joining the room…' : 'Pick a handle and join'}>
-            {s3 === 'doing' && !live?.txInFlight && (
+            {s3 === 'now' && (
               <form className="ob-fields" onSubmit={joinLive}>
                 <HandleField value={handle} onChange={setHandle} taken={taken} />
                 <button className="btn solid ob-go" type="submit" disabled={!ok}>
@@ -294,9 +300,12 @@ export function Onboard({
           </Step>
         </ol>
       )}
-      <button type="button" className="ob-watch ulink" onClick={onWatch}>
-        Just watch the live room
-      </button>
+      <div className="ob-alt">
+        <span>Not ready to connect?</span>
+        <button type="button" className="btn sm" onClick={onWatch}>
+          Watch the live room <Arrow />
+        </button>
+      </div>
     </div>
   );
 
