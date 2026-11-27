@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { HoldToStamp } from './HoldToStamp';
 import { Avatar, DemoTag, OpenToChips } from './bits';
 import { EASE_OUT } from '../lib/motion';
-import type { DirectoryRow, Engine, SealStage } from './engine/types';
+import type { Attachment, DirectoryRow, Engine, SealStage } from './engine/types';
 import { TxStage } from './Since';
 import { Sheet, SheetHead } from './Sheet';
 import { NOTE_PRIVACY, NoteComposer } from './NoteComposer';
@@ -45,6 +45,8 @@ export function SealSheet({
   const [phase, setPhase] = useState<Phase>('ready');
   const [err, setErr] = useState('');
   const [note, setNote] = useState<Note>(emptyNote);
+  const [file, setFile] = useState<Attachment | undefined>();
+  const [fileErr, setFileErr] = useState('');
   const [noteOpen, setNoteOpen] = useState(false);
   // Keep the last target while the sheet animates out.
   const [shown, setShown] = useState<DirectoryRow | null>(target);
@@ -56,8 +58,11 @@ export function SealSheet({
     setPhase('ready');
     setErr('');
     const d = engine?.draftNote(target.handle);
+    const f = engine?.draftFile(target.handle);
     setNote(d ?? emptyNote());
-    setNoteOpen(!!d);
+    setFile(f);
+    setFileErr('');
+    setNoteOpen(!!d || !!f);
     // Only when a new person is picked, not on every engine update.
   }, [target?.handle]);
 
@@ -69,8 +74,19 @@ export function SealSheet({
 
   const stamp = async () => {
     if (!target) return;
-    // The note never leaves this device here: it is only saved, so it is ready if this turns mutual.
-    if (engine) engine.setDraftNote(target.handle, hasNote ? { text: note.text.trim(), contact: note.contact.trim() } : undefined);
+    // The note and its file never leave this device here: they are only saved, so they are ready if this turns mutual.
+    if (engine) {
+      engine.setDraftNote(target.handle, hasNote ? { text: note.text.trim(), contact: note.contact.trim() } : undefined);
+      try {
+        engine.setDraftFile(target.handle, file);
+      } catch (e) {
+        // Already checked when it was picked, so this is rare. Say why and let them seal without it.
+        setFileErr(e instanceof Error ? e.message : String(e));
+        setFile(undefined);
+        setNoteOpen(true);
+        return;
+      }
+    }
     try {
       const r = await onSeal(target.handle, (s) => setPhase(s));
       if (r.mutualWith) onClose();
@@ -142,7 +158,7 @@ export function SealSheet({
                 </li>
                 <li>
                   <span>note</span>
-                  <span>{hasNote ? 'written' : 'none'}</span>
+                  <span>{[hasNote && 'written', file && file.kind.toUpperCase()].filter(Boolean).join(' + ') || 'none'}</span>
                 </li>
               </ul>
             </div>
@@ -157,16 +173,30 @@ export function SealSheet({
                   </svg>
                 </span>
                 <span className="seal-note-t">
-                  <b>{noteOpen ? 'Your note' : 'Add a note'}</b>
-                  <span>{noteOpen ? 'Sent only if it’s mutual' : 'Optional. Sent only if it’s mutual.'}</span>
+                  <b>{noteOpen || hasNote || file ? 'Your note' : 'Add a note or a file'}</b>
+                  <span>{noteOpen ? 'Sent only if it’s mutual' : hasNote || file ? `${hasNote && file ? 'Note and file' : file ? 'File' : 'Note'} ready. Sent only if it’s mutual.` : 'Optional. Sent only if it’s mutual.'}</span>
                 </span>
               </button>
               <AnimatePresence initial={false}>
                 {noteOpen && (
                   <motion.div className="seal-note-body" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.4, ease: EASE_OUT }}>
                     <div className="seal-note-in">
-                      <NoteComposer value={note} onChange={setNote} to={t.handle} />
+                      <NoteComposer
+                        value={note}
+                        onChange={setNote}
+                        to={t.handle}
+                        file={file}
+                        onFile={(f) => {
+                          setFile(f);
+                          setFileErr('');
+                        }}
+                      />
                       {noteBad && <p className="fld-err">{noteProblems(note).join(' ')}</p>}
+                      {fileErr && (
+                        <p className="fld-err" role="alert">
+                          {fileErr}
+                        </p>
+                      )}
                       <p className="seal-note-fine">{NOTE_PRIVACY}</p>
                     </div>
                   </motion.div>
@@ -223,7 +253,7 @@ export function SealSheet({
                 <p className="sheet-done-p">
                   Your half is on the chain and nobody can read it. If <span data-seal>@{t.handle}</span> ever seals theirs, you’ll both know at once. If not,
                   this is where it ends, silently.
-                  {hasNote ? ' Your note waits on this device until then.' : ''}
+                  {hasNote && file ? ' Your note and file wait on this device until then.' : hasNote ? ' Your note waits on this device until then.' : file ? ' Your file waits on this device until then.' : ''}
                 </p>
                 <button className="btn solid" onClick={onClose}>
                   Back to the room

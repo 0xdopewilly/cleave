@@ -6,7 +6,7 @@ import { HalfGlyph, ProfileCard } from './bits';
 import { Sheet, SheetHead } from './Sheet';
 import { NOTE_PRIVACY, NoteComposer, NoteView } from './NoteComposer';
 import { emptyNote, noteProblems, profileOf, type Note } from './profileKit';
-import type { DirectoryRow, Engine } from './engine/types';
+import type { Attachment, DirectoryRow, Engine } from './engine/types';
 
 // A member's public profile, opened from their row. It shows what they chose to publish and
 // what this device knows about your own seal for them. It never shows, or hints at, whether
@@ -71,15 +71,34 @@ function Body({
   const profile = profileOf(r.profile);
   const sealedOnly = r.youSealed && !r.mutual;
   const [draft, setDraft] = useState<Note | undefined>(() => engine?.draftNote(r.handle));
+  const [draftFile, setDraftFile] = useState<Attachment | undefined>(() => engine?.draftFile(r.handle));
   const [editing, setEditing] = useState<Note | null>(null);
-  const problems = editing ? noteProblems(editing) : [];
-  const editEmpty = !!editing && !editing.text.trim() && !editing.contact.trim();
+  const [editFile, setEditFile] = useState<Attachment | undefined>();
+  const [fileErr, setFileErr] = useState('');
+  const textEmpty = !!editing && !editing.text.trim() && !editing.contact.trim();
+  const editEmpty = textEmpty && !editFile;
+  // A file-only note is fine, so the "write something" rule applies only to text that was written.
+  const problems = editing && !textEmpty ? noteProblems(editing) : [];
+  const hasDraft = !!draft || !!draftFile;
+
+  const startEdit = () => {
+    setEditing(draft ?? emptyNote());
+    setEditFile(draftFile);
+    setFileErr('');
+  };
 
   const saveNote = () => {
     if (!engine || !editing) return;
-    const next = editEmpty ? undefined : { text: editing.text.trim(), contact: editing.contact.trim() };
+    const next = textEmpty ? undefined : { text: editing.text.trim(), contact: editing.contact.trim() };
+    try {
+      engine.setDraftFile(r.handle, editFile);
+    } catch (e) {
+      setFileErr(e instanceof Error ? e.message : String(e));
+      return;
+    }
     engine.setDraftNote(r.handle, next);
     setDraft(next);
+    setDraftFile(editFile);
     setEditing(null);
   };
 
@@ -105,11 +124,26 @@ function Body({
           <AnimatePresence mode="wait" initial={false}>
             {editing ? (
               <motion.div key="e" className="psheet-note-edit" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25, ease: EASE_OUT }}>
-                <NoteComposer value={editing} onChange={setEditing} to={r.handle} autoFocus />
-                {!editEmpty && problems.length > 0 && <p className="fld-err">{problems.join(' ')}</p>}
+                <NoteComposer
+                  value={editing}
+                  onChange={setEditing}
+                  to={r.handle}
+                  autoFocus
+                  file={editFile}
+                  onFile={(f) => {
+                    setEditFile(f);
+                    setFileErr('');
+                  }}
+                />
+                {problems.length > 0 && <p className="fld-err">{problems.join(' ')}</p>}
+                {fileErr && (
+                  <p className="fld-err" role="alert">
+                    {fileErr}
+                  </p>
+                )}
                 <div className="row-acts">
-                  <button className="btn solid sm" onClick={saveNote} disabled={!editEmpty && problems.length > 0}>
-                    {editEmpty && draft ? 'Remove note' : 'Save note'}
+                  <button className="btn solid sm" onClick={saveNote} disabled={problems.length > 0}>
+                    {editEmpty && hasDraft ? 'Remove note' : 'Save note'}
                   </button>
                   <button className="btn sm ghost" onClick={() => setEditing(null)}>
                     Cancel
@@ -118,9 +152,9 @@ function Body({
               </motion.div>
             ) : (
               <motion.div key="v" className="psheet-note-view" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25, ease: EASE_OUT }}>
-                <NoteView note={draft} empty="No note yet. Write what you’d say if it turns out to be mutual." />
-                <button className="btn sm" onClick={() => setEditing(draft ?? emptyNote())} disabled={!engine}>
-                  {draft ? 'Edit note' : 'Add a note'}
+                <NoteView note={draft} file={draftFile} empty="No note yet. Write what you’d say if it turns out to be mutual." />
+                <button className="btn sm" onClick={startEdit} disabled={!engine}>
+                  {hasDraft ? 'Edit note' : 'Add a note'}
                 </button>
               </motion.div>
             )}

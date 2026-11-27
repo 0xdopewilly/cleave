@@ -13,7 +13,7 @@
 > - **App:** https://cleave-midnight.vercel.app/app. The Sandbox runs the compiled v2 contract in your browser, with no wallet.
 > - **Video:** [[VIDEO LINK — to be added]]
 > - **Verify in 5 minutes** ([EVIDENCE.md](EVIDENCE.md) has every command):
->   1. `npm ci && npm run compile:fast && npm test` runs 102 tests against the compiled contract. You need no chain or wallet, only the Compact toolchain 0.36.1.
+>   1. `npm ci && npm run compile:fast && npm test` runs 144 tests against the compiled contract. You need no chain or wallet, only the Compact toolchain 0.36.1.
 >   2. Paste one `curl` to look up our human-in-the-loop match on Preview: 6 transactions, from `admit` at block 282,684 to `confirm` at block 282,844 (fee 0.397 DUST). This is contract v1, now superseded.
 >   3. Open the app, seal for someone, switch seats, and seal back.
 > - **Read next:**
@@ -28,9 +28,9 @@
 > | Circuits | 4 | 6 (adds `setProfile` and `leaveNote`) |
 > | Bugs found in our own code | — | 1 critical in v1: a forged one-sided match. Then 5 more in v2 before deploying (1 critical, 2 high, 1 medium, 1 low), found by 3 separate attack reviews. All are fixed, each with a regression test. |
 > | Limits we can't fix yet, written down | a short list | 11, in [THREAT-MODEL.md](THREAT-MODEL.md#deliberately-not-defended-and-limits) |
-> | Tests | 10, in 1 file | 102, in 7 files (simulator, property, privacy, attacks, v2 fixes, SDK, codec), plus CI on every push |
+> | Tests | 10, in 1 file | 144, in 8 files (simulator, property, privacy, attacks, v2 fixes, SDK, codec, attachments), plus CI on every push |
 > | Membership proofs | current root only, so any join broke proofs in flight | past roots stay valid |
-> | Product | handles only | public profiles, a sealed note after a match, a 24-person demo cast |
+> | Product | handles only | public profiles, a sealed note after a match (with an optional PDF or Word file, such as a resume), a 24-person demo cast |
 >
 > **v2 on Preview:** room `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`, seeded with 24 members, 12 seals, 2 matches and 4 encrypted notes in 43 transactions ([EVIDENCE.md](EVIDENCE.md#v2-on-preview)).
 >
@@ -78,6 +78,7 @@ Cleave is built so that **a target acting alone learns how many people sealed fo
 2. **Silence.** The target's client finds envelopes addressed to them with `H(1, skB·E)`. That gives a count and nothing more. If they never seal back, nothing else happens.
 3. **Match.** When the second person seals, they answer every envelope addressed to them with `H(2, X, sk·X, s)`, keyed to the pair they are sealing for. The answer names the envelope `X` it answers. That is what stops the v1 forgery ([THREAT-MODEL.md](THREAT-MODEL.md#e1-a-member-could-forge-a-one-sided-match-critical-v1)). The member who shares `s` sees the answer and runs `confirm`. That circuit proves the caller sealed for the target, knows the envelope's one-time key, and that the target answered it. Then it records `H(5, s)`. The match lands no matter who sealed first. If the seals cross, `respond` catches the late one.
 4. **Note.** After a match, each side can leave one note (text plus a way to reach them). It is encrypted for the pair and stored at an index only the pair can compute.
+5. **Attachment.** A note can carry one PDF or Word file of up to 2 MB, such as a resume. It stays on your device until you send the note after a match. Then it is sealed for the pair, padded to 128 KiB steps and parked with a file host, and the note holds its hash, so nobody can swap it ([THREAT-MODEL.md](THREAT-MODEL.md#attachments)).
 
 ### What each seat can see
 
@@ -98,6 +99,7 @@ Cleave is built so that **a target acting alone learns how many people sealed fo
 - **Counts.** Members, seals and matches are public. Each member also sees how many envelopes they received.
 - **One-sided interest, against a target who has help.** A target working with a second key, or with anyone who sealed for the same person, can test whether that person sealed for them. In the open room anyone can make a second key, so there the promise holds only against a target acting alone ([L1](THREAT-MODEL.md#l1-a-second-key-or-a-helper-can-test-a-seal)).
 - **First to learn.** A modified client can seal back, read the other side's answer, and hold back its own ([L2](THREAT-MODEL.md#l2-the-first-to-learn-can-hold-back)).
+- **That a file was sent, from the file host.** The host can't read a sealed file or tie it to a person, but it sees its size to the nearest 128 KiB and when it was uploaded, moments before the note transaction. It can also withhold a file, and files expire after 90 days ([Attachments](THREAT-MODEL.md#attachments)).
 
 ## Midnight integration
 
@@ -138,7 +140,7 @@ On **v2**: the open room `7e1651b9…393a` was deployed at block 287,005 and see
 
 ## Tests
 
-102 tests in [`src/test/`](src/test). They run the compiled contract with `compact-runtime`, with no proof server, node or indexer.
+144 tests in [`src/test/`](src/test). They run the compiled contract with `compact-runtime`, with no proof server, node or indexer.
 
 | File | Covers |
 |---|---|
@@ -151,7 +153,7 @@ On **v2**: the open room `7e1651b9…393a` was deployed at block 287,005 and see
 
 ```
 npm run compile        # or compile:fast (no ZK keys) for the simulator only
-npm test               # 102 passing
+npm test               # 144 passing
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) compiles with Compact 0.36.1, then type-checks, runs the tests and type-checks the UI on every push.
@@ -192,6 +194,7 @@ contract/witnesses.ts       private inputs (browser-safe)
 src/cleave.ts               SDK: keys, inbox scan, prepare signal/respond/confirm/note, pendingActions, isMutual
 src/profile.ts              public profiles: 256 bytes on chain, encode/decode
 src/note.ts                 sealed notes: AES-GCM for the pair, 256 bytes on chain
+src/file.ts, file-format.ts sealed attachments: PDF or .docx up to 2 MB, padded and AES-GCM for the pair
 src/room-public.ts          the open room's name, label, demo cast and seed story
 src/session.ts, wallet.ts   Preview providers (proof server with 429 retry, level private state)
 scripts/                    deployer wallet, funding, deploy, real-proof e2e, open room
@@ -200,6 +203,7 @@ deployments/preview.json         v1 first contract: deployment and real-proof e2
 deployments/preview-room-v1.json v1 open room: deployment, cast, seeds and acts (no secrets)
 ui/src/app/engine/          Sandbox engine (compact-runtime) and Live engine (Lace DApp connector, Midnight.js 5)
 ui/                         landing page, app, docs and deck (Vite + React + Motion)
+ui/api/file.ts              the file host at /api/file: stores sealed files by hash (private Vercel Blob, 90 days)
 THREAT-MODEL.md, EVIDENCE.md, BUSINESS.md
 ```
 

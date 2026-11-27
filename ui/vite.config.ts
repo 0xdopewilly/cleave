@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import wasm from 'vite-plugin-wasm';
+import { FILE_BUCKET, FILE_MAX_BUCKETS, FILE_OVERHEAD, isRefHex, validBlobLength } from '../src/file-format';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const nm = (p: string) => path.resolve(here, 'node_modules', p);
@@ -59,6 +60,70 @@ function zkAssets(): Plugin {
   };
 }
 
+// The file host in dev: the same contract as api/file.ts (the Vercel function), kept in
+// memory and gone when the server stops. POST raw sealed bytes -> 201 { ref }, where ref is
+// the first 16 bytes of SHA-256(body) computed here; GET ?ref=<32 hex> -> the bytes or 404.
+// 400 for a bad ref or a body that isn't a sealed file's size, 413 over the largest one.
+// No upload rate limit here: it is a per-instance brake in production only.
+const FILE_MAX_BODY = FILE_OVERHEAD + FILE_BUCKET * FILE_MAX_BUCKETS;
+
+function fileHostDev(): Plugin {
+  const blobs = new Map<string, Buffer>();
+  return {
+    name: 'cleave-file-host-dev',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/api/file', (req, res, next) => {
+        const url = new URL(req.url ?? '/', 'http://dev.local');
+        if (url.pathname !== '/') return next();
+        const json = (body: unknown, status: number) => {
+          res.statusCode = status;
+          res.setHeader('content-type', 'application/json');
+          res.setHeader('cache-control', 'no-store');
+          res.end(JSON.stringify(body));
+        };
+        if (req.method === 'POST') {
+          const declared = Number(req.headers['content-length']);
+          if (Number.isFinite(declared) && declared > FILE_MAX_BODY) return json({ error: 'too large' }, 413);
+          const chunks: Buffer[] = [];
+          let size = 0;
+          req.on('data', (c: Buffer) => {
+            size += c.length;
+            if (size <= FILE_MAX_BODY) chunks.push(c);
+          });
+          req.on('error', () => json({ error: 'bad request' }, 400));
+          req.on('end', () => {
+            if (size > FILE_MAX_BODY) return json({ error: 'too large' }, 413);
+            const body = Buffer.concat(chunks);
+            if (!validBlobLength(body.length)) return json({ error: 'not a sealed file' }, 400);
+            const ref = crypto.createHash('sha256').update(body).digest('hex').slice(0, 32);
+            blobs.set(ref, body);
+            json({ ref }, 201);
+          });
+          return;
+        }
+        if (req.method === 'GET' || req.method === 'HEAD') {
+          const ref = url.searchParams.get('ref') ?? '';
+          if (!isRefHex(ref)) return json({ error: 'bad ref' }, 400);
+          const found = blobs.get(ref);
+          if (!found) return json({ error: 'not found' }, 404);
+          res.statusCode = 200;
+          res.setHeader('content-type', 'application/octet-stream');
+          res.setHeader('content-length', String(found.length));
+          res.setHeader('content-disposition', 'attachment');
+          res.setHeader('x-content-type-options', 'nosniff');
+          res.setHeader('cache-control', 'private, max-age=31536000, immutable');
+          res.end(req.method === 'HEAD' ? undefined : found);
+          return;
+        }
+        res.statusCode = 405;
+        res.setHeader('allow', 'GET, POST');
+        res.end();
+      });
+    },
+  };
+}
+
 export default defineConfig({
   define: { __ZK_TAG__: JSON.stringify(ZK_TAG) },
   resolve: {
@@ -85,7 +150,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react(), wasm(), zkAssets()],
+  plugins: [react(), wasm(), zkAssets(), fileHostDev()],
   optimizeDeps: {
     esbuildOptions: { target: 'esnext' },
     exclude: ['@midnightntwrk/ledger-v9', '@midnightntwrk/onchain-runtime-v4', '@midnight-ntwrk/midnight-js-protocol'],

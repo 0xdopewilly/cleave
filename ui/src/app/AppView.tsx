@@ -522,7 +522,7 @@ export default function AppView() {
           {sealedFor.length ? (
             <ul>
               {sealedFor.map((r) => {
-                const hasNote = !r.mutual && !!engine?.draftNote(r.handle);
+                const hasNote = !r.mutual && (!!engine?.draftNote(r.handle) || !!engine?.draftFile(r.handle));
                 return (
                   <li key={r.handle}>
                     <button type="button" className={`plist-row${r.mutual ? ' is-mutual' : ''}`} onClick={() => (r.mutual ? openPair(r.handle) : setProfileFor(r.handle))}>
@@ -755,7 +755,7 @@ export default function AppView() {
     <AnimatePresence mode="popLayout" initial={false} custom={dir}>
       <motion.div key={showPair ? `pair:${pair}` : page} className="page-in" custom={dir} variants={PANEL} initial="enter" animate="center" exit="exit">
         {showPair ? (
-          <PairView them={pair!} view={view} engine={engine} room={ROOM} onBack={() => go('matches', null)} />
+          <PairView key={`${view.me}:${pair}`} them={pair!} view={view} engine={engine} room={ROOM} onBack={() => go('matches', null)} />
         ) : (
           <>
             <header className="page-head">

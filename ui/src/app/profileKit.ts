@@ -6,16 +6,18 @@
 // them here would make the onboarding screen wait for the whole contract runtime.
 //
 // The mirror can't drift: OPEN_TO, LIMITS and NOTE_LIMITS are typed against the originals'
-// literal types, so a changed label or limit in src/ fails `tsc` here.
+// literal types, so a changed label or limit in src/ fails `tsc` here. The attachment rules
+// need no mirror: src/file-format.ts is pure and contract-free, so it is imported directly.
 // SPDX-License-Identifier: Apache-2.0
 import type { LIMITS as SrcLimits, OPEN_TO as SrcOpenTo, OpenTo, Profile } from '../../../src/profile';
 import type { NOTE_LIMITS as SrcNoteLimits, Note } from '../../../src/note';
 import { ROOM_CAST } from '../../../src/room-public';
+import { FILE_KINDS, FILE_MAX, isRefHex } from '../../../src/file-format';
 
 export type { OpenTo, Profile, Note };
 
 export const LIMITS: typeof SrcLimits = { headline: 60, about: 140, link: 48 } as const;
-export const NOTE_LIMITS: typeof SrcNoteLimits = { text: 180, contact: 40 } as const;
+export const NOTE_LIMITS: typeof SrcNoteLimits = { text: 160, contact: 40 } as const;
 export const OPEN_TO: typeof SrcOpenTo = [
   { key: 'build', label: 'Building together' },
   { key: 'cofound', label: 'Co-founding' },
@@ -53,7 +55,16 @@ export function noteProblems(n: Note): string[] {
   const c = bytes(n.contact);
   if (t > NOTE_LIMITS.text) out.push(`The note is ${t - NOTE_LIMITS.text} bytes too long.`);
   if (c > NOTE_LIMITS.contact) out.push(`The contact is ${c - NOTE_LIMITS.contact} bytes too long.`);
-  if (!t && !c) out.push('Write a note or a way to reach you.');
+  if (!t && !c && !n.file) out.push('Write a note or a way to reach you.');
+  if (
+    n.file &&
+    (!isRefHex(n.file.ref) ||
+      !Object.prototype.hasOwnProperty.call(FILE_KINDS, n.file.kind) ||
+      !Number.isInteger(n.file.kb) ||
+      n.file.kb < 1 ||
+      n.file.kb > FILE_MAX / 1024)
+  )
+    out.push('The attachment reference is malformed.');
   return out;
 }
 

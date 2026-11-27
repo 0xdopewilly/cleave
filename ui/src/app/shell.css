@@ -920,6 +920,9 @@
 .pair-col.is-them .pair-quote {
   border-left-color: var(--accent);
 }
+.pair-col.is-them .att-badge {
+  color: var(--accent);
+}
 .pair-contact {
   display: grid;
   gap: 6px;

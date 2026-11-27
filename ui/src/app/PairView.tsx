@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { EASE_OUT } from '../lib/motion';
 import { CopyChip, HalfGlyph, ProfileCard } from './bits';
-import { NoteComposer } from './NoteComposer';
+import { FileBadge, FileChip, NoteComposer } from './NoteComposer';
 import { emptyNote, noteProblems, profileOf, type Note } from './profileKit';
-import type { Engine, EngineView } from './engine/types';
+import type { Attachment, Engine, EngineView, FileRef } from './engine/types';
+import { FILE_KINDS, describeFile } from '../../../src/file-format';
 import { TxStage } from './Since';
 
 // Where a match leads: the two of you, side by side, and the notes you wrote each other.
 // Notes go on chain encrypted with a key only this pair can work out, so this page is the
-// only place they can ever be read.
+// only place they can ever be read. A note can carry a PDF or Word file: it is sealed and
+// uploaded only when the note is sent, and opened (fetched, checked, decrypted) on this device.
 
 const blank = (n?: Note) => !n || (!n.text.trim() && !n.contact.trim());
 
@@ -28,7 +30,11 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
 
   const [notes, setNotes] = useState<{ mine?: Note; theirs?: Note } | null>(null);
   const [draft, setDraft] = useState<Note | undefined>(() => engine?.draftNote(them));
-  const [editing, setEditing] = useState<Note | null>(() => (engine?.draftNote(them) ? null : emptyNote()));
+  const [draftFile, setDraftFile] = useState<Attachment | undefined>(() => engine?.draftFile(them));
+  const [editing, setEditing] = useState<Note | null>(() => (engine?.draftNote(them) || engine?.draftFile(them) ? null : emptyNote()));
+  const [editFile, setEditFile] = useState<Attachment | undefined>();
+  // The file this page just sent, so its name shows without fetching it back.
+  const [sentFile, setSentFile] = useState<Attachment | undefined>();
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState('');
   const [copied, setCopied] = useState(false);
@@ -50,29 +56,34 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
   useEffect(() => {
     if (!engine) return;
     const d = engine.draftNote(them);
+    const f = engine.draftFile(them);
     setDraft(d);
-    setEditing((e) => e ?? (d ? null : emptyNote()));
+    setDraftFile(f);
+    setEditing((e) => e ?? (d || f ? null : emptyNote()));
   }, [engine, them]);
 
   const sent = !!pair?.mineSent || !!notes?.mine;
   const mine = notes?.mine ?? (sent ? draft : undefined);
   const theirs = notes?.theirs;
   const editBad = !!editing && !blank(editing) && noteProblems(editing).length > 0;
+  const editEmpty = !!editing && blank(editing) && !editFile;
   const txBusy = isLive && !!view.live?.txInFlight;
 
-  const send = async (note?: Note) => {
+  // Sends the note and its file together. The note is passed even when it has no text, so a file-only note
+  // is explicit; `file ?? null` tells the engine "no file" rather than "use the draft".
+  const send = async (note: Note, file: Attachment | undefined) => {
     if (!engine || sending) return;
     setErr('');
     setSending(true);
     try {
-      if (note) {
-        const clean = { text: note.text.trim(), contact: note.contact.trim() };
-        engine.setDraftNote(them, clean);
-        setDraft(clean);
-        await engine.leaveNote(them, clean);
-      } else {
-        await engine.leaveNote(them);
-      }
+      const clean = { text: note.text.trim(), contact: note.contact.trim() };
+      const keep = !blank(clean);
+      engine.setDraftNote(them, keep ? clean : undefined);
+      engine.setDraftFile(them, file);
+      setDraft(keep ? clean : undefined);
+      setDraftFile(file);
+      await engine.leaveNote(them, clean, file ?? null);
+      setSentFile(file);
       setEditing(null);
       await load();
     } catch (x) {
@@ -85,9 +96,16 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
   const saveDraft = () => {
     if (!engine || !editing) return;
     const next = blank(editing) ? undefined : { text: editing.text.trim(), contact: editing.contact.trim() };
+    try {
+      engine.setDraftFile(them, editFile);
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : String(x));
+      return;
+    }
     engine.setDraftNote(them, next);
     setDraft(next);
-    setEditing(next ? null : emptyNote());
+    setDraftFile(editFile);
+    setEditing(next || editFile ? null : emptyNote());
   };
 
   const intro = introText(view.me, them, room, mine ?? draft ?? (editing && !blank(editing) ? editing : undefined));
@@ -134,7 +152,8 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
   if (sent) {
     yours = (
       <>
-        <Quote note={mine} empty="Sent. This device no longer has a copy of the text." />
+        <Quote note={mine} hasFile={!!mine?.file} empty="Sent. This device no longer has a copy of the text." />
+        {mine?.file && <SealedFile engine={engine} them={them} whose="mine" file={mine.file} name={sentFile?.name} />}
         <p className="pair-sent">
           <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden>
             <path d="M2.5 6.2 5 8.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
@@ -146,10 +165,10 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
   } else if (editing) {
     yours = (
       <>
-        <NoteComposer value={editing} onChange={setEditing} to={them} />
+        <NoteComposer value={editing} onChange={setEditing} to={them} file={editFile} onFile={setEditFile} />
         {editBad && <p className="fld-err">{noteProblems(editing).join(' ')}</p>}
         <div className="row-acts">
-          <button className="btn solid sm" onClick={() => send(editing)} disabled={blank(editing) || editBad || sending || txBusy || !engine}>
+          <button className="btn solid sm" onClick={() => send(editing, editFile)} disabled={editEmpty || editBad || sending || txBusy || !engine}>
             {sending ? (
               <>
                 <span className="spin" /> Sending…
@@ -158,12 +177,12 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
               'Send my note'
             )}
           </button>
-          {draft ? (
+          {draft || draftFile ? (
             <button className="btn sm ghost" onClick={() => setEditing(null)} disabled={sending}>
               Cancel
             </button>
           ) : (
-            <button className="btn sm ghost" onClick={saveDraft} disabled={blank(editing) || editBad || sending}>
+            <button className="btn sm ghost" onClick={saveDraft} disabled={editEmpty || editBad || sending}>
               Save for later
             </button>
           )}
@@ -173,10 +192,11 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
   } else {
     yours = (
       <>
-        <Quote note={draft} empty="No note yet." />
+        <Quote note={draft} hasFile={!!draftFile} empty="No note yet." />
+        {draftFile && <FileChip file={draftFile} />}
         <p className="pair-draft label">Draft · only on this device</p>
         <div className="row-acts">
-          <button className="btn solid sm" onClick={() => send()} disabled={sending || txBusy || !engine}>
+          <button className="btn solid sm" onClick={() => send(draft ?? emptyNote(), draftFile)} disabled={(!draft && !draftFile) || sending || txBusy || !engine}>
             {sending ? (
               <>
                 <span className="spin" /> Sending…
@@ -185,7 +205,14 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
               'Send my note'
             )}
           </button>
-          <button className="btn sm ghost" onClick={() => setEditing(draft ?? emptyNote())} disabled={sending}>
+          <button
+            className="btn sm ghost"
+            onClick={() => {
+              setEditing(draft ?? emptyNote());
+              setEditFile(draftFile);
+            }}
+            disabled={sending}
+          >
             Edit
           </button>
         </div>
@@ -234,6 +261,7 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
                     <CopyChip text={theirs.contact.trim()} label={`@${them}’s contact`} />
                   </div>
                 )}
+                {theirs.file && <SealedFile engine={engine} them={them} whose="theirs" file={theirs.file} />}
               </motion.div>
             ) : (
               <p className="pair-wait">Not sent yet. It appears here when they send it.</p>
@@ -267,14 +295,15 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
 
       <p className="pair-fine">
         Each note is stored on chain encrypted with a key only you two can work out. To everyone else it is 256 bytes of noise at an address they can’t
-        find.{isLive ? ' Sending is one Lace transaction.' : ''}
+        find.{theirs?.file || mine?.file ? ` Attached files are encrypted the same way and kept off chain${isLive ? ' for 90 days' : ''}.` : ''}
+        {isLive ? ' Sending is one Lace transaction.' : ''}
       </p>
     </div>
   );
 }
 
-function Quote({ note, empty }: { note?: Note; empty: string }) {
-  if (blank(note)) return <p className="pair-wait">{empty}</p>;
+function Quote({ note, empty, hasFile = false }: { note?: Note; empty: string; hasFile?: boolean }) {
+  if (blank(note)) return hasFile ? null : <p className="pair-wait">{empty}</p>;
   return (
     <div className="pair-mine">
       {note!.text.trim() && <blockquote className="pair-quote">{note!.text}</blockquote>}
@@ -283,6 +312,89 @@ function Quote({ note, empty }: { note?: Note; empty: string }) {
           <span className="label">Reach me</span> <span className="mono">{note!.contact}</span>
         </p>
       )}
+    </div>
+  );
+}
+
+type Opened = { k: 'idle' } | { k: 'opening' } | { k: 'open'; name: string; url: string } | { k: 'error'; msg: string };
+
+/**
+ * A sealed file on a sent note. Nothing is fetched until "Decrypt": then the engine fetches the blob,
+ * checks it against the ref in the note, and decrypts it here. The Open and Download links that follow
+ * are plain anchors the person clicks, so no popup blocker gets in the way.
+ */
+function SealedFile({ engine, them, whose, file, name }: { engine: Engine | null; them: string; whose: 'mine' | 'theirs'; file: FileRef; name?: string }) {
+  const [st, setSt] = useState<Opened>({ k: 'idle' });
+  const box = useRef<HTMLDivElement>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const url = st.k === 'open' ? st.url : undefined;
+  useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
+
+  const open = async () => {
+    if (!engine || st.k === 'opening') return;
+    setSt({ k: 'opening' });
+    try {
+      const a = await engine.openAttachment(them, whose);
+      const u = URL.createObjectURL(new Blob([a.bytes.slice().buffer as ArrayBuffer], { type: FILE_KINDS[a.kind].mime }));
+      if (!alive.current) return URL.revokeObjectURL(u);
+      setSt({ k: 'open', name: a.name, url: u });
+      // The button that had focus is gone: hand it to the first link, so the keyboard isn't sent back to the top.
+      requestAnimationFrame(() => box.current?.querySelector<HTMLAnchorElement>('.att-acts a')?.focus());
+    } catch (x) {
+      if (alive.current) setSt({ k: 'error', msg: x instanceof Error ? x.message : String(x) });
+    }
+  };
+
+  const shown = st.k === 'open' ? st.name : name ?? 'Attachment';
+  return (
+    <div className="att-sealed" ref={box}>
+      <div className={`att${st.k === 'open' ? ' is-open' : ''}`}>
+        <span className="att-main">
+          <FileBadge kind={file.kind} />
+          <span className="att-t">
+            <b className="att-name" title={shown}>
+              {shown}
+            </b>
+            <span className="att-meta mono">{describeFile(file)}</span>
+          </span>
+        </span>
+        <span className="att-acts">
+          {st.k === 'open' ? (
+            <>
+              {file.kind === 'pdf' && (
+                <a className="btn sm" href={st.url} target="_blank" rel="noopener">
+                  Open
+                </a>
+              )}
+              <a className="btn sm ghost" href={st.url} download={st.name}>
+                Download
+              </a>
+            </>
+          ) : (
+            <button type="button" className="btn sm" onClick={open} disabled={!engine || st.k === 'opening'} aria-label={st.k === 'opening' ? undefined : `Decrypt ${name ?? 'the attachment'}`}>
+              {st.k === 'opening' ? (
+                <>
+                  <span className="spin" /> Decrypting…
+                </>
+              ) : (
+                'Decrypt'
+              )}
+            </button>
+          )}
+        </span>
+      </div>
+      {st.k === 'error' && (
+        <p className="fld-err" role="alert">
+          {st.msg}
+        </p>
+      )}
+      {whose === 'theirs' && <p className="att-fine">{st.k === 'open' ? 'Decrypted on this device.' : 'Encrypted for the two of you.'}</p>}
     </div>
   );
 }

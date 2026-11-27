@@ -1,7 +1,8 @@
 // What every Cleave engine (in-browser Sandbox, or Live on Preview through Lace) exposes to the UI.
 import type { Profile } from '../../../../src/profile';
 import type { Note } from '../../../../src/note';
-export type { Profile, Note };
+import type { Attachment, FileRef } from '../../../../src/file-format';
+export type { Profile, Note, Attachment, FileRef };
 
 export type CircuitName = 'admit' | 'signal' | 'respond' | 'confirm' | 'leaveNote' | 'setProfile';
 
@@ -112,10 +113,20 @@ export interface Engine {
   draftNote(handle: string): Note | undefined;
   /** Save (or clear, with undefined) the on-device note for `handle`. Never leaves the device by itself. */
   setDraftNote(handle: string, note: Note | undefined): void;
-  /** After a match: post this seat's note for `handle`, encrypted for the pair. Uses the draft when `note` is omitted. Live: one Lace transaction. */
-  leaveNote(handle: string, note?: Note): Promise<void>;
-  /** After a match: both notes for the pair, decrypted on this device. */
+  /** The file (PDF or .docx, ≤ 2 MB) attached to this seat's draft note for `handle`. It stays on this device unless the note is sent after a match. */
+  draftFile(handle: string): Attachment | undefined;
+  /** Attach (or remove, with undefined) a file to the draft note for `handle`. Throws a sentence a person can act on if the file isn't allowed. */
+  setDraftFile(handle: string, file: Attachment | undefined): void;
+  /**
+   * After a match: post this seat's note for `handle`, encrypted for the pair. Uses the draft when `note` is omitted.
+   * `file`: undefined uses the draft file (if any), null sends no file. A file is sealed on this device and uploaded
+   * to the file host first; the note then carries its ref. Live: one Lace transaction.
+   */
+  leaveNote(handle: string, note?: Note, file?: Attachment | null): Promise<void>;
+  /** After a match: both notes for the pair, decrypted on this device. A note's `file` says an attachment exists (kind, size) without fetching it. */
   notes(handle: string): Promise<{ mine?: Note; theirs?: Note }>;
+  /** After a match: fetch and open the attachment on `whose` note for the pair. Decrypted on this device; the ref in the note is checked first. */
+  openAttachment(handle: string, whose: 'mine' | 'theirs'): Promise<Attachment>;
   /** Live only: run the respond/confirm transactions this device owes (one Lace approval each). */
   sync?(): Promise<{ mutualWith?: string }>;
   /** Live only: a JSON backup of this browser's member key and outgoing signals. Losing it loses the ability to confirm. */

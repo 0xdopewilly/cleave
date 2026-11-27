@@ -6,6 +6,15 @@
 //   index = H(6, s, author)
 //   cell  = 12-byte IV ‖ AES-256-GCM(key, padded plaintext) = 256 bytes
 //
+// A note can also point at a sealed attachment (a PDF or Word file, see file.ts):
+// its kind, size and 16-byte ref ride inside this encrypted cell, so only the pair
+// learns there is a file at all, and only the author's key can say which one.
+//
+// Plaintext layouts (228 bytes, zero-padded):
+//   v1: [1][len][text ≤ 180][len][contact ≤ 40]
+//   v2: [2][flags][len][text ≤ 160][len][contact ≤ 40]  + if flags & 1: [kind][size KiB, 2 bytes][ref, 16 bytes]
+// New notes are v2; v1 notes already on chain still open.
+//
 // s = skA·pkB = skB·pkA, which only the two of them can compute, so only they
 // can find the note or read it. The plaintext is padded to a fixed size, so the
 // ciphertext doesn't even show how long the note is.
@@ -15,20 +24,26 @@
 import type { JubjubPoint } from '@midnight-ntwrk/compact-runtime';
 import { pureCircuits, type Ledger } from '../contract/index.js';
 import { pairSecret, publicKey } from './cleave.js';
+import { FILE_KINDS, FILE_MAX, REF_BYTES, isRefHex, kindOfCode, type FileRef } from './file-format.js';
 
 export const NOTE_BYTES = 256;
 const IV = 12;
 const TAG = 16;
 /** Plaintext capacity: 256 − IV − GCM tag. */
 export const NOTE_PLAIN = NOTE_BYTES - IV - TAG;
-export const NOTE_LIMITS = { text: 180, contact: 40 } as const;
-const NOTE_VERSION = 1;
+export const NOTE_LIMITS = { text: 160, contact: 40 } as const;
+/** v1 notes (already on chain) allowed a longer text. */
+const V1_LIMITS = { text: 180, contact: 40 } as const;
+const NOTE_VERSION = 2;
+const HAS_FILE = 1;
 
 export interface Note {
   /** What you'd say if it's mutual. */
   text: string;
   /** How to reach you: a Telegram, X or email. Only the match ever sees it. */
   contact: string;
+  /** A sealed attachment that goes with the note. Set by the engine when it uploads the file. */
+  file?: FileRef;
 }
 
 const enc = new TextEncoder();
@@ -58,7 +73,16 @@ export function noteProblems(n: Note): string[] {
   const c = enc.encode(n.contact.trim()).length;
   if (t > NOTE_LIMITS.text) out.push(`The note is ${t - NOTE_LIMITS.text} bytes too long.`);
   if (c > NOTE_LIMITS.contact) out.push(`The contact is ${c - NOTE_LIMITS.contact} bytes too long.`);
-  if (!t && !c) out.push('Write a note or a way to reach you.');
+  if (!t && !c && !n.file) out.push('Write a note or a way to reach you.');
+  if (
+    n.file &&
+    (!isRefHex(n.file.ref) ||
+      !Object.prototype.hasOwnProperty.call(FILE_KINDS, n.file.kind) ||
+      !Number.isInteger(n.file.kb) ||
+      n.file.kb < 1 ||
+      n.file.kb > FILE_MAX / 1024)
+  )
+    out.push('The attachment reference is malformed.');
   return out;
 }
 
@@ -69,20 +93,48 @@ function pack(n: Note): Uint8Array {
   const t = enc.encode(n.text.trim());
   const c = enc.encode(n.contact.trim());
   out[0] = NOTE_VERSION;
-  out[1] = t.length;
-  out.set(t, 2);
-  out[2 + t.length] = c.length;
-  out.set(c, 3 + t.length);
+  out[1] = n.file ? HAS_FILE : 0;
+  let at = 2;
+  out[at++] = t.length;
+  out.set(t, at);
+  at += t.length;
+  out[at++] = c.length;
+  out.set(c, at);
+  at += c.length;
+  if (n.file) {
+    out[at++] = FILE_KINDS[n.file.kind].code;
+    out[at++] = n.file.kb >> 8;
+    out[at++] = n.file.kb & 0xff;
+    for (let i = 0; i < REF_BYTES; i++) out[at++] = parseInt(n.file.ref.slice(i * 2, i * 2 + 2), 16);
+  }
   return out;
 }
 
 function unpack(b: Uint8Array): Note {
+  if (b[0] === 1) {
+    const tl = Math.min(b[1]!, V1_LIMITS.text);
+    const text = dec.decode(b.slice(2, 2 + tl));
+    const cl = Math.min(b[2 + tl]!, V1_LIMITS.contact);
+    const contact = dec.decode(b.slice(3 + tl, 3 + tl + cl));
+    return { text, contact };
+  }
   if (b[0] !== NOTE_VERSION) throw new Error('Unknown note format');
-  const tl = Math.min(b[1]!, NOTE_LIMITS.text);
-  const text = dec.decode(b.slice(2, 2 + tl));
-  const cl = Math.min(b[2 + tl]!, NOTE_LIMITS.contact);
-  const contact = dec.decode(b.slice(3 + tl, 3 + tl + cl));
-  return { text, contact };
+  const flags = b[1]!;
+  let at = 2;
+  const tl = Math.min(b[at++]!, NOTE_LIMITS.text);
+  const text = dec.decode(b.slice(at, at + tl));
+  at += tl;
+  const cl = Math.min(b[at++]!, NOTE_LIMITS.contact);
+  const contact = dec.decode(b.slice(at, at + cl));
+  at += cl;
+  if (!(flags & HAS_FILE)) return { text, contact };
+  const kind = kindOfCode(b[at++]!);
+  const kb = (b[at]! << 8) | b[at + 1]!;
+  at += 2;
+  const ref = Array.from(b.slice(at, at + REF_BYTES), (v) => v.toString(16).padStart(2, '0')).join('');
+  // A malformed reference is dropped, not trusted: the text still shows.
+  if (!kind || kb < 1 || kb > FILE_MAX / 1024 || !isRefHex(ref)) return { text, contact };
+  return { text, contact, file: { ref, kind, kb } };
 }
 
 async function noteKey(s: JubjubPoint, author: JubjubPoint): Promise<Key> {

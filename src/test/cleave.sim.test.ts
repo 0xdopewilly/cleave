@@ -6,7 +6,9 @@ import { emptyPrivateState, pureCircuits } from '../../contract/index.js';
 import * as M from '../cleave.js';
 import { encodeProfile, profileOf, type Profile } from '../profile.js';
 import { pairNotes, sealNote } from '../note.js';
-import { collectPublicBytes, expectRejects } from './sim.js';
+import { MemoryFileHost, openFile, sealFile, toAttachment } from '../file.js';
+import { collectPublicBytes, expectRejects, findInPublicState } from './sim.js';
+import { hexBytes, pdfBytes, sameBytes } from './file-fixtures.js';
 import {
   act,
   adminState,
@@ -286,5 +288,48 @@ describe('sealed notes', () => {
     const text = new TextEncoder().encode('indexer piece');
     const blobs = collectPublicBytes(sim.ledger().notes).map(({ bytes }) => M.toHex(bytes));
     expect(blobs.some((h) => h.includes(M.toHex(text)))).toBe(false);
+  });
+
+  it('a note can carry a sealed file: the counterpart finds it through the note and opens it, nobody else can', async () => {
+    const { sim, m } = await setup(['a', 'b', 'c']);
+    const [a, b, c] = [m['a']!, m['b']!, m['c']!];
+    const outsider = newMember('x');
+    const host = new MemoryFileHost();
+    await signal(sim, a, b);
+    await signal(sim, b, a);
+    await sync(sim, a);
+    expect(M.isMutual(sim.ledger(), a.sk, b.pk)).toBe(true);
+
+    // After the match, A seals the file for the pair, parks it with the host,
+    // and posts a v2 note that carries its ref.
+    const bytes = pdfBytes(60_000, 21);
+    const cv = toAttachment('Ada Lovelace CV.pdf', bytes);
+    const { blob, file } = await sealFile(a.sk, b.pk, cv);
+    expect(await host.put(blob)).toBe(file.ref);
+    const note = { text: 'My CV, as promised.', contact: 't.me/ada', file };
+    await act(sim, a, M.prepareNote(a.ps, b.pk), 'leaveNote', await sealNote(a.sk, b.pk, note));
+
+    // B reads A's note from the ledger, fetches the blob by the ref inside it, and opens it.
+    const { theirs } = await pairNotes(sim.ledger(), b.sk, a.pk);
+    expect(theirs).toEqual(note);
+    const fetched = await host.get(theirs!.file!.ref);
+    const opened = await openFile(b.sk, a.pk, a.pk, fetched!, theirs!.file!);
+    expect(opened.name).toBe('Ada Lovelace CV.pdf');
+    expect(sameBytes(opened.bytes, bytes)).toBe(true);
+    expect(await pairNotes(sim.ledger(), a.sk, b.pk)).toEqual({ mine: note });
+
+    // C (a member) and a key nobody admitted find no note, so no ref; even holding the blob, neither can open it.
+    for (const x of [c, outsider]) {
+      expect(await pairNotes(sim.ledger(), x.sk, a.pk)).toEqual({});
+      expect(await pairNotes(sim.ledger(), x.sk, b.pk)).toEqual({});
+      await expectRejects(() => openFile(x.sk, a.pk, a.pk, blob, file), 'opened with your key');
+      await expectRejects(() => openFile(x.sk, b.pk, a.pk, blob, file), 'opened with your key');
+    }
+    // Nothing about the file is in public state: not its ref, its name or its bytes.
+    const l = sim.ledger();
+    expect(findInPublicState(l, hexBytes(file.ref))).toBeNull();
+    expect(findInPublicState(l, new TextEncoder().encode('Lovelace'))).toBeNull();
+    expect(findInPublicState(l, bytes.slice(0, 16))).toBeNull();
+    expect(findInPublicState(l, blob.slice(0, 16))).toBeNull();
   });
 });

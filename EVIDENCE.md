@@ -23,7 +23,7 @@ compact update 0.36.1
 git clone https://github.com/0xdopewilly/cleave && cd cleave
 npm ci                  # Node 22.12 or later
 npm run compile:fast    # compiles contract/cleave.compact, without proving keys
-npm test                # expected: 102 passing
+npm test                # expected: 144 passing
 ```
 
 To watch the contract refuse attacks, run only the attack files. Each test calls the compiled contract and checks the exact assert message:

@@ -2597,6 +2597,156 @@ a.pf-link:hover {
   line-height: 1.45;
 }
 
+/* ---------- attachments ---------- */
+
+.att-field,
+.att-sealed {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.att {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  min-width: 0;
+  padding: 9px 9px 9px 11px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.att-main {
+  flex: 1 1 160px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.att-t {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.att-name {
+  overflow: hidden;
+  font-size: 0.92rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.att-meta {
+  font-size: 0.72rem;
+  color: var(--fg-3);
+}
+.att-acts {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.att-x {
+  flex: none;
+  margin-left: auto;
+}
+.att-fine {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--fg-3);
+}
+
+.att-badge {
+  position: relative;
+  flex: none;
+  display: block;
+  width: 30px;
+  height: 36px;
+  color: var(--fg-3);
+}
+.att-badge svg {
+  display: block;
+}
+.att-badge-sheet {
+  fill: var(--bg-raised);
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.att-badge-fold {
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.att-badge-t {
+  position: absolute;
+  inset: auto 0 6px;
+  font-family: var(--mono);
+  font-size: 0.54rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  text-align: center;
+  color: var(--fg-2);
+}
+
+.att-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 14px 10px 10px;
+  text-align: left;
+  border: 1px dashed var(--line-2);
+  border-radius: 12px;
+  transition:
+    border-color 0.2s,
+    background-color 0.2s;
+}
+.att-pick:hover {
+  border-color: var(--line-3);
+  background: color-mix(in oklab, var(--fg) 3%, transparent);
+}
+.att-pick:focus-visible {
+  border-radius: 12px;
+}
+.att-field.is-bad .att-pick:not(.is-over) {
+  border-color: #dc2626;
+}
+.att-pick.is-over {
+  border-color: var(--fg);
+  background: color-mix(in oklab, var(--fg) 5%, transparent);
+}
+.att-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--fg-2);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  transition: transform 0.35s var(--ease-out);
+}
+.att-pick.is-over .att-ico {
+  transform: translateY(-2px);
+  color: var(--fg);
+}
+.att-pick-t {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.att-pick-t b {
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.att-pick-t span {
+  font-size: 0.78rem;
+  color: var(--fg-3);
+}
+.psheet-note-view > .nt-view {
+  justify-self: stretch;
+}
+
 /* ---------- profile sheet ---------- */
 
 .psheet-status {

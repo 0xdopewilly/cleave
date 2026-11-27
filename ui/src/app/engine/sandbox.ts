@@ -15,6 +15,7 @@ import {
 import * as M from '../../../../src/cleave';
 import { encodeProfile, profileProblems, type Profile } from '../../../../src/profile';
 import { noteProblems, pairNotes, sealNote, type Note } from '../../../../src/note';
+import { MemoryFileHost, openFile, sealFile, toAttachment, type Attachment, type FileRef } from '../../../../src/file';
 import { ROOM_CAST, ROOM_NOTES, ROOM_SEEDS } from '../../../../src/room-public';
 import { Sim } from '../../../../src/test/sim';
 import { KeyCache, fastLedger, snapshot, type Snap, type SnapPart } from './keycache';
@@ -59,7 +60,88 @@ function normProfile(p: Partial<Profile> | undefined): Profile {
 }
 
 /** The note a cast member sends back after matching with you. The contact is a reserved example address. */
-const replyNote = (handle: string): Note => ({ text: 'Glad this is mutual. Free for a call this week?', contact: `${handle}@example.com` });
+const replyNote = (handle: string, withFile = false): Note => ({
+  text: withFile ? 'Glad this is mutual. Our role brief is attached. Free for a call this week?' : 'Glad this is mutual. Free for a call this week?',
+  contact: `${handle}@example.com`,
+});
+
+/** A stand-in ref, so noteProblems() can check the text and contact of a note whose file isn't sealed yet. */
+const pendingRef = (a: Attachment): FileRef => ({ ref: '0'.repeat(32), kind: a.kind, kb: Math.max(1, Math.ceil(a.bytes.length / 1024)) });
+
+/** Characters Helvetica's WinAnsiEncoding has outside ASCII (typographic marks; Latin-1 maps to itself). */
+const WIN_ANSI: Record<string, number> = { '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '–': 0x96, '—': 0x97, '…': 0x85 };
+
+/** A PDF string body: ASCII as is, WinAnsi characters as octal escapes, anything else as '?'. The result is pure ASCII. */
+function pdfText(s: string): string {
+  let out = '';
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!;
+    if (ch === '(' || ch === ')' || ch === '\\') out += `\\${ch}`;
+    else if (c >= 0x20 && c < 0x7f) out += ch;
+    else {
+      const w = WIN_ANSI[ch] ?? (c >= 0xa0 && c <= 0xff ? c : undefined);
+      out += w === undefined ? '?' : `\\${w.toString(8).padStart(3, '0')}`;
+    }
+  }
+  return out;
+}
+
+function wrap(s: string, max: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const w of s.split(/\s+/).filter(Boolean)) {
+    if (line && line.length + 1 + w.length > max) {
+      lines.push(line);
+      line = w;
+    } else line = line ? `${line} ${w}` : w;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/**
+ * A one-page role brief, written by hand as a minimal PDF 1.4: catalog, pages, one page, Helvetica and
+ * Helvetica-Bold, one content stream, and an xref table with exact byte offsets. Everything is ASCII,
+ * so string length is byte length. A few hundred bytes, so a hiring member's reply exercises the real file path.
+ */
+function rolePdf(handle: string, p: Profile): Uint8Array {
+  const ops: string[] = [];
+  let y = 712;
+  const line = (font: 'F1' | 'F2', size: number, gray: number, text: string, after: number) => {
+    ops.push(`BT /${font} ${size} Tf ${gray} g 72 ${y} Td (${pdfText(text)}) Tj ET`);
+    y -= after;
+  };
+  line('F2', 20, 0.08, 'Role brief', 22);
+  line('F1', 12, 0.3, p.headline || `@${handle}`, 16);
+  ops.push(`0.82 G 0.6 w 72 ${y} m 540 ${y} l S`);
+  y -= 26;
+  for (const l of wrap(p.about, 82)) line('F1', 11, 0.12, l, 16);
+  y -= 10;
+  line('F1', 11, 0.12, `To apply, reply to our note in Cleave or write to ${handle}@example.com.`, 16);
+  if (p.link) line('F1', 11, 0.12, `More about the team: ${p.link}`, 16);
+  y = 64;
+  line('F1', 8.5, 0.5, 'Cleave Sandbox demo file. Sealed for your match and opened on your device.', 0);
+  const stream = ops.join('\n');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    `<< /Title (Role brief, @${pdfText(handle)}) /Producer (Cleave Sandbox) >>`,
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((o, i) => {
+    const at = pdf.length;
+    pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return at;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 7 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(pdf);
+}
 
 /** What one transaction added to the public ledger, labelled by what each byte string is. */
 function gained(a: Snap, b: Snap): FeedItem['bits'] {
@@ -104,6 +186,10 @@ export class SandboxEngine implements Engine {
   private lock: Promise<unknown> = Promise.resolve();
   /** On-device note drafts, per seat and target. They are never published by themselves. */
   private drafts = new Map<string, Note>();
+  /** On-device draft files, keyed like the note drafts. Sealed and hosted only when the note is sent after a match. */
+  private draftFiles = new Map<string, Attachment>();
+  /** The Sandbox's file host: sealed blobs by ref, in this tab. Same size rule as the real one; it survives seat switches. */
+  private files = new MemoryFileHost();
   /** Cast members already scheduled to answer a match with a note. */
   private replies = new Set<string>();
   private adminSecret = crypto.getRandomValues(new Uint8Array(32));
@@ -125,6 +211,8 @@ export class SandboxEngine implements Engine {
     this.feed = [];
     this.seats.clear();
     this.drafts.clear();
+    this.draftFiles.clear();
+    this.files.blobs.clear();
     this.replies.clear();
     this.keys = new KeyCache();
     this.snap = null;
@@ -253,8 +341,28 @@ export class SandboxEngine implements Engine {
       // If you are sitting in their seat, the note is yours to write, not their client's.
       if (s.handle === this.me) continue;
       this.later(REPLY_MS, async () => {
-        if (this.me !== s.handle) await this.leaveNoteRaw(s, you, replyNote(s.handle));
+        const idx = this.idx();
+        if (this.me === s.handle || !this.keys.mutual(idx, s, you.pk) || this.keys.noteSent(idx, s, you.pk)) return;
+        await this.leaveNoteRaw(s, you, await this.castReply(s, you));
       });
+    }
+  }
+
+  /**
+   * The note a cast member's client posts after a match. A member whose public profile is open to hiring
+   * attaches a one-page role brief, sealed with the pair key and parked on the file host, as any member's file would be.
+   */
+  private async castReply(from: Seat, to: Seat): Promise<Note> {
+    const profile = this.keys.profileOrEmpty(this.idx(), from.pk);
+    if (!profile.openTo.includes('hire')) return replyNote(from.handle);
+    try {
+      const a = toAttachment(`${from.handle}-role.pdf`, rolePdf(from.handle, profile));
+      const { blob, file } = await sealFile(from.sk, to.pk, a);
+      if ((await this.files.put(blob)) !== file.ref) throw new Error('The file host stored something else.');
+      return { ...replyNote(from.handle, true), file };
+    } catch (e) {
+      console.warn(`[cleave] sandbox reply from @${from.handle} goes without its file:`, e);
+      return replyNote(from.handle);
     }
   }
 
@@ -502,25 +610,52 @@ export class SandboxEngine implements Engine {
     else this.drafts.delete(k);
   }
 
-  async leaveNote(handle: string, note?: Note): Promise<void> {
+  draftFile(handle: string): Attachment | undefined {
+    const f = this.draftFiles.get(this.draftKey(handle));
+    return f ? { ...f } : undefined;
+  }
+
+  setDraftFile(handle: string, file: Attachment | undefined): void {
+    const k = this.draftKey(handle);
+    // Checked from its bytes: a renamed or oversized file throws a sentence here, before it is kept.
+    if (file) this.draftFiles.set(k, toAttachment(file.name, file.bytes));
+    else this.draftFiles.delete(k);
+  }
+
+  /**
+   * Posts this seat's note for `handle`. A file (the draft's, unless `file` says otherwise) is sealed for the
+   * pair and put on the file host first, and the note carries its ref. Nothing leaves before the match checks pass.
+   */
+  async leaveNote(handle: string, note?: Note, file?: Attachment | null): Promise<void> {
     const me = this.mySeat();
     const them = this.seats.get(handle);
     if (!them || them === me) throw new Error(`@${handle} is not in the room.`);
-    const n = note ?? this.drafts.get(this.draftKey(handle));
-    if (!n) throw new Error(`Write a note for @${handle} first.`);
-    const problems = noteProblems(n);
+    const key = this.draftKey(handle);
+    const n = note ?? this.drafts.get(key);
+    const picked = file === undefined ? this.draftFiles.get(key) : (file ?? undefined);
+    if (!n && !picked) throw new Error(`Write a note for @${handle} first.`);
+    // The engine sets `file` itself, once the file is sealed: a ref passed in by the caller is ignored.
+    const base: Note = { text: n?.text ?? '', contact: n?.contact ?? '' };
+    const a = picked ? toAttachment(picked.name, picked.bytes) : undefined;
+    const problems = noteProblems(a ? { ...base, file: pendingRef(a) } : base);
     if (problems.length) throw new Error(problems.join(' '));
     const idx = this.idx();
     if (!this.keys.mutual(idx, me, them.pk)) throw new Error(`You and @${handle} have not matched. Notes can only be sent after a match.`);
     if (this.keys.noteSent(idx, me, them.pk)) throw new Error(`You already sent your note to @${handle}. Each side sends one.`);
-    const key = this.draftKey(handle);
     await this.busyWith(async () => {
       await sleep(400);
       // Checked again inside the lock: a timer may have changed the ledger meanwhile.
       if (this.keys.noteSent(this.idx(), me, them.pk)) throw new Error(`You already sent your note to @${handle}. Each side sends one.`);
-      await this.leaveNoteRaw(me, them, n);
+      let out: Note = base;
+      if (a) {
+        const { blob, file: ref } = await sealFile(me.sk, them.pk, a);
+        if ((await this.files.put(blob)) !== ref.ref) throw new Error('The file host stored something else. Nothing was sent.');
+        out = { ...base, file: ref };
+      }
+      await this.leaveNoteRaw(me, them, out);
     });
     this.drafts.delete(key);
+    this.draftFiles.delete(key);
   }
 
   async notes(handle: string): Promise<{ mine?: Note; theirs?: Note }> {
@@ -528,6 +663,18 @@ export class SandboxEngine implements Engine {
     const them = this.seats.get(handle);
     if (!me || !them || me === them || !this.sim) return {};
     return pairNotes(this.sim.ledger(), me.sk, them.pk);
+  }
+
+  async openAttachment(handle: string, whose: 'mine' | 'theirs'): Promise<Attachment> {
+    const me = this.mySeat();
+    const them = this.seats.get(handle);
+    if (!them || them === me) throw new Error(`@${handle} is not in the room.`);
+    const n = (await this.notes(handle))[whose];
+    if (!n) throw new Error(whose === 'mine' ? `You haven’t sent your note to @${handle} yet.` : `@${handle} hasn’t sent a note yet.`);
+    if (!n.file) throw new Error('This note has no file attached.');
+    const blob = await this.files.get(n.file.ref);
+    if (!blob) throw new Error('The sealed file is no longer on the file host.');
+    return openFile(me.sk, them.pk, whose === 'mine' ? me.pk : them.pk, blob, n.file);
   }
 
   async reset() {

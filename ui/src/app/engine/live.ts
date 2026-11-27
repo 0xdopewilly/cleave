@@ -22,6 +22,7 @@ import { Contract, pureCircuits, witnesses, type Ledger, type CleavePrivateState
 import * as M from '../../../../src/cleave';
 import { emptyProfile, encodeProfile, profileProblems, type Profile } from '../../../../src/profile';
 import { noteIndex, noteLeft, noteProblems, pairNotes, sealNote, type Note } from '../../../../src/note';
+import { httpFileHost, openFile, sealFile, toAttachment, type Attachment, type FileRef } from '../../../../src/file';
 import { ROOM_CAST, roomAdminSecret } from '../../../../src/room-public';
 import room from '../../../../deployments/preview-room.json';
 import { PREVIEW, readLedgerAt } from '../ledger';
@@ -154,6 +155,102 @@ function fromSaved(s: Saved): { sk: bigint; handle?: string; outgoing: OutgoingS
   };
 }
 
+// ---- draft files ---------------------------------------------------------------
+//
+// A file attached to a draft note stays on this device: IndexedDB (a 2 MB file is too big for
+// localStorage), keyed by room and target handle, mirrored in memory so reads are synchronous.
+// Every call is guarded: with IndexedDB blocked (private window, storage off) drafts live in memory only.
+
+const FILE_DB = 'cleave-files';
+const FILE_STORE = 'drafts';
+const fileKey = (handle: string) => `${ROOM_ADDRESS}:${handle}`;
+
+let fileDb: Promise<IDBDatabase | null> | null = null;
+function openFileDb(): Promise<IDBDatabase | null> {
+  fileDb ??= new Promise<IDBDatabase | null>((resolve) => {
+    try {
+      const req = indexedDB.open(FILE_DB, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(FILE_STORE)) req.result.createObjectStore(FILE_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return fileDb;
+}
+
+/** Runs one request against the drafts store. Resolves undefined on any failure; never throws. */
+async function fileStore<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+  try {
+    const db = await openFileDb();
+    if (!db) return undefined;
+    return await new Promise<T | undefined>((resolve) => {
+      try {
+        const req = fn(db.transaction(FILE_STORE, mode).objectStore(FILE_STORE));
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(undefined);
+      } catch {
+        resolve(undefined);
+      }
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/** This room's saved draft files, by target handle. Anything malformed, renamed or oversized is skipped. */
+async function loadDraftFiles(): Promise<Map<string, Attachment>> {
+  const out = new Map<string, Attachment>();
+  const prefix = fileKey('');
+  const range = (() => {
+    try {
+      return IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+    } catch {
+      return undefined;
+    }
+  })();
+  if (!range) return out;
+  const [keys, values] = await Promise.all([fileStore('readonly', (s) => s.getAllKeys(range)), fileStore('readonly', (s) => s.getAll(range))]);
+  if (!keys || !values || keys.length !== values.length) return out;
+  keys.forEach((k, i) => {
+    const v = values[i] as Partial<Attachment> | null;
+    if (typeof k !== 'string' || !v || typeof v.name !== 'string' || !(v.bytes instanceof Uint8Array)) return;
+    try {
+      out.set(k.slice(prefix.length), toAttachment(v.name, v.bytes));
+    } catch {
+      /* no longer allowed: leave it out */
+    }
+  });
+  return out;
+}
+
+const saveDraftFile = (handle: string, a: Attachment) =>
+  fileStore('readwrite', (s) => s.put({ name: a.name, kind: a.kind, bytes: a.bytes }, fileKey(handle)));
+const dropDraftFile = (handle: string) => fileStore('readwrite', (s) => s.delete(fileKey(handle)));
+
+/** A stand-in ref, so noteProblems() can check the text and contact of a note whose file isn't sealed yet. */
+const pendingRef = (a: Attachment): FileRef => ({ ref: '0'.repeat(32), kind: a.kind, kb: Math.max(1, Math.ceil(a.bytes.length / 1024)) });
+
+/** A failure before the transaction (sealing or uploading the file), already in plain words. explain() is for Lace and the proof server. */
+class FileStepError extends Error {}
+
+function fileStepError(e: unknown): FileStepError {
+  // fetch() rejects with a TypeError when the host can't be reached at all.
+  if (e instanceof TypeError) return new FileStepError('Could not reach the file host. Check your connection and try again. Nothing was sent.');
+  // AbortSignal.timeout() in httpFileHost.
+  if ((e as Error)?.name === 'TimeoutError' || (e as Error)?.name === 'AbortError')
+    return new FileStepError('The upload took too long. Check your connection and try again. Nothing was sent.');
+  // The host's reply wasn't JSON (a proxy page, a dev server without /api/file).
+  if (e instanceof SyntaxError) return new FileStepError('The file host gave an answer this app can’t read. Nothing was sent.');
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/\(429\)/.test(msg)) return new FileStepError('Too many uploads from this network. Try again in a few minutes. Nothing was sent.');
+  return new FileStepError(/nothing was sent/i.test(msg) ? msg : `${msg.replace(/\.?$/, '.')} Nothing was sent.`);
+}
+
 // ---- providers ---------------------------------------------------------------
 
 /** Private state lives in this tab's memory. The durable part (key and outgoing signals) is in localStorage, above. */
@@ -249,6 +346,12 @@ export class LiveEngine implements Engine {
   private outgoing: OutgoingSignal[];
   /** Note drafts by target handle. Saved with the key on this device; never sent until leaveNote(). */
   private drafts: Record<string, Note>;
+  /** Draft files by target handle: IndexedDB mirrored here, so draftFile() is synchronous. Never sent until leaveNote(). */
+  private draftFiles = new Map<string, Attachment>();
+  /** Handles whose draft file changed before IndexedDB finished loading: the load must not overwrite them. */
+  private touchedFiles = new Set<string>();
+  /** Where sealed files are parked: this site's /api/file. It only ever sees padded ciphertext. */
+  private host = httpFileHost(`${window.location.origin}/api/file`, fetch.bind(window));
   /** Hashes and DH points the view reads on every render (it re-renders on every status change), computed once per key. */
   private keys = new KeyCache();
   private pkMemo: Me | null = null;
@@ -287,6 +390,11 @@ export class LiveEngine implements Engine {
       txInFlight: false,
     };
     this.view = this.computeView();
+    void loadDraftFiles().then((saved) => {
+      if (!saved.size) return;
+      for (const [h, a] of saved) if (!this.touchedFiles.has(h)) this.draftFiles.set(h, a);
+      this.emit();
+    });
     // Lace injects window.midnight a moment after page load.
     window.setTimeout(() => {
       if (this.status.wallet === 'no-wallet' && findLace()) this.patch({ wallet: 'disconnected' });
@@ -318,6 +426,7 @@ export class LiveEngine implements Engine {
     }
   }
 
+  // Backups carry the key, signals and note drafts only. Draft files stay in this browser's IndexedDB.
   exportIdentity(): string {
     return JSON.stringify({ room: ROOM_ADDRESS, ...toSaved(this.sk, this.handle, this.outgoing, this.drafts) }, null, 2);
   }
@@ -672,7 +781,12 @@ export class LiveEngine implements Engine {
     return run;
   }
 
-  private async call(circuit: CircuitName, id: string, ps: CleavePrivateState, args: unknown[], label: string) {
+  /**
+   * One transaction through Lace. `prepare`, if given, runs inside the same in-flight status after the
+   * wallet check and returns the call's arguments (leaveNote seals and uploads a file there). Its failures are
+   * FileStepErrors and reach the person as they are; nothing is sent when it fails.
+   */
+  private async call(circuit: CircuitName, id: string, ps: CleavePrivateState, args: unknown[], label: string, prepare?: () => Promise<unknown[]>) {
     if (!this.providers || this.status.wallet !== 'connected') throw new Error('Connect Lace first.');
     this.patch({ txInFlight: true, txLabel: label, txStage: 'Checking Lace is awake', txSince: Date.now(), error: undefined });
     // A quick check first: it wakes Lace's worker now rather than at the approval, and catches a dropped connection.
@@ -682,8 +796,9 @@ export class LiveEngine implements Engine {
       this.dropWallet('Lace disconnected. Connect again, then retry.');
       throw new Error('Lace disconnected. Connect again, then retry.');
     }
-    this.setStage('Building the transaction');
     try {
+      if (prepare) args = await prepare();
+      this.setStage('Building the transaction');
       const providers = this.providers as { privateStateProvider: ReturnType<typeof memoryPrivateStateProvider> };
       await providers.privateStateProvider.forContract(ROOM_ADDRESS).set(id, ps);
       const res = (await submitCallTx(this.providers as never, {
@@ -695,7 +810,7 @@ export class LiveEngine implements Engine {
       } as never)) as { public: { txHash: string; blockHeight: number } };
       return res.public;
     } catch (e) {
-      const msg = explain(e);
+      const msg = e instanceof FileStepError ? e.message : explain(e);
       this.patch({ error: msg });
       throw new Error(msg);
     } finally {
@@ -745,25 +860,89 @@ export class LiveEngine implements Engine {
     this.save();
   }
 
-  /** After a match: encrypts this key's note for the pair and posts it (one transaction). Uses the saved draft when `note` is omitted. */
-  async leaveNote(handle: string, note?: Note): Promise<void> {
+  draftFile(handle: string): Attachment | undefined {
+    const f = this.draftFiles.get(handle);
+    return f ? { ...f } : undefined;
+  }
+
+  setDraftFile(handle: string, file: Attachment | undefined): void {
+    // Checked from its bytes: a renamed or oversized file throws a sentence here, before it is kept.
+    const a = file ? toAttachment(file.name, file.bytes) : undefined;
+    this.touchedFiles.add(handle);
+    if (a) {
+      this.draftFiles.set(handle, a);
+      void saveDraftFile(handle, a);
+    } else {
+      this.draftFiles.delete(handle);
+      void dropDraftFile(handle);
+    }
+  }
+
+  /**
+   * After a match: encrypts this key's note for the pair and posts it (one transaction). Uses the saved draft when `note` is omitted.
+   * A file (the draft's, unless `file` says otherwise) is sealed on this device and uploaded inside the same in-flight
+   * status, after the match checks and before Lace is asked to approve. If anything fails, nothing is sent and the drafts stay.
+   */
+  async leaveNote(handle: string, note?: Note, file?: Attachment | null): Promise<void> {
     if (!this.status.joined) throw new Error('Join the room first.');
     const n = note ?? this.drafts[handle];
-    if (!n) throw new Error(`Write a note for @${handle} first.`);
-    const problems = noteProblems(n);
+    const picked = file === undefined ? this.draftFiles.get(handle) : (file ?? undefined);
+    if (!n && !picked) throw new Error(`Write a note for @${handle} first.`);
+    // The engine sets `file` itself, once the file is sealed and stored: a ref passed in by the caller is ignored.
+    const base: Note = { text: n?.text ?? '', contact: n?.contact ?? '' };
+    const a = picked ? toAttachment(picked.name, picked.bytes) : undefined;
+    const problems = noteProblems(a ? { ...base, file: pendingRef(a) } : base);
     if (problems.length) throw new Error(problems.join(' '));
+    if (!this.providers || this.status.wallet !== 'connected') throw new Error('Connect Lace first.');
     await this.refresh();
     const l = this.l!;
     const entry = M.directory(l).find((d) => d.handle === handle);
     if (!entry) throw new Error(`@${handle} is not in the room.`);
     if (!M.isMutual(l, this.sk, entry.publicKey)) throw new Error(`You and @${handle} have not matched. Notes can only be sent after a match.`);
     if (noteLeft(l, this.sk, entry.publicKey)) throw new Error(`You already sent your note to @${handle}. Each side sends one.`);
-    const cells = await sealNote(this.sk, entry.publicKey, n);
+    const them = entry.publicKey;
+    // The match is on chain, so the file may leave this device now: sealed for the pair, then parked on the host.
+    const prepare = async (): Promise<unknown[]> => {
+      let out: Note = base;
+      if (a) {
+        try {
+          this.setStage('Sealing your file');
+          const { blob, file: ref } = await sealFile(this.sk, them, a);
+          this.setStage('Uploading the sealed file');
+          if ((await this.host.put(blob)) !== ref.ref) throw new Error('The file host stored something else.');
+          out = { ...base, file: ref };
+        } catch (e) {
+          throw fileStepError(e);
+        }
+      }
+      return [await sealNote(this.sk, them, out)];
+    };
     // Marked before sending, so the feed shows it as ours even if a poll reads the block first.
-    this.own.add(M.toHex(noteIndex(this.sk, entry.publicKey, M.publicKey(this.sk))));
-    await this.serial(() => this.call('leaveNote', 'member', M.prepareNote(this.ps(), entry.publicKey), [cells], `Sending your note to @${handle}`));
+    this.own.add(M.toHex(noteIndex(this.sk, them, M.publicKey(this.sk))));
+    await this.serial(() => this.call('leaveNote', 'member', M.prepareNote(this.ps(), them), [], `Sending your note to @${handle}`, prepare));
     this.setDraftNote(handle, undefined);
+    this.setDraftFile(handle, undefined);
     await this.refresh();
+  }
+
+  /** After a match: fetches the sealed file a note points at and opens it on this device. The ref in the note is checked before decrypting. */
+  async openAttachment(handle: string, whose: 'mine' | 'theirs'): Promise<Attachment> {
+    const l = this.l;
+    if (!l) throw new Error('The room hasn’t loaded yet. Try again in a moment.');
+    const entry = M.directory(l).find((d) => d.handle === handle);
+    const me = M.publicKey(this.sk);
+    if (!entry || M.samePoint(entry.publicKey, me)) throw new Error(`@${handle} is not in the room.`);
+    const n = (await pairNotes(l, this.sk, entry.publicKey))[whose];
+    if (!n) throw new Error(whose === 'mine' ? `You haven’t sent your note to @${handle} yet.` : `@${handle} hasn’t sent a note yet.`);
+    if (!n.file) throw new Error('This note has no file attached.');
+    let blob: Uint8Array | undefined;
+    try {
+      blob = await this.host.get(n.file.ref);
+    } catch (e) {
+      throw new Error(e instanceof TypeError ? 'Could not reach the file host. Check your connection and try again.' : (e as Error).message);
+    }
+    if (!blob) throw new Error('The file is no longer on the file host. Sealed files are kept for 90 days.');
+    return openFile(this.sk, entry.publicKey, whose === 'mine' ? me : entry.publicKey, blob, n.file);
   }
 
   /** Both notes for the pair, decrypted on this device from the last ledger read. */

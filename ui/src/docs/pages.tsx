@@ -5,8 +5,9 @@ import { ROOM_CAST, ROOM_LABEL, ROOM_NAME, ROOM_SEEDS } from '../../../src/room-
 
 // The docs, page by page. Every fact here comes from the repo: README.md,
 // THREAT-MODEL.md, EVIDENCE.md, contract/cleave.compact, contract/witnesses.ts,
-// src/cleave.ts, src/profile.ts, src/note.ts, src/room-public.ts, the
-// deployments/*.json records and the npm scripts.
+// src/cleave.ts, src/profile.ts, src/note.ts, src/file.ts, src/file-format.ts,
+// ui/api/file.ts, src/room-public.ts, the deployments/*.json records and the
+// npm scripts.
 
 export type DocPage = {
   slug: string;
@@ -30,7 +31,7 @@ const REPO = 'https://github.com/0xdopewilly/cleave';
 const THREATS = `${REPO}/blob/main/THREAT-MODEL.md`;
 const EVIDENCE = `${REPO}/blob/main/EVIDENCE.md`;
 /** Filled in by the maintainer from the final `npm test` run. */
-const TEST_COUNT = '102';
+const TEST_COUNT = '144';
 
 const seedKey = (a: string, b: string) => `${a}>${b}`;
 const SEEDS = new Set(ROOM_SEEDS.map(([a, b]) => seedKey(a, b)));
@@ -254,11 +255,12 @@ const how: DocPage = {
     'Why the answer names its envelope',
     'Crossing signals',
     'Notes and profiles',
+    'Attachments',
     'Why the obvious design fails',
     'Rate limits',
   ],
   keywords:
-    'jubjub keys merkle historic membership envelope stealth inbox tag nullifier slot pair respond confirm match crossing diffie-hellman dh leak forgery v1 answer note profile leaveNote setProfile rate limit',
+    'jubjub keys merkle historic membership envelope stealth inbox tag nullifier slot pair respond confirm match crossing diffie-hellman dh leak forgery v1 answer note profile leaveNote setProfile rate limit attachment file pdf docx word resume sealFile ref padding',
   Body: () => (
     <>
       <H2>Keys and membership</H2>
@@ -377,6 +379,41 @@ const how: DocPage = {
         side can leave one note, and it can’t be changed.
       </p>
 
+      <H2>Attachments</H2>
+      <p>
+        A note can carry one file: a PDF or a Word (<C>.docx</C>) file of up to 2 MB, such as a resume. That is far too big for the chain, so the file
+        is sealed on your device and parked with a file host. Your note carries its address.
+      </p>
+      <Code
+        lang="text"
+        title="src/file.ts"
+        code={`key  = HKDF-SHA256(ikm = s, salt = "cleave:file:v2", info = author's public key)
+blob = 12-byte IV ‖ AES-256-GCM(key, header ‖ file ‖ zeros up to a multiple of 128 KiB)
+ref  = the first 16 bytes of SHA-256(blob)`}
+      />
+      <ul>
+        <li>
+          <strong>Sealed for the pair.</strong> The key comes from the same <C>s</C> as the notes, under its own salt. The file name and exact size are
+          inside the ciphertext. The padding leaves the host only the size to the nearest 128 KiB.
+        </li>
+        <li>
+          <strong>Sent only after a match.</strong> Before a match, the file stays on your device with your draft. It is sealed and uploaded when you send
+          your note, right before <C>leaveNote()</C>.
+        </li>
+        <li>
+          <strong>Can’t be swapped.</strong> The ref, kind and size go inside your encrypted note, and only your key can write that note. The reader
+          checks that the blob hashes to the ref before decrypting it.
+        </li>
+        <li>
+          <strong>Checked by its bytes.</strong> A PDF must start with <C>%PDF-</C>, and a Word file must be a ZIP holding <C>word/document.xml</C>.
+          Renamed files and Word files with macros are refused.
+        </li>
+      </ul>
+      <p>
+        The host can withhold a file, sees when it was uploaded, and keeps it for 90 days. See{' '}
+        <L to="/docs/privacy#attachments">what the file host sees</L>.
+      </p>
+
       <H2>Why the obvious design fails</H2>
       <p>
         The textbook design gives both people the same Diffie-Hellman secret and posts a tag <C>H(s)</C>. When both sides post it, it is a match. The
@@ -411,9 +448,9 @@ const privacy: DocPage = {
   title: 'Privacy model',
   group: 'Protocol',
   summary: 'What each seat can see, what Cleave does not hide, and the limits we do not defend.',
-  sections: ['What each seat can see', 'What Cleave does not hide', 'Limits', 'Timing', 'What leaves your device'],
+  sections: ['What each seat can see', 'What Cleave does not hide', 'Limits', 'Timing', 'Attachments', 'What leaves your device'],
   keywords:
-    'who sees what chain target bystander operator helper second key sybil collusion withhold timing correlation feed leak link proof server local storage threat model',
+    'who sees what chain target bystander operator helper second key sybil collusion withhold timing correlation feed leak link proof server local storage threat model attachment file host blob upload pdf docx resume expiry',
   Body: () => (
     <>
       <H2>What each seat can see</H2>
@@ -500,6 +537,32 @@ const privacy: DocPage = {
         contract uses <C>H(4, sk, target)</C>, keyed by the sender’s secret scalar, which the target never has.
       </Callout>
 
+      <H2>Attachments</H2>
+      <p>
+        A file attached to a note goes to the file host, <C>/api/file</C> on the site that serves the app. Whoever hosts the app runs it, which for a
+        real room is its operator. In the Sandbox the host is in memory, so nothing leaves the browser.
+      </p>
+      <Table
+        head={['The file host sees', 'The file host can’t']}
+        rows={[
+          ['Padded ciphertext and its ref', 'Read the file. It never sees a key, a file name or a member key.'],
+          ['The size, to the nearest 128 KiB', 'Tie the file to a person, a pair or a match from the data alone.'],
+          [
+            'When it was uploaded and fetched, and from which IP address',
+            'Swap it. The reader checks the ref in the note first, and only the author can write the author’s note.',
+          ],
+        ]}
+      />
+      <p>
+        The host can withhold or delete a file, and files expire after 90 days. The upload happens moments before the <C>leaveNote</C> transaction, so
+        a host that also watches the chain could link the two. That links an upload to a note, not to people, unless the timing or the IP address names
+        them.
+      </p>
+      <p>
+        A file from your match is still a file from a stranger. Types are checked from the bytes, and Word files with macros are refused. But a PDF can
+        still target a bug in the program that opens it, so the app opens it in the browser’s own viewer and never renders it itself.
+      </p>
+
       <H2>What leaves your device</H2>
       <Table
         head={['Value', 'Where it lives']}
@@ -507,6 +570,7 @@ const privacy: DocPage = {
           ['Secret scalar sk', 'Your device only: local storage and your backup file, in plain text'],
           ['Who you sealed for, and each envelope’s one-time e', 'Your device only, in plain text'],
           ['Your note draft, before a match', 'Your device only'],
+          ['A file attached to your draft, before a match', 'Your device only'],
           ['Slot number, incoming entries', 'Your device only (witnesses slot, incoming)'],
           ['Every private input above, while proving', 'Your proof server. Run it on your own machine.'],
           ['Handle, public key, profile', 'Public ledger (directory, members, profiles)'],
@@ -515,6 +579,7 @@ const privacy: DocPage = {
           ['Answers H(2, X, sk·X, s)', 'Public ledger (responses)'],
           ['Match id H(5, s)', 'Public ledger (matches)'],
           ['Your note, after a match', 'Public ledger (notes), encrypted for the pair, 256 bytes'],
+          ['Your attached file, after a match', 'The file host, sealed for the pair and padded, for 90 days. Its ref is inside your note.'],
         ]}
       />
       <p>
@@ -746,10 +811,11 @@ const sdk: DocPage = {
   slug: 'sdk',
   title: 'SDK',
   group: 'Reference',
-  summary: 'src/cleave.ts, src/profile.ts and src/note.ts: keys, inbox scanning, profiles, notes, and the private state each circuit call needs. Browser-safe.',
-  sections: ['Constants', 'Keys and handles', 'Reading the ledger', 'Preparing calls', 'Profiles and notes', 'The sync loop'],
+  summary:
+    'src/cleave.ts, src/profile.ts, src/note.ts and src/file.ts: keys, inbox scanning, profiles, notes, attachments, and the private state each circuit call needs. Browser-safe.',
+  sections: ['Constants', 'Keys and handles', 'Reading the ledger', 'Preparing calls', 'Profiles and notes', 'Attachments', 'The sync loop'],
   keywords:
-    'typescript api functions newIdentity myInbox admirerCount slotsLeft alreadySignalled isMatched isMutual answerTag canConfirm prepareSignal prepareRespond prepareConfirm prepareNote pendingActions padIncoming unanswered handleBytes encodeProfile decodeProfile profileOf sealNote openNote pairNotes',
+    'typescript api functions newIdentity myInbox admirerCount slotsLeft alreadySignalled isMatched isMutual answerTag canConfirm prepareSignal prepareRespond prepareConfirm prepareNote pendingActions padIncoming unanswered handleBytes encodeProfile decodeProfile profileOf sealNote openNote pairNotes sealFile openFile toAttachment blobRef FileHost httpFileHost MemoryFileHost attachmentProblems sniffKind cleanName describeFile FILE_MAX FILE_BUCKET FILE_ACCEPT attachment pdf docx',
   Body: () => (
     <>
       <p>
@@ -767,6 +833,10 @@ const sdk: DocPage = {
           ['JUBJUB_ORDER', '0x0e7db4ea…6f72cb7n', 'Order of the Jubjub prime-order subgroup.'],
           ['PROFILE_BYTES', '256', 'src/profile.ts. 8 cells of 32 bytes.'],
           ['NOTE_BYTES', '256', 'src/note.ts. 12-byte IV, ciphertext and tag.'],
+          ['NOTE_LIMITS', '{ text: 160, contact: 40 }', 'src/note.ts. Bytes of UTF-8. v1 notes allowed 180 bytes of text.'],
+          ['FILE_MAX', '2 MiB', 'src/file-format.ts. The largest file you can attach.'],
+          ['FILE_BUCKET', '128 KiB', 'Sealed files are padded to a multiple of this, at most 17 steps.'],
+          ['REF_BYTES', '16', 'A sealed file’s ref: the first 16 bytes of SHA-256 over the blob.'],
         ]}
       />
 
@@ -843,8 +913,58 @@ sealNote(sk, them, note): Promise<Uint8Array[]>    // AES-256-GCM, key from HKDF
 openNote(sk, other, author, cells): Promise<Note>
 pairNotes(ledger, sk, them): Promise<{ mine?: Note; theirs?: Note }>
 noteLeft(ledger, sk, them): boolean
-noteProblems(n): string[]                    // byte limits: text 180, contact 40`}
+noteProblems(n): string[]                    // byte limits: text 160, contact 40; a file alone is enough`}
       />
+      <p className="doc-note">
+        New notes use format v2, which keeps 160 bytes of text, down from 180, to make room for an attachment’s kind, size and 16-byte ref. Notes
+        already on chain in format v1 still open.
+      </p>
+
+      <H2>Attachments</H2>
+      <p>
+        A PDF or Word file that goes with a note. <C>src/file-format.ts</C> holds the plain rules (sizes, types, names) and imports no contract code, so
+        the app shell can use it on first paint. <C>src/file.ts</C> seals, opens and stores files, and re-exports it.
+      </p>
+      <Code
+        lang="ts"
+        code={`// src/file.ts: sealed for the pair, parked with a file host
+toAttachment(name, bytes): Attachment         // checks size and type; throws a sentence a person can act on
+sealFile(sk, them, a): Promise<{ blob: Uint8Array; file: FileRef }>  // AES-256-GCM, key from HKDF(s, author)
+openFile(sk, other, author, blob, file): Promise<Attachment>         // checks the ref before decrypting
+blobRef(blob): Promise<string>                // first 16 bytes of SHA-256, as hex
+
+interface FileHost { put(blob): Promise<string>; get(ref): Promise<Uint8Array | undefined> }
+httpFileHost(base, fetchFn?): FileHost        // POST and GET on /api/file; checks the ref it returns
+new MemoryFileHost()                          // in memory, same size rule: the Sandbox and the tests
+
+// src/file-format.ts: no contract code
+attachmentProblems(bytes): string[]           // empty, over 2 MB, not PDF or .docx, Word macros
+sniffKind(bytes): 'pdf' | 'docx' | undefined  // from the bytes, never the name
+cleanName(name, kind): string                 // no path or control characters, at most 80 bytes
+validBlobLength(n): boolean                   // the size rule the host enforces
+describeFile(file): string                    // "PDF · 312 KB"
+FILE_ACCEPT                                   // for <input accept>; the bytes are still checked`}
+      />
+      <Code
+        lang="ts"
+        title="Send a file with your note, after a match"
+        code={`import { httpFileHost, openFile, sealFile, toAttachment } from './src/file';
+import { pairNotes, sealNote } from './src/note';
+
+const host = httpFileHost('/api/file');
+const a = toAttachment(picked.name, new Uint8Array(await picked.arrayBuffer()));
+const { blob, file } = await sealFile(sk, them, a);
+await host.put(blob);                          // throws if the host stores anything else
+const cells = await sealNote(sk, them, { text, contact, file });
+// Run leaveNote with \`cells\`, as for any note.
+
+// Opening their file: the ref comes from their note on chain, never from the host.
+const { theirs } = await pairNotes(ledger, sk, them);
+const opened = await openFile(sk, them, them, (await host.get(theirs!.file!.ref))!, theirs!.file!);`}
+      />
+      <p className="doc-note">
+        Upload only after a match, right before <C>leaveNote</C>. Before that, the file stays on the device with the draft.
+      </p>
 
       <H2>The sync loop</H2>
       <p>
@@ -1046,6 +1166,7 @@ npm run room:preview`}
 contract/witnesses.ts        private inputs (browser-safe)
 src/cleave.ts                SDK: keys, inbox scan, prepare calls, pendingActions
 src/profile.ts, note.ts      public profiles, sealed notes
+src/file.ts, file-format.ts  sealed attachments (PDF, .docx)
 src/room-public.ts           the open room's label, cast and seed story
 src/session.ts, wallet.ts    Preview providers
 scripts/                     deployer wallet, funding, deploy, e2e, room
@@ -1053,6 +1174,7 @@ src/test/                    simulator harness and tests
 deployments/                 Preview records (v1 today; no secrets)
 ui/src/app/engine/           Sandbox engine and Live engine
 ui/                          site, app, docs and deck (Vite + React + Motion)
+ui/api/file.ts               the file host at /api/file (private Vercel Blob, 90 days)
 THREAT-MODEL.md              attackers, limits, and what we fixed
 EVIDENCE.md                  transactions and the commands to check them
 BUSINESS.md                  who pays and why`}
@@ -1069,7 +1191,7 @@ const faq: DocPage = {
   group: 'Operate',
   summary: 'Short answers to the questions people ask first, plus the known limits.',
   sections: ['Questions', 'Limits and next steps'],
-  keywords: 'questions limits next steps lose key take back undo how many operator fake match forge three transactions wallet helper',
+  keywords: 'questions limits next steps lose key take back undo how many operator fake match forge three transactions wallet helper attach file resume pdf docx',
   Body: () => (
     <>
       <H2>Questions</H2>
@@ -1093,6 +1215,12 @@ const faq: DocPage = {
       <p>No. Sealing spends a slot and a pair nullifier on chain. That is why the button is press-and-hold.</p>
       <H3>How many people can I seal for?</H3>
       <p>Eight per key, and each person once.</p>
+      <H3>Can I attach a resume?</H3>
+      <p>
+        Yes. Your note can carry one PDF or Word (<C>.docx</C>) file of up to 2 MB. It stays on your device until you match and send the note. Then it is
+        sealed for the two of you and stored with the app’s file host, which can’t read it. Files are kept for 90 days. See{' '}
+        <L to="/docs/how-it-works#attachments">Attachments</L>.
+      </p>
       <H3>What does the room operator see?</H3>
       <p>
         The directory and profiles of the members they admitted. They can’t see seals or read notes. They can admit extra keys, and they can’t remove

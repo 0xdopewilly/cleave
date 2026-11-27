@@ -175,7 +175,8 @@ describe('sealed notes', () => {
   });
 
   it('round-trips a note at both limits, and trims spaces', async () => {
-    const max: Note = { text: '€'.repeat(NOTE_LIMITS.text / 3), contact: 'c'.repeat(NOTE_LIMITS.contact) };
+    const max: Note = { text: '€'.repeat(Math.floor(NOTE_LIMITS.text / 3)) + 'x'.repeat(NOTE_LIMITS.text % 3), contact: 'c'.repeat(NOTE_LIMITS.contact) };
+    expect(new TextEncoder().encode(max.text)).toHaveLength(NOTE_LIMITS.text);
     expect(await openNote(b.secretKey, a.publicKey, a.publicKey, await sealNote(a.secretKey, b.publicKey, max))).toEqual(max);
     const padded = await sealNote(a.secretKey, b.publicKey, { text: '  hi  ', contact: ' x ' });
     expect(await openNote(b.secretKey, a.publicKey, a.publicKey, padded)).toEqual({ text: 'hi', contact: 'x' });
@@ -211,9 +212,9 @@ describe('sealed notes', () => {
   });
 
   it('refuses notes over the limits or with nothing in them', async () => {
-    expect(noteProblems({ text: 't'.repeat(181), contact: '' })).toEqual(['The note is 1 bytes too long.']);
-    expect(noteProblems({ text: '€'.repeat(61), contact: 'c'.repeat(42) })).toEqual([
-      'The note is 3 bytes too long.',
+    expect(noteProblems({ text: 't'.repeat(NOTE_LIMITS.text + 1), contact: '' })).toEqual(['The note is 1 bytes too long.']);
+    expect(noteProblems({ text: '€'.repeat(54), contact: 'c'.repeat(42) })).toEqual([
+      'The note is 2 bytes too long.',
       'The contact is 2 bytes too long.',
     ]);
     expect(noteProblems({ text: '  ', contact: ' ' })).toEqual(['Write a note or a way to reach you.']);
