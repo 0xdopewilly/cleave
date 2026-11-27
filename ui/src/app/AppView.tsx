@@ -251,7 +251,33 @@ export default function AppView() {
   const live = view.live;
   const joined = isLive ? !!live?.joined : !!view.joined;
   const [spectate, setSpectate] = useState(boot.spectate);
-  const [guide, setGuide] = useState(true);
+  // The "Your first match" guide. It retires itself once you've sent your note to your first match (the journey
+  // is done), and a dismissal sticks: on Live per seat in local storage, in the Sandbox for this tab.
+  const [guideGone, setGuideGone] = useState<string | null>(null);
+  const guideKey = view.me ? `cleave-guide-done:v1:${isLive ? 'live' : 'sandbox'}:${view.me}` : '';
+  const guideDismissed = (() => {
+    if (!guideKey) return false;
+    if (guideGone === guideKey) return true;
+    if (!isLive) return false;
+    try {
+      return localStorage.getItem(guideKey) === '1';
+    } catch {
+      return false;
+    }
+  })();
+  const firstPair = view.matches[0] ? view.pairs.find((pr) => pr.handle === view.matches[0]) : undefined;
+  const guide = !guideDismissed && !firstPair?.mineSent;
+  const hideGuide = () => {
+    if (!guideKey) return;
+    if (isLive) {
+      try {
+        localStorage.setItem(guideKey, '1');
+      } catch {
+        /* storage blocked: it stays hidden for this visit */
+      }
+    }
+    setGuideGone(guideKey);
+  };
   const [toast, setToast] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const mobile = useMedia('(max-width: 760px)');
@@ -607,7 +633,7 @@ export default function AppView() {
   const roomPage = (
     <>
       {linkNoteEl}
-      {joined && guide && view.ready && <NextStep view={view} isLive={isLive} onDismiss={() => setGuide(false)} onOpenPair={openPair} onShare={() => setShareOpen(true)} />}
+      {joined && guide && view.ready && <NextStep view={view} isLive={isLive} onDismiss={hideGuide} onOpenPair={openPair} onShare={() => setShareOpen(true)} />}
       {directory}
     </>
   );
