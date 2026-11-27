@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,37 +11,56 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const nm = (p: string) => path.resolve(here, 'node_modules', p);
 
 // Live mode proves with the wallet, and FetchZkConfigProvider downloads the
-// circuit keys from <origin>/zk/{keys,zkir,compiler}/. In dev those are served
-// from the compiler output (../contract/managed/cleave); in a build they are
-// copied into dist/zk. The landing page never requests them.
+// circuit keys from <origin>/zk/<tag>/{keys,zkir,compiler}/. <tag> is a hash of
+// the files themselves, so a browser can never mix keys from two builds (a v1
+// admit.bzkir cached for a day once made a v2 join fail its proof check), and the
+// files can be cached forever. In dev they are served from the compiler output
+// (../contract/managed/cleave); in a build they are copied into dist/zk/<tag>.
+// The landing page never requests them.
+const ZK_SRC = path.resolve(here, '../contract/managed/cleave');
+const ZK_DIRS = ['keys', 'zkir', 'compiler'];
+
+function zkTag(): string {
+  const h = crypto.createHash('sha256');
+  for (const d of ZK_DIRS) {
+    const dir = path.join(ZK_SRC, d);
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir).sort()) {
+      h.update(`${d}/${f}\0`);
+      h.update(fs.readFileSync(path.join(dir, f)));
+    }
+  }
+  return h.digest('hex').slice(0, 12);
+}
+const ZK_TAG = zkTag();
+
 function zkAssets(): Plugin {
-  const src = path.resolve(here, '../contract/managed/cleave');
-  const dirs = ['keys', 'zkir', 'compiler'];
   return {
-    name: 'mutual-zk-assets',
+    name: 'cleave-zk-assets',
     configureServer(server) {
       server.middlewares.use('/zk', (req, res) => {
-        const rel = decodeURIComponent((req.url ?? '/').split('?')[0] ?? '/');
-        const file = path.resolve(src, '.' + rel);
-        const ok = file.startsWith(src + path.sep) && dirs.includes(path.relative(src, file).split(path.sep)[0] ?? '') && fs.existsSync(file) && fs.statSync(file).isFile();
+        const rel = decodeURIComponent((req.url ?? '/').split('?')[0] ?? '/').replace(`/${ZK_TAG}/`, '/');
+        const file = path.resolve(ZK_SRC, '.' + rel);
+        const ok = file.startsWith(ZK_SRC + path.sep) && ZK_DIRS.includes(path.relative(ZK_SRC, file).split(path.sep)[0] ?? '') && fs.existsSync(file) && fs.statSync(file).isFile();
         if (!ok) {
           res.statusCode = 404;
           res.end('not found');
           return;
         }
         res.setHeader('content-type', file.endsWith('.json') ? 'application/json' : 'application/octet-stream');
-        res.setHeader('cache-control', 'public, max-age=3600');
+        res.setHeader('cache-control', 'no-cache');
         fs.createReadStream(file).pipe(res);
       });
     },
     writeBundle(opts) {
-      const out = path.resolve(opts.dir ?? path.resolve(here, 'dist'), 'zk');
-      for (const d of dirs) if (fs.existsSync(path.join(src, d))) fs.cpSync(path.join(src, d), path.join(out, d), { recursive: true });
+      const out = path.resolve(opts.dir ?? path.resolve(here, 'dist'), 'zk', ZK_TAG);
+      for (const d of ZK_DIRS) if (fs.existsSync(path.join(ZK_SRC, d))) fs.cpSync(path.join(ZK_SRC, d), path.join(out, d), { recursive: true });
     },
   };
 }
 
 export default defineConfig({
+  define: { __ZK_TAG__: JSON.stringify(ZK_TAG) },
   resolve: {
     // The contract bindings and SDK live one level up (../contract, ../src) and
     // import the runtime by bare name. Resolve those names to this package.

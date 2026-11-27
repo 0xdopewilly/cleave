@@ -1036,7 +1036,7 @@ npm run room:preview`}
       />
       <p>
         The landing page stays small. The app’s Midnight code (WASM ledger, proof provider, Lace) loads only when <C>/app</C> opens. Prover keys are
-        served from <C>/zk/</C>.
+        served from <C>/zk/&lt;hash&gt;/</C>, a path named after the files themselves, so a browser never mixes keys from two builds.
       </p>
 
       <H2>Repository layout</H2>

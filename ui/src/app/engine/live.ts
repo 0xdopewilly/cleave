@@ -197,7 +197,13 @@ const READ_FAIL = 'Could not read the room on Preview. The indexer may be down, 
 /** Turns wallet and proof-server failures into sentences a person can act on. */
 export function explain(e: unknown): string {
   const err = e as { code?: string; reason?: string; message?: string; cause?: unknown };
-  const msg = `${err?.reason ?? ''} ${err?.message ?? String(e)} ${String((err?.cause as { message?: string })?.message ?? '')}`;
+  // The SDK wraps the wallet's failure: read the whole cause chain, not just the top message.
+  const chain: string[] = [];
+  for (let c: unknown = e, i = 0; c && i < 5; c = (c as { cause?: unknown }).cause, i++) {
+    const x = c as { code?: string; reason?: string; message?: string };
+    chain.push(`${x.code ?? ''} ${x.reason ?? ''} ${x.message ?? (typeof c === 'string' ? c : '')}`);
+  }
+  const msg = chain.join(' | ');
   // Keep the full error in the console: Lace's reasons are the only clue when a transaction fails.
   console.error('[cleave] Lace / proof error', e);
   const raw = (err?.reason || err?.message || String(e)).trim().slice(0, 200);
@@ -214,6 +220,8 @@ export function explain(e: unknown): string {
   if (/Note already left/i.test(msg)) return 'You already sent your note for this match. Each side sends one.';
   if (/haven't sealed for them|haven’t sealed for them/i.test(msg)) return 'This key has no seal for them on the ledger.';
   if (/Failed to fetch|NetworkError|ECONNREFUSED|6300/i.test(msg)) return 'Could not reach the proof server. In Lace, set Settings › Midnight › Proof server to Local (localhost:6300) and make sure it is running.';
+  if (/proveTx rejected|ZKArtifactNotFound|not a contract key location/i.test(msg))
+    return 'Your proof server could not prove this transaction. Reload the page and try again. If it fails again, check that Lace › Settings › Midnight › Proof server points to a running proof server (9.x).';
   if (/insufficient|not enough|dust|fee/i.test(msg)) return 'Your Lace wallet has no tDUST to pay fees yet. Generate tDUST in Lace, then try again.';
   if (err?.code === 'Rejected') return `Lace rejected the transaction: ${raw || 'no reason given'}. Nothing was sent.`;
   return `${err?.code ? err.code + ': ' : ''}${raw}`;
@@ -582,7 +590,8 @@ export class LiveEngine implements Engine {
 
   private async onConnected(api: ConnectedAPI) {
     this.api = api;
-    const zk = new CachedZk(`${window.location.origin}/zk`, { fetchFunc: fetch.bind(window) });
+    // Keys live under a content hash, so a cached file from an older build can never be used.
+    const zk = new CachedZk(`${window.location.origin}/zk/${__ZK_TAG__}`, { fetchFunc: fetch.bind(window) });
     const proof = await dappConnectorProofProvider(api, zk, CostModel.initialCostModel());
     // Watch the two calls that open Lace, so the status line can say "Approve in Lace" at the right moment.
     const watched = new Proxy(api, {
