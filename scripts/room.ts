@@ -6,8 +6,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { call, deployMutual, logger, openSession, readLedger } from '../src/session.js';
 import { hexPoint } from '../src/deployments.js';
-import { alreadySignalled, handleBytes, prepareSignal, publicKey } from '../src/mutual.js';
-import { ROOM_CAST, ROOM_SEEDS, roomAdminSecret } from '../src/room-public.js';
+import { alreadySignalled, handleBytes, isMutual, prepareNote, prepareSignal, publicKey } from '../src/cleave.js';
+import { encodeProfile } from '../src/profile.js';
+import { noteLeft, sealNote } from '../src/note.js';
+import { ROOM_CAST, ROOM_LABEL, ROOM_NOTES, ROOM_SEEDS, roomAdminSecret } from '../src/room-public.js';
 import { memberState, readRoom, rememberOutgoing, roomMemberKey, syncMember, writeRoom } from '../src/room.js';
 
 const s = await openSession();
@@ -41,6 +43,7 @@ try {
       deployedAt: new Date().toISOString(),
       deployMs: Math.round(performance.now() - t0),
     };
+    r.adminSecret = { ...r.adminSecret, derivation: `sha256(utf8("${ROOM_LABEL}"))` };
     r.members = [];
     r.seeds = [];
     r.acts = [];
@@ -52,8 +55,8 @@ try {
     const pk = publicKey(roomMemberKey(m.handle));
     const l = await readLedger(s, address);
     if (l.directory.member(handleBytes(m.handle))) continue;
-    const rec = await call(s, address, 'admin', 'admit', { adminSecret, outgoing: [] }, [handleBytes(m.handle), pk]);
-    r.members = [...r.members.filter((x) => x.handle !== m.handle), { ...m, publicKey: hexPoint(pk), admitTx: rec.txHash }];
+    const rec = await call(s, address, 'admin', 'admit', { adminSecret, outgoing: [] }, [handleBytes(m.handle), pk, encodeProfile(m.profile)]);
+    r.members = [...r.members.filter((x) => x.handle !== m.handle), { handle: m.handle, profile: m.profile, publicKey: hexPoint(pk), admitTx: rec.txHash }];
     writeRoom(r);
   }
 
@@ -67,15 +70,39 @@ try {
     rememberOutgoing(address, from, prepared.outgoing);
     r.seeds.push({ ...rec, note: `seed: ${from} seals for ${to}` });
     writeRoom(r);
-    // Bob and Carol's devices sync after Carol answers, so their match lands.
-    if (from === 'carol' && to === 'bob') {
-      for (const h of ['bob', 'carol']) r.seeds.push(...(await syncMember(s, address, h, 'seed sync')));
-      writeRoom(r);
+  }
+
+  // Every sealer's device comes online and syncs (answer, then confirm), so the
+  // seeded mutual pairs become recorded matches. Two passes: one side answers,
+  // the other confirms.
+  const sealers = [...new Set(ROOM_SEEDS.map(([from]) => from))];
+  for (let pass = 0; pass < 2; pass++) {
+    for (const h of sealers) {
+      const did = await syncMember(s, address, h, 'seed sync');
+      if (did.length) {
+        r.seeds.push(...did);
+        writeRoom(r);
+      }
     }
   }
 
+  // The matched pairs leave each other their notes, encrypted for the pair.
+  for (const { from, to, note } of ROOM_NOTES) {
+    const l = await readLedger(s, address);
+    const ps = memberState(address, from);
+    const them = publicKey(roomMemberKey(to));
+    if (!isMutual(l, ps.secretKey!, them)) {
+      logger.warn(`Skipping the note ${from} → ${to}: they are not matched.`);
+      continue;
+    }
+    if (noteLeft(l, ps.secretKey!, them)) continue;
+    const rec = await call(s, address, from, 'leaveNote', prepareNote(ps, them), [await sealNote(ps.secretKey!, them, note)]);
+    r.seeds.push({ ...rec, note: `seed: ${from} leaves a note for ${to}` });
+    writeRoom(r);
+  }
+
   const l = await readLedger(s, address);
-  logger.info(`Room ${address}: ${l.memberCount} members, ${l.signalCount} signals, ${l.matchCount} matches.`);
+  logger.info(`Room ${address} (v${l.version}): ${l.memberCount} members, ${l.signalCount} signals, ${l.matchCount} matches, ${l.notes.size()} notes.`);
   logger.info(`Proof timings (ms): ${s.proofTimings.map((t) => t.ms).join(', ')}`);
 } catch (err) {
   logger.error(`room failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);

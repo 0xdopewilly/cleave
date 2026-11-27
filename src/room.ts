@@ -4,9 +4,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ensureSecret, secret } from './env.js';
-import { randomScalar, pendingActions, prepareConfirm, prepareRespond } from './mutual.js';
+import { ROOM_LABEL } from './room-public.js';
+import { randomScalar, pendingActions, prepareConfirm, prepareRespond } from './cleave.js';
+import type { Profile } from './profile.js';
 import { call, loadOutgoing, readLedger, saveOutgoing, type CallRecord, type Session } from './session.js';
-import type { MutualPrivateState, OutgoingSignal } from '../contract/witnesses.js';
+import type { CleavePrivateState, OutgoingSignal } from '../contract/witnesses.js';
 
 /** A room member's Jubjub secret, created on first use in .env.<network> (gitignored). */
 export const roomMemberKey = (handle: string): bigint =>
@@ -39,7 +41,8 @@ export type RoomFile = {
     deployedAt: string;
     deployMs: number;
   };
-  members: { handle: string; role: string; org: string; publicKey: { x: string; y: string }; admitTx?: string }[];
+  /** v2 members carry their public profile; v1 records had role/org. */
+  members: { handle: string; profile?: Profile; role?: string; org?: string; publicKey: { x: string; y: string }; admitTx?: string }[];
   seeds: RoomStep[];
   acts: RoomStep[];
 };
@@ -53,7 +56,7 @@ export function readRoom(networkId: string): RoomFile {
     networkId,
     kind: 'open-room',
     adminSecret: {
-      derivation: 'sha256(utf8("mutual:open-room:v1"))',
+      derivation: `sha256(utf8("${ROOM_LABEL}"))`,
       note: 'Public on purpose. Anyone can admit themselves to this one demo room. Real rooms keep the operator secret private.',
     },
     members: [],
@@ -67,7 +70,7 @@ export function writeRoom(r: RoomFile): void {
 }
 
 /** A member's private state: their key plus the outgoing signals saved between runs. */
-export function memberState(address: string, handle: string): MutualPrivateState {
+export function memberState(address: string, handle: string): CleavePrivateState {
   return { secretKey: roomMemberKey(handle), outgoing: loadOutgoing(address)[handle] ?? [] };
 }
 

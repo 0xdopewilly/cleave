@@ -3,11 +3,12 @@ import { AnimatePresence, motion } from 'motion/react';
 import type { EngineView } from './engine/types';
 import { EASE_OUT } from '../lib/motion';
 import { HalfGlyph } from './bits';
+import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 
 // "Your first match", as one line: where you are of four steps, and the one thing to do next.
 // It ticks itself off from the room's real state.
 
-export function NextStep({ view, isLive, onDismiss, onReveal }: { view: EngineView; isLive: boolean; onDismiss: () => void; onReveal: (h: string) => void }) {
+export function NextStep({ view, isLive, onDismiss, onOpenPair }: { view: EngineView; isLive: boolean; onDismiss: () => void; onOpenPair: (h: string) => void }) {
   const [copied, setCopied] = useState(false);
   const noticed = view.sealedForMe > 0;
   const sealed = view.directory.some((d) => d.youSealed) || view.matches.length > 0;
@@ -18,7 +19,7 @@ export function NextStep({ view, isLive, onDismiss, onReveal }: { view: EngineVi
   const step = matched ? 3 : !sealed ? 2 : !noticed ? 1 : 3;
 
   const share = async () => {
-    const text = `I'm @${view.me} in Cleave's open room. Seal a half for me if you'd want to talk: ${window.location.origin}/app${isLive ? '?mode=live' : ''}`;
+    const text = `I'm @${view.me} in Room ${ROOM_NUMBER} · ${ROOM_NAME} on Cleave. Seal a half for me if you'd want to talk. Neither of us finds out unless it's mutual: ${window.location.origin}/app${isLive ? '?mode=live' : ''}`;
     try {
       if (navigator.share) await navigator.share({ text });
       else {
@@ -43,14 +44,14 @@ export function NextStep({ view, isLive, onDismiss, onReveal }: { view: EngineVi
         </button>
       ) : undefined,
     },
-    2: { t: 'Seal for someone you’d want', d: 'Press Seal next to a name below and hold. They see a count, never you.' },
+    2: { t: 'Seal for someone you’d want', d: 'Open a profile below, or press Seal and hold. They see a count, never you.' },
     3: matched
       ? {
           t: `It’s mutual with @${view.matches[0]}`,
-          d: 'You both sealed, so only the two of you can see it.',
+          d: 'You both sealed, so only the two of you can see it. Your notes are waiting.',
           cta: (
-            <button className="btn sm accent" onClick={() => onReveal(view.matches[0]!)}>
-              Open it
+            <button className="btn sm accent" onClick={() => onOpenPair(view.matches[0]!)}>
+              Open your notes
             </button>
           ),
         }

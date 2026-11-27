@@ -1,4 +1,4 @@
-// Live engine: Mutual's open demo room on Midnight Preview, through the Lace
+// Live engine: Cleave's open demo room on Midnight Preview, through the Lace
 // DApp connector. Proofs come from the wallet's proving provider (Lace's
 // configured proof server), fees and submission go through Lace, and the ledger
 // is read straight from the Preview indexer. The circuits, witnesses and SDK
@@ -18,12 +18,15 @@ import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-p
 import type { ConnectedAPI, InitialAPI } from '@midnight-ntwrk/dapp-connector-api';
 import type { ProofProvider } from '@midnight-ntwrk/midnight-js-types';
 import type { JubjubPoint } from '@midnight-ntwrk/compact-runtime';
-import { Contract, pureCircuits, witnesses, type Ledger, type MutualPrivateState, type OutgoingSignal } from '../../../../contract/index';
-import * as M from '../../../../src/mutual';
+import { Contract, pureCircuits, witnesses, type Ledger, type CleavePrivateState, type OutgoingSignal } from '../../../../contract/index';
+import * as M from '../../../../src/cleave';
+import { emptyProfile, encodeProfile, profileProblems, type Profile } from '../../../../src/profile';
+import { noteIndex, noteLeft, noteProblems, pairNotes, sealNote, type Note } from '../../../../src/note';
 import { ROOM_CAST, roomAdminSecret } from '../../../../src/room-public';
 import room from '../../../../deployments/preview-room.json';
 import { PREVIEW, readLedgerAt } from '../ledger';
-import type { CircuitName, DirectoryRow, Engine, EngineView, FeedItem, LiveStatus, Person, SealStage } from './types';
+import { KeyCache, fastLedger, snapshot, type Me, type Snap } from './keycache';
+import type { CircuitName, DirectoryRow, Engine, EngineView, FeedItem, LiveStatus, PairInfo, Person, SealStage } from './types';
 
 export const ROOM_ADDRESS: string = room.contract.address;
 const INDEXER_WS = 'wss://indexer.preview.midnight.network/api/v4/graphql/ws';
@@ -32,6 +35,10 @@ const POLL_MS = 8_000;
 const CONNECT_PATIENCE_MS = 25_000;
 /** Lace's background worker falls asleep after ~30 s of silence, and then has to wake and re-sync before its window can draw. A light call every 20 s keeps it awake while this tab is open. */
 const HEARTBEAT_MS = 20_000;
+/** Members that exist for testing (the e2e script's self-admitted key) and stay out of the directory. */
+const HIDDEN = new Set(['probe']);
+/** Every circuit a member may call, in the order a new member is likely to need them. Their keys are fetched ahead. */
+const MEMBER_CIRCUITS: CircuitName[] = ['signal', 'respond', 'confirm', 'leaveNote', 'setProfile'];
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -85,14 +92,31 @@ class CachedZk extends FetchZkConfigProvider<CircuitName> {
 }
 const STORE_KEY = `mutual:live:v1:${ROOM_ADDRESS}`;
 
-const CompiledMutual = CompiledContract.make('MutualContract', Contract).pipe(
+const CompiledMutual = CompiledContract.make('CleaveContract', Contract).pipe(
   CompiledContract.withWitnesses(witnesses),
-  CompiledContract.withCompiledFileAssets('./managed/mutual'),
+  CompiledContract.withCompiledFileAssets('./managed/cleave'),
 );
 
 // ---- this browser's member identity ----------------------------------------
 
-type Saved = { v: 1; sk: string; handle?: string; outgoing: { tx: string; ty: string; e: string; slot: number }[] };
+/** v1 layout. `drafts` (on-device notes, by target handle) is optional, so older saves and backups still load. */
+type Saved = { v: 1; sk: string; handle?: string; outgoing: { tx: string; ty: string; e: string; slot: number }[]; drafts?: Record<string, Note> };
+
+/** Keeps only well-formed drafts from a save or a backup. */
+function cleanDrafts(d: unknown): Record<string, Note> {
+  const out: Record<string, Note> = {};
+  if (!d || typeof d !== 'object') return out;
+  for (const [h, n] of Object.entries(d as Record<string, unknown>)) {
+    const x = n as Partial<Note> | null;
+    if (x && typeof x.text === 'string' && typeof x.contact === 'string') out[h] = { text: x.text, contact: x.contact };
+  }
+  return out;
+}
+
+/** Fills in missing fields, so a partial profile from a form never crashes the encoder. */
+function normProfile(p: Partial<Profile> | undefined): Profile {
+  return { headline: p?.headline ?? '', about: p?.about ?? '', link: p?.link ?? '', openTo: [...(p?.openTo ?? [])] };
+}
 
 function loadSaved(): Saved | null {
   try {
@@ -107,16 +131,17 @@ function loadSaved(): Saved | null {
   }
 }
 
-function toSaved(sk: bigint, handle: string | undefined, outgoing: readonly OutgoingSignal[]): Saved {
+function toSaved(sk: bigint, handle: string | undefined, outgoing: readonly OutgoingSignal[], drafts: Record<string, Note>): Saved {
   return {
     v: 1,
     sk: sk.toString(16),
     handle,
     outgoing: outgoing.map((o) => ({ tx: o.target.x.toString(16), ty: o.target.y.toString(16), e: o.ephemeral.toString(16), slot: o.slot })),
+    ...(Object.keys(drafts).length ? { drafts } : {}),
   };
 }
 
-function fromSaved(s: Saved): { sk: bigint; handle?: string; outgoing: OutgoingSignal[] } {
+function fromSaved(s: Saved): { sk: bigint; handle?: string; outgoing: OutgoingSignal[]; drafts: Record<string, Note> } {
   return {
     sk: BigInt(`0x${s.sk}`),
     handle: s.handle,
@@ -125,6 +150,7 @@ function fromSaved(s: Saved): { sk: bigint; handle?: string; outgoing: OutgoingS
       ephemeral: BigInt(`0x${o.e}`),
       slot: o.slot,
     })),
+    drafts: cleanDrafts(s.drafts),
   };
 }
 
@@ -165,6 +191,9 @@ function memoryPrivateStateProvider() {
   };
 }
 
+/** Shown when the room's ledger can't be read: the indexer is down, or the room address points at an older contract. */
+const READ_FAIL = 'Could not read the room on Preview. The indexer may be down, or the room is on an older contract. Sandbox works without it.';
+
 /** Turns wallet and proof-server failures into sentences a person can act on. */
 export function explain(e: unknown): string {
   const err = e as { code?: string; reason?: string; message?: string; cause?: unknown };
@@ -179,8 +208,11 @@ export function explain(e: unknown): string {
   if (/\b429\b|Too Many Requests|job capacity/i.test(msg)) return 'The proof server is busy. Try again in a few seconds.';
   if (/Not a member/i.test(msg)) return 'This key is not in the room yet. Join first.';
   if (/Handle already taken/i.test(msg)) return 'That handle is taken. Pick another.';
-  if (/already signalled/i.test(msg)) return 'You already sealed a half for them.';
-  if (/No signal slots left|slot already used/i.test(msg)) return 'All eight of your halves are sealed.';
+  if (/already signalled|already sealed for them/i.test(msg)) return 'You already sealed a half for them.';
+  if (/No signal slots left|No seals left|slot already used/i.test(msg)) return 'All eight of your halves are sealed.';
+  if (/Not a match/i.test(msg)) return 'Notes can only be sent after a match.';
+  if (/Note already left/i.test(msg)) return 'You already sent your note for this match. Each side sends one.';
+  if (/haven't sealed for them|haven’t sealed for them/i.test(msg)) return 'This key has no seal for them on the ledger.';
   if (/Failed to fetch|NetworkError|ECONNREFUSED|6300/i.test(msg)) return 'Could not reach the proof server. In Lace, set Settings › Midnight › Proof server to Local (localhost:6300) and make sure it is running.';
   if (/insufficient|not enough|dust|fee/i.test(msg)) return 'Your Lace wallet has no tDUST to pay fees yet. Generate tDUST in Lace, then try again.';
   if (err?.code === 'Rejected') return `Lace rejected the transaction: ${raw || 'no reason given'}. Nothing was sent.`;
@@ -198,18 +230,6 @@ function findLace(): InitialAPI | undefined {
 
 // ---- the ledger as a feed ----------------------------------------------------
 
-type Snap = { inbox: Set<string>; spent: Set<string>; responses: Set<string>; matches: Set<string>; members: number };
-
-function snap(l: Ledger): Snap {
-  return {
-    inbox: new Set([...l.inbox].map(([t]) => M.toHex(t))),
-    spent: new Set([...l.spent].map((n) => M.toHex(n))),
-    responses: new Set([...l.responses].map((r) => M.toHex(r))),
-    matches: new Set([...l.matches].map((m) => M.toHex(m))),
-    members: Number(l.memberCount),
-  };
-}
-
 const shortHex = (x: string) => `${x.slice(0, 4)}…${x.slice(-4)}`;
 
 // ---- the engine --------------------------------------------------------------
@@ -219,6 +239,11 @@ export class LiveEngine implements Engine {
   private sk: bigint;
   private handle: string | undefined;
   private outgoing: OutgoingSignal[];
+  /** Note drafts by target handle. Saved with the key on this device; never sent until leaveNote(). */
+  private drafts: Record<string, Note>;
+  /** Hashes and DH points the view reads on every render (it re-renders on every status change), computed once per key. */
+  private keys = new KeyCache();
+  private pkMemo: Me | null = null;
   private l: Ledger | null = null;
   private block = 0;
   private prev: Snap | null = null;
@@ -239,10 +264,11 @@ export class LiveEngine implements Engine {
 
   constructor() {
     const saved = loadSaved();
-    const id = saved ? fromSaved(saved) : { sk: M.randomScalar(), handle: undefined, outgoing: [] as OutgoingSignal[] };
+    const id = saved ? fromSaved(saved) : { sk: M.randomScalar(), handle: undefined, outgoing: [] as OutgoingSignal[], drafts: {} as Record<string, Note> };
     this.sk = id.sk;
     this.handle = id.handle;
     this.outgoing = id.outgoing;
+    this.drafts = id.drafts;
     if (!saved) this.save();
     this.status = {
       wallet: findLace() ? 'disconnected' : 'no-wallet',
@@ -260,7 +286,11 @@ export class LiveEngine implements Engine {
   }
 
   async init(): Promise<void> {
-    await this.refresh().catch((e) => this.patch({ error: `Could not read the room on Preview: ${explain(e)}` }));
+    await this.refresh().catch((e) => {
+      // A failed read is not a wallet problem, so it stays out of the Lace error log.
+      console.warn('[cleave] could not read the room on Preview', e);
+      this.patch({ error: READ_FAIL });
+    });
     this.timer = window.setInterval(() => void this.refresh().catch(() => {}), POLL_MS);
   }
 
@@ -274,14 +304,14 @@ export class LiveEngine implements Engine {
 
   private save() {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(toSaved(this.sk, this.handle, this.outgoing)));
+      localStorage.setItem(STORE_KEY, JSON.stringify(toSaved(this.sk, this.handle, this.outgoing, this.drafts)));
     } catch {
       /* storage blocked; this session still works and the key just won't survive a reload */
     }
   }
 
   exportIdentity(): string {
-    return JSON.stringify({ room: ROOM_ADDRESS, ...toSaved(this.sk, this.handle, this.outgoing) }, null, 2);
+    return JSON.stringify({ room: ROOM_ADDRESS, ...toSaved(this.sk, this.handle, this.outgoing, this.drafts) }, null, 2);
   }
 
   importIdentity(json: string): void {
@@ -291,11 +321,18 @@ export class LiveEngine implements Engine {
     this.sk = id.sk;
     this.handle = id.handle;
     this.outgoing = id.outgoing;
+    this.drafts = id.drafts;
     this.save();
     void this.refresh();
   }
 
-  private ps(): MutualPrivateState {
+  /** This browser's key with its public point, recomputed only when the key changes (import). */
+  private me(): Me {
+    if (this.pkMemo?.sk !== this.sk) this.pkMemo = { sk: this.sk, pk: M.publicKey(this.sk) };
+    return this.pkMemo;
+  }
+
+  private ps(): CleavePrivateState {
     return { secretKey: this.sk, outgoing: this.outgoing };
   }
 
@@ -305,44 +342,75 @@ export class LiveEngine implements Engine {
     const { ledger: l, block } = await readLedgerAt(ROOM_ADDRESS);
     this.l = l;
     this.block = block;
-    const myPk = M.publicKey(this.sk);
-    const entry = M.directory(l).find((d) => M.samePoint(d.publicKey, myPk));
+    const myPk = this.me().pk;
+    const next = snapshot(l);
+    const entry = next.directory.find((d) => M.samePoint(d.publicKey, myPk));
     if (entry && entry.handle !== this.handle) {
       this.handle = entry.handle;
       this.save();
     }
-    const next = snap(l);
     if (this.prev) {
       const item = this.diff(this.prev, next, block);
       if (item) this.feed = [item, ...this.feed].slice(0, 40);
     }
     this.prev = next;
-    const todo = entry ? M.pendingActions(l, this.ps()) : [];
+    const todo = entry ? M.pendingActions(fastLedger(l, next), this.ps()) : [];
     this.patch({
       joined: !!entry,
       handle: this.handle,
       pending: { respond: todo.filter((t) => t.kind === 'respond').length, confirm: todo.filter((t) => t.kind === 'confirm').length },
       lastRead: Date.now(),
+      // A later read that works clears the first one's failure.
+      ...(this.status.error === READ_FAIL ? { error: undefined } : {}),
     });
   }
 
   private diff(a: Snap, b: Snap, block: number): FeedItem | null {
     const bits: FeedItem['bits'] = [];
     let mine = false;
-    const add = (label: string, x: Set<string>, y: Set<string>) => {
+    const add = (label: string, x: { has(k: string): boolean }, y: Iterable<string>) => {
       for (const v of y)
         if (!x.has(v)) {
           bits.push({ label, hex: shortHex(v) });
           if (this.own.has(v)) mine = true;
         }
     };
-    add('envelope', a.inbox, b.inbox);
+    add('envelope', a.inbox, b.inbox.keys());
     add('nullifier', a.spent, b.spent);
     add('response', a.responses, b.responses);
     add('match id', a.matches, b.matches);
+    let newNotes = 0;
+    for (const [k, v] of b.notes)
+      if (!a.notes.has(k)) {
+        newNotes++;
+        bits.push({ label: 'note index', hex: shortHex(k) }, { label: `ciphertext (${v.length / 2} B)`, hex: shortHex(v) });
+        if (this.own.has(k)) mine = true;
+      }
+    let profileChanged = false;
+    let myProfileChanged = false;
+    const myKey = this.keys.profileKey(this.me().pk);
+    for (const [k, v] of b.profiles)
+      if (a.profiles.get(k) !== v) {
+        profileChanged = true;
+        if (k === myKey) myProfileChanged = true;
+        bits.push({ label: 'profile key', hex: shortHex(k) }, { label: 'profile (public)', hex: shortHex(v) });
+      }
     const grew = b.members > a.members;
     if (!bits.length && !grew) return null;
-    const circuit: CircuitName = b.matches.size > a.matches.size ? 'confirm' : b.inbox.size > a.inbox.size ? 'signal' : grew ? 'admit' : 'respond';
+    const circuit: CircuitName =
+      b.matches.size > a.matches.size
+        ? 'confirm'
+        : b.inbox.size > a.inbox.size
+          ? 'signal'
+          : grew
+            ? 'admit'
+            : newNotes > 0
+              ? 'leaveNote'
+              : profileChanged
+                ? 'setProfile'
+                : 'respond';
+    // Only this key can rewrite its own profile, so a change there is ours.
+    if (circuit === 'setProfile' && myProfileChanged) mine = true;
     if (circuit === 'respond' && this.ownRespond) {
       mine = true;
       this.ownRespond = false;
@@ -354,13 +422,16 @@ export class LiveEngine implements Engine {
     return { id: ++this.feedId, block, circuit, bits, mine };
   }
 
-  private meta(handle: string): Person {
-    const m = (room.members as { handle: string; role?: string; org?: string }[]).find((x) => x.handle === handle) ?? ROOM_CAST.find((x) => x.handle === handle);
-    return { handle, role: m?.role ?? 'Member', org: m?.org ?? 'Open room' };
+  /** A member as the UI shows them. The profile is read from the chain; the deployment file and the cast are only a fallback for keys without one. */
+  private person(l: Snap, handle: string, pk: JubjubPoint): Person {
+    const saved = (room.members as unknown as { handle: string; role?: string; org?: string; profile?: Profile }[]).find((x) => x.handle === handle);
+    const profile = this.keys.profile(l, pk) ?? saved?.profile ?? ROOM_CAST.find((x) => x.handle === handle)?.profile ?? emptyProfile();
+    return { handle, role: profile.headline || saved?.role || '', org: saved?.org ?? '', profile };
   }
 
   private computeView(): EngineView {
-    const l = this.l;
+    // The view reads the last ledger snapshot (plain JS sets), never the WASM-backed ledger: it re-renders on every status change.
+    const l = this.prev;
     const live = { ...this.status };
     if (!l) {
       return {
@@ -373,6 +444,7 @@ export class LiveEngine implements Engine {
         sealedForMe: 0,
         slotsLeft: M.SLOTS,
         matches: [],
+        pairs: [],
         stats: { members: 0, signals: 0, matches: 0 },
         feed: [],
         block: this.block,
@@ -380,29 +452,41 @@ export class LiveEngine implements Engine {
         live,
       };
     }
-    const myPk = M.publicKey(this.sk);
-    const directory: DirectoryRow[] = M.directory(l).map((d) => {
+    const me = this.me();
+    const myPk = me.pk;
+    const keys = new Map<string, JubjubPoint>();
+    const directory: DirectoryRow[] = [];
+    for (const d of l.directory) {
       const isYou = M.samePoint(d.publicKey, myPk);
-      return {
-        ...this.meta(d.handle),
+      if (HIDDEN.has(d.handle) && !isYou) continue;
+      keys.set(d.handle, d.publicKey);
+      directory.push({
+        ...this.person(l, d.handle, d.publicKey),
         fp: `${d.publicKey.x.toString(16).padStart(8, '0').slice(0, 4)}·${d.publicKey.y.toString(16).slice(-4)}`,
         isYou,
-        youSealed: !isYou && M.alreadySignalled(l, this.sk, d.publicKey),
-        mutual: !isYou && M.isMutual(l, this.sk, d.publicKey),
-      };
-    });
+        youSealed: !isYou && this.keys.sealed(l, me, d.publicKey),
+        mutual: !isYou && this.keys.mutual(l, me, d.publicKey),
+      });
+    }
     const joined = live.joined;
+    const matches = directory.filter((d) => d.mutual).map((d) => d.handle);
+    const pairs: PairInfo[] = matches.map((h) => {
+      const pk = keys.get(h)!;
+      return { handle: h, mineSent: this.keys.noteSent(l, me, pk), theirsIn: this.keys.noteIn(l, me, pk) };
+    });
     return {
       ready: true,
       mode: 'live',
       joined,
       me: this.handle ?? 'you',
-      seats: this.handle ? [this.meta(this.handle)] : [],
+      seats: this.handle ? [this.person(l, this.handle, myPk)] : [],
       directory,
-      sealedForMe: joined ? M.admirerCount(l, this.sk) : 0,
-      slotsLeft: M.slotsLeft(l, this.sk),
-      matches: directory.filter((d) => d.mutual).map((d) => d.handle),
-      stats: { members: Number(l.memberCount), signals: Number(l.signalCount), matches: Number(l.matchCount) },
+      sealedForMe: joined ? this.keys.admirers(l, me) : 0,
+      slotsLeft: this.keys.slotsLeft(l, me),
+      matches,
+      pairs,
+      ...(joined ? { myProfile: this.keys.profile(l, myPk) ?? emptyProfile() } : {}),
+      stats: { members: l.members, signals: l.signals, matches: l.matchCount },
       feed: this.feed.map((f) => ({ ...f })),
       block: this.block,
       busy: this.status.txInFlight,
@@ -542,7 +626,7 @@ export class LiveEngine implements Engine {
     window.clearInterval(this.beat);
     this.beat = window.setInterval(() => void this.heartbeat(), HEARTBEAT_MS);
     // Fetch the keys the next transactions need now, while the person is still typing.
-    void zk.warm(this.status.joined ? ['signal', 'respond', 'confirm'] : ['admit', 'signal', 'respond', 'confirm']);
+    void zk.warm(this.status.joined ? MEMBER_CIRCUITS : ['admit', ...MEMBER_CIRCUITS]);
   }
 
   /** Reports proving progress and retries the proof server's 429 (queue full) with backoff. */
@@ -579,7 +663,7 @@ export class LiveEngine implements Engine {
     return run;
   }
 
-  private async call(circuit: CircuitName, id: string, ps: MutualPrivateState, args: unknown[], label: string) {
+  private async call(circuit: CircuitName, id: string, ps: CleavePrivateState, args: unknown[], label: string) {
     if (!this.providers || this.status.wallet !== 'connected') throw new Error('Connect Lace first.');
     this.patch({ txInFlight: true, txLabel: label, txStage: 'Checking Lace is awake', txSince: Date.now(), error: undefined });
     // A quick check first: it wakes Lace's worker now rather than at the approval, and catches a dropped connection.
@@ -610,18 +694,76 @@ export class LiveEngine implements Engine {
     }
   }
 
-  async join(handle: string): Promise<void> {
+  async join(handle: string, profile: Profile): Promise<void> {
     const h = handle.trim().replace(/^@/, '').toLowerCase();
     if (!/^[a-z0-9._-]{2,24}$/.test(h)) throw new Error('Use 2–24 letters, digits, dots, dashes or underscores.');
+    const p = normProfile(profile);
+    const problems = profileProblems(p);
+    if (problems.length) throw new Error(problems.join(' '));
+    const cells = encodeProfile(p);
     await this.refresh();
     if (this.status.joined) return;
-    if (this.l?.directory.member(M.handleBytes(h))) throw new Error('That handle is taken. Pick another.');
+    if (this.l?.directory.member(M.handleBytes(h)) || HIDDEN.has(h)) throw new Error('That handle is taken. Pick another.');
     const adminSecret = await roomAdminSecret();
     this.own.add('admit');
-    await this.serial(() => this.call('admit', 'room-admin', { adminSecret, outgoing: [] }, [M.handleBytes(h), M.publicKey(this.sk)], `Joining as @${h}`));
+    await this.serial(() => this.call('admit', 'room-admin', { adminSecret, outgoing: [] }, [M.handleBytes(h), M.publicKey(this.sk), cells], `Joining as @${h}`));
     this.handle = h;
     this.save();
     await this.refresh();
+  }
+
+  /** Rewrites this key's public profile: one transaction. The contract derives the slot from the secret key, so it can only ever be ours. */
+  async setProfile(profile: Profile): Promise<void> {
+    if (!this.status.joined) throw new Error('Join the room first.');
+    const p = normProfile(profile);
+    const problems = profileProblems(p);
+    if (problems.length) throw new Error(problems.join(' '));
+    const cells = encodeProfile(p);
+    await this.serial(() => this.call('setProfile', 'member', this.ps(), [cells], 'Updating your profile'));
+    await this.refresh();
+  }
+
+  draftNote(handle: string): Note | undefined {
+    const n = this.drafts[handle];
+    return n ? { ...n } : undefined;
+  }
+
+  setDraftNote(handle: string, note: Note | undefined): void {
+    const next = { ...this.drafts };
+    if (note) next[handle] = { text: note.text ?? '', contact: note.contact ?? '' };
+    else delete next[handle];
+    this.drafts = next;
+    this.save();
+  }
+
+  /** After a match: encrypts this key's note for the pair and posts it (one transaction). Uses the saved draft when `note` is omitted. */
+  async leaveNote(handle: string, note?: Note): Promise<void> {
+    if (!this.status.joined) throw new Error('Join the room first.');
+    const n = note ?? this.drafts[handle];
+    if (!n) throw new Error(`Write a note for @${handle} first.`);
+    const problems = noteProblems(n);
+    if (problems.length) throw new Error(problems.join(' '));
+    await this.refresh();
+    const l = this.l!;
+    const entry = M.directory(l).find((d) => d.handle === handle);
+    if (!entry) throw new Error(`@${handle} is not in the room.`);
+    if (!M.isMutual(l, this.sk, entry.publicKey)) throw new Error(`You and @${handle} have not matched. Notes can only be sent after a match.`);
+    if (noteLeft(l, this.sk, entry.publicKey)) throw new Error(`You already sent your note to @${handle}. Each side sends one.`);
+    const cells = await sealNote(this.sk, entry.publicKey, n);
+    // Marked before sending, so the feed shows it as ours even if a poll reads the block first.
+    this.own.add(M.toHex(noteIndex(this.sk, entry.publicKey, M.publicKey(this.sk))));
+    await this.serial(() => this.call('leaveNote', 'member', M.prepareNote(this.ps(), entry.publicKey), [cells], `Sending your note to @${handle}`));
+    this.setDraftNote(handle, undefined);
+    await this.refresh();
+  }
+
+  /** Both notes for the pair, decrypted on this device from the last ledger read. */
+  async notes(handle: string): Promise<{ mine?: Note; theirs?: Note }> {
+    const l = this.l;
+    if (!l) return {};
+    const entry = M.directory(l).find((d) => d.handle === handle);
+    if (!entry || M.samePoint(entry.publicKey, M.publicKey(this.sk))) return {};
+    return pairNotes(l, this.sk, entry.publicKey);
   }
 
   async seal(target: string, onStage?: (s: SealStage) => void): Promise<{ mutualWith?: string }> {
@@ -660,11 +802,11 @@ export class LiveEngine implements Engine {
     let mutualWith: string | undefined;
     for (let round = 0; round < 6; round++) {
       await this.refresh();
-      const l = this.l!;
+      const l = fastLedger(this.l!, this.prev!);
       const todo = M.pendingActions(l, this.ps());
       if (!todo.length) break;
       const a = todo[0]!;
-      const who = M.directory(l).find((d) => M.samePoint(d.publicKey, a.sig.target))?.handle ?? 'them';
+      const who = this.prev!.directory.find((d) => M.samePoint(d.publicKey, a.sig.target))?.handle ?? 'them';
       if (a.kind === 'confirm') {
         await this.serial(() => this.call('confirm', 'member', M.prepareConfirm(this.ps(), a.sig), [], `Recording the match with @${who}`));
         this.own.add(M.toHex(pureCircuits.matchId(M.pairSecret(this.sk, a.sig.target))));

@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion, type PanInfo } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { HoldToStamp } from './HoldToStamp';
-import { Avatar } from './bits';
+import { Avatar, DemoTag, OpenToChips } from './bits';
 import { EASE_OUT } from '../lib/motion';
-import type { DirectoryRow, SealStage } from './engine/types';
+import type { DirectoryRow, Engine, SealStage } from './engine/types';
 import { TxStage } from './Since';
+import { Sheet, SheetHead } from './Sheet';
+import { NOTE_PRIVACY, NoteComposer } from './NoteComposer';
+import { emptyNote, noteProblems, profileOf, type Note } from './profileKit';
 
 type Phase = 'ready' | SealStage | 'done' | 'error';
 
@@ -21,26 +24,18 @@ function randomHex(bytes: number) {
   return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function useNarrow() {
-  const q = '(max-width: 720px)';
-  const [narrow, setNarrow] = useState(() => window.matchMedia(q).matches);
-  useEffect(() => {
-    const m = window.matchMedia(q);
-    const on = () => setNarrow(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
-  return narrow;
-}
+const blank = (n: Note) => !n.text.trim() && !n.contact.trim();
 
 export function SealSheet({
   target,
+  engine,
   slotsLeft,
   onClose,
   onSeal,
   live,
 }: {
   target: DirectoryRow | null;
+  engine: Engine | null;
   slotsLeft: number;
   onClose: () => void;
   onSeal: (t: string, stage: (s: SealStage) => void) => Promise<{ mutualWith?: string }>;
@@ -49,28 +44,33 @@ export function SealSheet({
 }) {
   const [phase, setPhase] = useState<Phase>('ready');
   const [err, setErr] = useState('');
-  const narrow = useNarrow();
+  const [note, setNote] = useState<Note>(emptyNote);
+  const [noteOpen, setNoteOpen] = useState(false);
+  // Keep the last target while the sheet animates out.
+  const [shown, setShown] = useState<DirectoryRow | null>(target);
   const envelope = useMemo(() => randomHex(12), [target?.handle]);
 
   useEffect(() => {
-    if (target) {
-      setPhase('ready');
-      setErr('');
-    }
-  }, [target]);
+    if (!target) return;
+    setShown(target);
+    setPhase('ready');
+    setErr('');
+    const d = engine?.draftNote(target.handle);
+    setNote(d ?? emptyNote());
+    setNoteOpen(!!d);
+    // Only when a new person is picked, not on every engine update.
+  }, [target?.handle]);
 
+  const t = target ?? shown;
   const stageIdx = STAGES.findIndex((s) => s.k === phase);
   const working = stageIdx >= 0;
-
-  useEffect(() => {
-    if (!target) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !working && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [target, working, onClose]);
+  const noteBad = !blank(note) && noteProblems(note).length > 0;
+  const hasNote = !blank(note) && !noteBad;
 
   const stamp = async () => {
     if (!target) return;
+    // The note never leaves this device here: it is only saved, so it is ready if this turns mutual.
+    if (engine) engine.setDraftNote(target.handle, hasNote ? { text: note.text.trim(), contact: note.contact.trim() } : undefined);
     try {
       const r = await onSeal(target.handle, (s) => setPhase(s));
       if (r.mutualWith) onClose();
@@ -81,163 +81,167 @@ export function SealSheet({
     }
   };
 
-  const onDragEnd = (_: unknown, info: PanInfo) => {
-    if (!working && (info.offset.y > 110 || info.velocity.y > 600)) onClose();
-  };
+  const profile = profileOf(t?.profile);
 
   return (
-    <AnimatePresence>
-      {target && (
-        <motion.div className="sheet-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }} onClick={() => !working && onClose()}>
-          <motion.div
-            className="sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Seal a half for @${target.handle}`}
-            initial={narrow ? { y: '100%' } : { opacity: 0, y: 28, scale: 0.97 }}
-            animate={narrow ? { y: '0%' } : { opacity: 1, y: 0, scale: 1 }}
-            exit={narrow ? { y: '100%', transition: { duration: 0.35, ease: [0.65, 0, 0.35, 1] } } : { opacity: 0, y: 16, scale: 0.98, transition: { duration: 0.22 } }}
-            transition={narrow ? { duration: 0.55, ease: EASE_OUT } : { type: 'spring', stiffness: 380, damping: 32 }}
-            drag={narrow && !working ? 'y' : false}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 0.6 }}
-            onDragEnd={onDragEnd}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="sheet-grab" aria-hidden />
-            <div className="sheet-head">
-              <span className="label">Seal one half</span>
-              <button className="sheet-x" onClick={onClose} disabled={working} aria-label="Close">
-                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
-                  <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
+    <Sheet open={!!target} onClose={onClose} locked={working} label={t ? `Seal a half for @${t.handle}` : 'Seal a half'} className="seal-sheet">
+      {t && (
+        <>
+          <SheetHead label="Seal one half" onClose={onClose} locked={working} />
+
+          <div className="sheet-target">
+            <Avatar handle={t.handle} size={48} />
+            <div className="sheet-target-t">
+              <h3 className="sheet-title">
+                <span>
+                  For <span data-seal>@{t.handle}</span>
+                </span>
+                <DemoTag handle={t.handle} />
+              </h3>
+              <p className="sheet-sub">{profile.headline.trim() || 'No headline yet'}</p>
+              <OpenToChips keys={profile.openTo} max={3} className="sheet-chips" />
+            </div>
+          </div>
+
+          <div className="sheet-split">
+            <div className="sheet-col">
+              <span className="label">Goes on chain</span>
+              <ul className="sheet-list mono">
+                <li>
+                  <span>envelope</span>
+                  <span className="sheet-hash">0x{envelope}…</span>
+                </li>
+                <li>
+                  <span>nullifiers</span>
+                  <span>slot + pair</span>
+                </li>
+                <li>
+                  <span>answers</span>
+                  <span>4, padded</span>
+                </li>
+                <li>
+                  <span>proof</span>
+                  <span>membership</span>
+                </li>
+              </ul>
+            </div>
+            <div className="sheet-col is-private">
+              <span className="label">Stays on this device</span>
+              <ul className="sheet-list mono">
+                <li>
+                  <span>who</span>
+                  <span data-seal>@{t.handle}</span>
+                </li>
+                <li>
+                  <span>you</span>
+                  <span>member key</span>
+                </li>
+                <li>
+                  <span>one-time key</span>
+                  <span>e</span>
+                </li>
+                <li>
+                  <span>note</span>
+                  <span>{hasNote ? 'written' : 'none'}</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          {phase === 'ready' && (
+            <div className={`seal-note${noteOpen ? ' is-open' : ''}`}>
+              <button type="button" className="seal-note-toggle" aria-expanded={noteOpen} onClick={() => setNoteOpen((o) => !o)}>
+                <span className="seal-note-ico" aria-hidden>
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none">
+                    <path d={noteOpen ? 'M4 8h8' : 'M8 4v8M4 8h8'} stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                </span>
+                <span className="seal-note-t">
+                  <b>{noteOpen ? 'Your note' : 'Add a note'}</b>
+                  <span>{noteOpen ? 'Sent only if it’s mutual' : 'Optional. Sent only if it’s mutual.'}</span>
+                </span>
               </button>
+              <AnimatePresence initial={false}>
+                {noteOpen && (
+                  <motion.div className="seal-note-body" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.4, ease: EASE_OUT }}>
+                    <div className="seal-note-in">
+                      <NoteComposer value={note} onChange={setNote} to={t.handle} />
+                      {noteBad && <p className="fld-err">{noteProblems(note).join(' ')}</p>}
+                      <p className="seal-note-fine">{NOTE_PRIVACY}</p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
+          )}
 
-            <div className="sheet-target">
-              <Avatar handle={target.handle} size={48} />
-              <div>
-                <h3 className="sheet-title">
-                  For <span data-seal>@{target.handle}</span>
-                </h3>
-                <p className="sheet-sub">
-                  {target.role} · {target.org}
+          <AnimatePresence mode="wait" initial={false}>
+            {phase === 'ready' && (
+              <motion.div key="ready" className="sheet-action" exit={{ opacity: 0, transition: { duration: 0.15 } }}>
+                <HoldToStamp label={slotsLeft === 0 ? 'No halves left' : noteBad ? 'Shorten the note first' : 'Hold to seal'} onStamp={stamp} disabled={slotsLeft === 0 || noteBad} />
+                <p className="sheet-note">
+                  {slotsLeft === 0
+                    ? 'All eight of your halves are sealed.'
+                    : `It can’t be taken back. ${slotsLeft} of 8 halves left. If they never seal theirs, nothing ever happens.`}
                 </p>
-              </div>
-            </div>
-
-            <div className="sheet-split">
-              <div className="sheet-col">
-                <span className="label">Goes on chain</span>
-                <ul className="sheet-list mono">
-                  <li>
-                    <span>envelope</span>
-                    <span className="sheet-hash">0x{envelope}…</span>
-                  </li>
-                  <li>
-                    <span>nullifiers</span>
-                    <span>slot + pair</span>
-                  </li>
-                  <li>
-                    <span>responses</span>
-                    <span>4, padded</span>
-                  </li>
-                  <li>
-                    <span>proof</span>
-                    <span>membership</span>
-                  </li>
-                </ul>
-              </div>
-              <div className="sheet-col is-private">
-                <span className="label">Stays on this device</span>
-                <ul className="sheet-list mono">
-                  <li>
-                    <span>who</span>
-                    <span data-seal>@{target.handle}</span>
-                  </li>
-                  <li>
-                    <span>you</span>
-                    <span>member key</span>
-                  </li>
-                  <li>
-                    <span>one-time key</span>
-                    <span>e</span>
-                  </li>
-                  <li>
-                    <span>slot used</span>
-                    <span>private</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-
-            <AnimatePresence mode="wait" initial={false}>
-              {phase === 'ready' && (
-                <motion.div key="ready" className="sheet-action" exit={{ opacity: 0, transition: { duration: 0.15 } }}>
-                  <HoldToStamp label={slotsLeft === 0 ? 'No halves left' : 'Hold to seal'} onStamp={stamp} disabled={slotsLeft === 0} />
-                  <p className="sheet-note">
-                    {slotsLeft === 0
-                      ? 'All eight of your halves are sealed.'
-                      : `It can’t be taken back. ${slotsLeft} of 8 halves left. If they never seal theirs, nothing ever happens.`}
-                  </p>
-                </motion.div>
-              )}
-              {working && (
-                <motion.ol key="stages" className="sheet-stages" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-                  {STAGES.map((s, i) => {
-                    const st = i < stageIdx ? 'is-done' : i === stageIdx ? 'is-now' : '';
-                    return (
-                      <li key={s.k} className={st}>
-                        <span className="sheet-stage-n" aria-hidden>
-                          {i < stageIdx ? (
-                            <motion.svg viewBox="0 0 12 12" width="12" height="12" initial={{ scale: 0.4 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 600, damping: 22 }}>
-                              <path d="M2.5 6.2 5 8.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                            </motion.svg>
-                          ) : i === stageIdx ? (
-                            <span className="spin" />
-                          ) : (
-                            <span className="mono">{i + 1}</span>
-                          )}
-                        </span>
-                        <span>
-                          <strong>{s.t}</strong>
-                          <span className="sheet-stage-d">{s.d}</span>
-                        </span>
-                      </li>
-                    );
-                  })}
-                  {live?.stage && (
-                    <li className="sheet-live">
-                      <TxStage stage={live.stage} since={live.since} />
+              </motion.div>
+            )}
+            {working && (
+              <motion.ol key="stages" className="sheet-stages" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+                {STAGES.map((s, i) => {
+                  const st = i < stageIdx ? 'is-done' : i === stageIdx ? 'is-now' : '';
+                  return (
+                    <li key={s.k} className={st}>
+                      <span className="sheet-stage-n" aria-hidden>
+                        {i < stageIdx ? (
+                          <motion.svg viewBox="0 0 12 12" width="12" height="12" initial={{ scale: 0.4 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 600, damping: 22 }}>
+                            <path d="M2.5 6.2 5 8.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                          </motion.svg>
+                        ) : i === stageIdx ? (
+                          <span className="spin" />
+                        ) : (
+                          <span className="mono">{i + 1}</span>
+                        )}
+                      </span>
+                      <span>
+                        <strong>{s.t}</strong>
+                        <span className="sheet-stage-d">{s.d}</span>
+                      </span>
                     </li>
-                  )}
-                </motion.ol>
-              )}
-              {phase === 'done' && (
-                <motion.div key="done" className="sheet-done" initial={{ opacity: 0, clipPath: 'inset(0 0 100% 0)' }} animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0)' }} transition={{ duration: 0.5, ease: EASE_OUT }}>
-                  <p className="sheet-done-big">Sealed.</p>
-                  <p className="sheet-done-p">
-                    Your half is on the chain and nobody can read it. If <span data-seal>@{target.handle}</span> ever seals theirs, you’ll both know at once.
-                    If not, this is where it ends, silently.
-                  </p>
-                  <button className="btn solid" onClick={onClose}>
-                    Back to the directory
-                  </button>
-                </motion.div>
-              )}
-              {phase === 'error' && (
-                <motion.div key="err" className="sheet-done" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                  <p className="sheet-done-big">The contract said no.</p>
-                  <p className="mono sheet-err">{err}</p>
-                  <button className="btn" onClick={onClose}>
-                    Close
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
-        </motion.div>
+                  );
+                })}
+                {live?.stage && (
+                  <li className="sheet-live">
+                    <TxStage stage={live.stage} since={live.since} />
+                  </li>
+                )}
+              </motion.ol>
+            )}
+            {phase === 'done' && (
+              <motion.div key="done" className="sheet-done" initial={{ opacity: 0, clipPath: 'inset(0 0 100% 0)' }} animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0)' }} transition={{ duration: 0.5, ease: EASE_OUT }}>
+                <p className="sheet-done-big">Sealed.</p>
+                <p className="sheet-done-p">
+                  Your half is on the chain and nobody can read it. If <span data-seal>@{t.handle}</span> ever seals theirs, you’ll both know at once. If not,
+                  this is where it ends, silently.
+                  {hasNote ? ' Your note waits on this device until then.' : ''}
+                </p>
+                <button className="btn solid" onClick={onClose}>
+                  Back to the room
+                </button>
+              </motion.div>
+            )}
+            {phase === 'error' && (
+              <motion.div key="err" className="sheet-done" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                <p className="sheet-done-big">The contract said no.</p>
+                <p className="mono sheet-err">{err}</p>
+                <button className="btn" onClick={onClose}>
+                  Close
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </>
       )}
-    </AnimatePresence>
+    </Sheet>
   );
 }

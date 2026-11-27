@@ -1,4 +1,4 @@
-// Real-proof end-to-end run of Mutual on Preview, using the same SDK the UI uses.
+// Real-proof end-to-end run of Cleave on Preview, using the same SDK the UI uses.
 //   alice → acme      one-sided: acme sees "1 admirer", nobody can tell who; no match
 //   acme → alice      acme's signal answers alice's entry in the same transaction
 //   alice confirm     alice's client finds the answer and records the match
@@ -20,8 +20,8 @@ import {
   randomScalar,
   toHex,
   unanswered,
-} from '../src/mutual.js';
-import type { MutualPrivateState } from '../contract/witnesses.js';
+} from '../src/cleave.js';
+import type { CleavePrivateState } from '../contract/witnesses.js';
 import type { Ledger } from '../contract/index.js';
 
 const s = await openSession();
@@ -53,7 +53,7 @@ try {
   const sk = { alice: memberKey('alice'), acme: memberKey('acme'), carol: memberKey('carol') };
   const pk = { alice: publicKey(sk.alice), acme: publicKey(sk.acme), carol: publicKey(sk.carol) };
   const outgoing = loadOutgoing(address);
-  const stateOf = (h: keyof typeof sk): MutualPrivateState => ({ secretKey: sk[h], outgoing: outgoing[h] ?? [] });
+  const stateOf = (h: keyof typeof sk): CleavePrivateState => ({ secretKey: sk[h], outgoing: outgoing[h] ?? [] });
 
   let l = await readLedger(s, address);
   const acmeBefore = admirerCount(l, sk.acme);
@@ -118,7 +118,7 @@ try {
     check('forged confirm rejected', false, 'it went through');
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    check('forged confirm rejected', /No such signal/.test(msg), msg.slice(0, 160));
+    check('forged confirm rejected', /No such seal|haven't sealed for them/.test(msg), msg.slice(0, 160));
   }
 
   d.e2e = { runAt: new Date().toISOString(), steps: [...(d.e2e?.steps ?? []), ...steps], checks };

@@ -19,7 +19,23 @@ function Line({ delay, children, className = '' }: { delay: number; children: Re
   );
 }
 
-export function Reveal({ me, them, block, onClose }: { me: string; them: string | null; block: number; onClose: () => void }) {
+export function Reveal({
+  me,
+  them,
+  block,
+  simulated = false,
+  onClose,
+  onOpen,
+}: {
+  me: string;
+  them: string | null;
+  block: number;
+  /** Sandbox: the block number is a simulated one. */
+  simulated?: boolean;
+  onClose: () => void;
+  /** Go to the pair's page: both profiles and both notes. */
+  onOpen: (handle: string) => void;
+}) {
   useEffect(() => {
     if (!them) return;
     const t = window.setTimeout(() => haptic(28), HIT * 1000);
@@ -112,7 +128,7 @@ export function Reveal({ me, them, block, onClose }: { me: string; them: string 
             </motion.div>
 
             <motion.span className="label reveal-meta" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: HIT + 0.3, duration: 0.4 }}>
-              Block #{block.toLocaleString()} · match recorded
+              {simulated ? 'Simulated block' : 'Block'} #{block.toLocaleString()} · match recorded
             </motion.span>
             <h2 className="reveal-title">
               <Line delay={HIT + 0.26}>It’s mutual.</Line>
@@ -133,15 +149,19 @@ export function Reveal({ me, them, block, onClose }: { me: string; them: string 
             <motion.p className="reveal-sub" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: HIT + 0.6, duration: 0.5 }}>
               You both sealed a half. Only the two of you can see this. To everyone else it is one more match id on the ledger.
             </motion.p>
-            <motion.button
-              className="btn solid reveal-btn"
-              onClick={onClose}
+            <motion.div
+              className="reveal-acts"
               initial={{ opacity: 0, scale: 0.94 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: HIT + 0.7, type: 'spring', stiffness: 420, damping: 26 }}
             >
-              Back to the room
-            </motion.button>
+              <button className="btn solid reveal-btn" onClick={() => onOpen(them)}>
+                Open your notes
+              </button>
+              <button className="btn ghost reveal-back" onClick={onClose}>
+                Back to the room
+              </button>
+            </motion.div>
           </div>
         </motion.div>
       )}

@@ -1,0 +1,110 @@
+# Cleave CI. Compiles the contract once, then runs the root type check and the
+# simulator tests, and type-checks the UI against the same compiler output.
+# The tests run the compiled contract in memory: no proof server, node or indexer.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The `compact` command-line tool, and the compiler toolchain it installs.
+  COMPACT_CLI_VERSION: 0.5.3
+  COMPACT_TOOLCHAIN: 0.36.1
+  NODE_VERSION: 22
+
+jobs:
+  compile:
+    name: Compile the contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the Compact toolchain
+        id: compact-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/bin/compact
+            ~/.compact
+          key: compact-${{ runner.os }}-${{ env.COMPACT_CLI_VERSION }}-${{ env.COMPACT_TOOLCHAIN }}
+
+      - name: Install the Compact toolchain
+        if: steps.compact-cache.outputs.cache-hit != 'true'
+        env:
+          # The tool reads GitHub's release API; a token avoids its rate limit.
+          GITHUB_TOKEN: ${{ github.token }}
+          COMPACT_NO_MODIFY_PATH: '1'
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf \
+            "https://github.com/midnightntwrk/compact/releases/download/compact-v${COMPACT_CLI_VERSION}/compact-installer.sh" | sh
+          "$HOME/.local/bin/compact" update "$COMPACT_TOOLCHAIN"
+
+      - name: Check the compiler version
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/compact" --version
+          "$HOME/.local/bin/compact" compile --version | tee /dev/stderr | grep -q "^${COMPACT_TOOLCHAIN} "
+
+      - name: Compile (without proving keys)
+        run: npm run compile:fast
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contract-managed
+          path: contract/managed
+          if-no-files-found: error
+          retention-days: 3
+
+  test:
+    name: Type check and simulator tests
+    needs: compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-managed
+          path: contract/managed
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  ui:
+    name: UI type check
+    needs: compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      # The UI imports the compiled contract from ../contract/managed/cleave.
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-managed
+          path: contract/managed
+
+      - run: npm ci
+        working-directory: ui
+      - run: npx tsc --noEmit -p .
+        working-directory: ui

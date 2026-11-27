@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 import { C, Callout, Card, Cards, Code, Facts, H2, H3, Hash, Kbd, L, Step, Steps, Table } from './ui';
+import room from '../../../deployments/preview-room.json';
+import { ROOM_CAST, ROOM_LABEL, ROOM_NAME, ROOM_SEEDS } from '../../../src/room-public';
 
 // The docs, page by page. Every fact here comes from the repo: README.md,
-// contract/mutual.compact, contract/witnesses.ts, src/mutual.ts, the
+// THREAT-MODEL.md, EVIDENCE.md, contract/cleave.compact, contract/witnesses.ts,
+// src/cleave.ts, src/profile.ts, src/note.ts, src/room-public.ts, the
 // deployments/*.json records and the npm scripts.
 
 export type DocPage = {
@@ -17,9 +20,22 @@ export type DocPage = {
   Body: () => ReactNode;
 };
 
+/** v1 contracts on Preview. Superseded by v2: they have the bugs THREAT-MODEL.md lists. */
 const FIRST = '84310b583f518243f5fe11c5b8c2a9ddc5af4362241264ac61a931f7c982472a';
-const ROOM = '55560cdca7997139987bb31067066cefc9eea6dde3bf2b9adbefb512df4b8a90';
+const ROOM_V1 = '55560cdca7997139987bb31067066cefc9eea6dde3bf2b9adbefb512df4b8a90';
+/** The open room the app uses. Until the v2 redeploy writes deployments/preview-room.json, this is still the v1 room. */
+const ROOM = room.contract.address as string;
+const ROOM_IS_V1 = ROOM === ROOM_V1;
 const REPO = 'https://github.com/0xdopewilly/cleave';
+const THREATS = `${REPO}/blob/main/THREAT-MODEL.md`;
+const EVIDENCE = `${REPO}/blob/main/EVIDENCE.md`;
+/** Filled in by the maintainer from the final `npm test` run. */
+const TEST_COUNT = '102';
+
+const seedKey = (a: string, b: string) => `${a}>${b}`;
+const SEEDS = new Set(ROOM_SEEDS.map(([a, b]) => seedKey(a, b)));
+const SEED_MATCHES = ROOM_SEEDS.filter(([a, b]) => a < b && SEEDS.has(seedKey(b, a)));
+const SEED_ONE_SIDED = ROOM_SEEDS.filter(([a, b]) => !SEEDS.has(seedKey(b, a)));
 
 /* ------------------------------------------------------------------ */
 
@@ -27,14 +43,14 @@ const intro: DocPage = {
   slug: '',
   title: 'Introduction',
   group: 'Getting started',
-  summary: 'Cleave is double-blind interest matching on Midnight. You seal half a signal for someone. If they never seal theirs, nobody ever knows.',
+  summary: 'Cleave is double-blind interest matching on Midnight. You seal half a signal for someone. If they never seal theirs, nobody learns you asked.',
   sections: ['The problem', 'What Cleave guarantees', 'Two ways to try it', 'Key facts', 'Where to go next'],
-  keywords: 'overview hiring rooms guarantees sandbox live preview contract address licence',
+  keywords: 'overview hiring rooms guarantees limits sandbox live preview contract address v2 v1 licence threat model',
   Body: () => (
     <>
       <p>
         You seal half of a signal for someone. It goes on a public chain, but nobody can read it, including the person it is for. If they never seal
-        theirs, nothing ever happens. If they do, the two halves fit, and only the two of you can tell.
+        theirs, nothing ever happens. If they do, the two halves fit, and only the two of you can tell who it was between.
       </p>
 
       <H2>The problem</H2>
@@ -43,28 +59,34 @@ const intro: DocPage = {
         ask someone to co-found with you and they say no, things are awkward. So people often say nothing, and good matches never happen.
       </p>
       <p>
-        The flagship room is <strong>hiring</strong>. You can tell three companies you are open, and your boss can never find out you looked. The same
-        protocol works for co-founders, acquisitions (“would you sell?”), investors, and old colleagues who might want to work together again.
+        The flagship use is <strong>hiring</strong>. You can tell three companies you are open, and your boss can’t find out you looked. The same protocol
+        works for co-founders, acquisitions (“would you sell?”), investors, and old colleagues who might want to work together again.
       </p>
 
       <H2>What Cleave guarantees</H2>
       <ul>
         <li>
-          <strong>One-sided interest is never revealed</strong> to anyone, including the person it was for.
+          <strong>A match needs both seals.</strong> Nobody can record a match with someone who never sealed for them. The contract checks this in{' '}
+          <C>confirm</C>.
         </li>
         <li>
-          <strong>The target learns a count, never who.</strong> A member can see that some members sealed for them, not which ones.
+          <strong>The person you sealed for sees a count, not your name</strong>, as long as they act alone.
         </li>
         <li>
-          <strong>A match is visible only to the pair.</strong> Everyone else sees that a match happened, not between whom.
+          <strong>Only the pair can tell who a match is between.</strong> Everyone else sees that a match happened.
         </li>
         <li>
-          <strong>Members act anonymously.</strong> Each move proves “some admitted member did this” without saying which.
+          <strong>Seals are anonymous.</strong> A seal proves “some admitted member did this” without saying which.
         </li>
         <li>
-          <strong>Fishing is rate-limited.</strong> Each member has 8 signals, and can seal for the same person only once.
+          <strong>Seals are limited.</strong> Each key has 8, and can seal for the same person only once.
         </li>
       </ul>
+      <Callout kind="warning" title="Where it stops">
+        Someone working with a second key, or with anyone else who sealed for you, can test whether you sealed for them. In the open demo room anyone can
+        make a second key. Timing can also give a sender away in a quiet room. See <L to="/docs/privacy#limits">Limits</L> and the{' '}
+        <L to={THREATS}>threat model</L>.
+      </Callout>
 
       <H2>Two ways to try it</H2>
       <Table
@@ -72,12 +94,14 @@ const intro: DocPage = {
         rows={[
           [
             <strong>Sandbox</strong>,
-            'The compiled contract, in your browser tab, through compact-runtime. Same circuits and asserts, no proofs and no chain.',
+            'The compiled v2 contract, in your browser tab, through compact-runtime. Same circuits and asserts, no proofs and no chain.',
             'Nothing. Open the app.',
           ],
           [
             <strong>Live</strong>,
-            'The open room on Midnight Preview. Every move is a real zero-knowledge proof and a real transaction.',
+            ROOM_IS_V1
+              ? 'The open room on Midnight Preview, with real proofs and real transactions. The v2 room is not deployed yet.'
+              : 'The open room on Midnight Preview. Every move is a real zero-knowledge proof and a real transaction.',
             'Lace on Preview, tDUST, and a proof server on localhost:6300.',
           ],
         ]}
@@ -87,11 +111,12 @@ const intro: DocPage = {
       <Facts
         items={[
           ['Network', 'Midnight Preview'],
-          ['First contract', <Hash value={FIRST} />],
-          ['Open room', <Hash value={ROOM} />],
+          ['Contract', <>v2, <C>contract/cleave.compact</C></>],
+          ['Open room', ROOM_IS_V1 ? 'v2 deployment pending' : <Hash value={ROOM} />],
+          ['v1 (superseded)', <><Hash value={FIRST} /> and <Hash value={ROOM_V1} /></>],
           ['Compact', 'Language 0.28, toolchain 0.36.1, ledger 9'],
           ['Proof server', 'midnightntwrk/proof-server:9.0.2'],
-          ['Tests', '10 simulator tests, all passing'],
+          ['Tests', `${TEST_COUNT} tests, run in CI on every push`],
           ['Licence', 'Apache-2.0'],
         ]}
       />
@@ -105,10 +130,16 @@ const intro: DocPage = {
           Seal, silence, match, and why the textbook design leaks.
         </Card>
         <Card to="/docs/privacy" title="Privacy model">
-          What each seat can see, and what Cleave does not hide.
+          What each seat can see, and the limits.
         </Card>
         <Card to="/docs/contract" title="Contract reference">
           Ledger, witnesses, circuits, domain tags and errors.
+        </Card>
+        <Card to={THREATS} title="Threat model" external>
+          Eight attackers, what each can and can’t do, and why.
+        </Card>
+        <Card to={EVIDENCE} title="Evidence" external>
+          Transactions on Preview and the commands to check them.
         </Card>
       </Cards>
     </>
@@ -123,7 +154,7 @@ const quickstart: DocPage = {
   group: 'Getting started',
   summary: 'Seal a half in the Sandbox in under a minute, then do it for real on Midnight Preview with Lace.',
   sections: ['Sandbox', 'Live on Preview', 'Get a counterpart to seal back', 'Back up your key'],
-  keywords: 'lace wallet faucet tnight tdust dust proof server docker localhost 6300 join handle seal hold record confirm backup key room:act',
+  keywords: 'lace wallet faucet tnight tdust dust proof server docker localhost 6300 join handle profile seal hold record confirm note backup key room:act',
   Body: () => (
     <>
       <H2>Sandbox</H2>
@@ -133,13 +164,20 @@ const quickstart: DocPage = {
       </p>
       <Steps>
         <Step title={<>Open <L to="/app">the app</L></>}>The room is ready in a few seconds. You start as one seat in a seeded room.</Step>
-        <Step title="Pick someone from the directory">Press Seal next to their handle.</Step>
+        <Step title="Pick someone from the directory">Open their profile, or press Seal next to their handle.</Step>
         <Step title="Hold to seal">Sealing is press-and-hold because it can’t be undone. Your half goes into the ledger feed.</Step>
-        <Step title="Switch seats and seal back">Act as the other member and seal for the first. The halves fit and both seats see the match.</Step>
+        <Step title="Switch seats and seal back">
+          Act as the other member and seal for the first. The halves fit and both seats see the match. Each side can then leave one note for the other.
+        </Step>
       </Steps>
       <Callout title="Show chain">Turn on Show chain to see any screen the way the ledger sees it: no names, only tags, nullifiers and points.</Callout>
 
       <H2>Live on Preview</H2>
+      {ROOM_IS_V1 && (
+        <Callout kind="warning" title="v2 room pending">
+          The v2 open room is not deployed yet. Until it is, use the Sandbox. It runs the v2 contract.
+        </Callout>
+      )}
       <p>
         Live mode runs the <L to="/docs/live-room">open room</L> on Midnight Preview. Lace pays the fees and proves each transaction. Your Cleave member
         key is made in the browser and stays there.
@@ -151,7 +189,7 @@ const quickstart: DocPage = {
           Registered NIGHT generates DUST, and DUST pays the fees.
         </Step>
         <Step title="Run a proof server">
-          <p>Lace proves through a local proof server. Start one with Docker:</p>
+          <p>Lace proves through a proof server. Run one on your own machine with Docker:</p>
           <Code
             lang="bash"
             code={`docker run -d --name proof-server -p 127.0.0.1:6300:6300 \\
@@ -160,12 +198,14 @@ const quickstart: DocPage = {
 curl -s localhost:6300/version   # 9.0.2`}
           />
           <p>
-            In Lace, set Settings › Midnight › Proof server to <C>Local (http://localhost:6300)</C>.
+            In Lace, set Settings › Midnight › Proof server to <C>Local (http://localhost:6300)</C>. The proof server sees every private input, including
+            whom you seal for, so don’t point Lace at a server you don’t run.
           </p>
         </Step>
         <Step title={<>Open <L to="/app?mode=live">/app?mode=live</L> and connect</>}>Press Connect Lace and approve the popup.</Step>
         <Step title="Join the room">
-          Pick a handle (2–24 characters: a–z, 0–9, <C>_ . -</C>) and press Join. This is one transaction, about 25 seconds.
+          Pick a handle (2–24 characters: a–z, 0–9, <C>_ . -</C>), fill in your public profile, and press Join. This is one transaction, about 25
+          seconds.
         </Step>
         <Step title="Seal for someone">Press Seal next to a handle, hold, and approve in Lace. Proving takes about 6 seconds, inclusion about 25.</Step>
       </Steps>
@@ -181,15 +221,20 @@ curl -s localhost:6300/version   # 9.0.2`}
       <Code lang="bash" code={`npm run room:act -- --as acme --seal <your-handle>`} />
       <p>
         Your client reads the room every 8 seconds. When @acme’s answer lands, the app shows “Someone answered your half. Record it.” Press Record it
-        and approve. That runs <C>confirm</C>, the match is recorded, and both of you can see it.
+        and approve. That runs <C>confirm</C>, the match is recorded, and both of you can see it. After that, each side can leave one note:
       </p>
+      <Code lang="bash" code={`npm run room:act -- --as acme --note <your-handle> --text 'Hi!' --contact t.me/acme`} />
 
       <H2>Back up your key</H2>
       <p>
-        After you join, press <strong>Back up key</strong>. It downloads <C>cleave-key-&lt;handle&gt;.json</C> with the room address, your handle, your secret
-        scalar and the signals you sent. The key lives in this browser’s local storage. Without it you can’t recognise your inbox or confirm a match.
+        After you join, press <strong>Back up key</strong>. It downloads <C>cleave-key-&lt;handle&gt;.json</C> with the room address, your handle, your
+        secret scalar and the seals you sent. The key lives in this browser’s local storage. Without it you can’t recognise your inbox, confirm a match or
+        read your notes, and nobody can recover it for you.
       </p>
-      <Callout kind="warning">Treat the backup like a password. Anyone with it can act as you in the room.</Callout>
+      <Callout kind="warning">
+        Treat the backup like a password. It is plain text. Anyone with it can act as you and can see everyone you sealed for, including seals that were
+        never returned.
+      </Callout>
     </>
   ),
 };
@@ -200,16 +245,28 @@ const how: DocPage = {
   slug: 'how-it-works',
   title: 'How it works',
   group: 'Protocol',
-  summary: 'Three moves: seal, silence, match. The target learns how many people signalled them, never who.',
-  sections: ['Keys and membership', 'Seal', 'Silence', 'Match', 'Crossing signals', 'Why the obvious design fails', 'Rate limits'],
-  keywords: 'jubjub keys merkle membership envelope stealth inbox tag nullifier slot pair respond confirm match crossing diffie-hellman dh leak rate limit',
+  summary: 'Three moves: seal, silence, match. Then a note for the pair. A target acting alone learns how many people sealed for them, never who.',
+  sections: [
+    'Keys and membership',
+    'Seal',
+    'Silence',
+    'Match',
+    'Why the answer names its envelope',
+    'Crossing signals',
+    'Notes and profiles',
+    'Why the obvious design fails',
+    'Rate limits',
+  ],
+  keywords:
+    'jubjub keys merkle historic membership envelope stealth inbox tag nullifier slot pair respond confirm match crossing diffie-hellman dh leak forgery v1 answer note profile leaveNote setProfile rate limit',
   Body: () => (
     <>
       <H2>Keys and membership</H2>
       <p>
         Every member has a Jubjub secret scalar <C>sk</C> and a public key <C>pk = sk·G</C>. A room’s operator admits members with{' '}
-        <C>admit(handle, pk)</C>, which adds the key to a public directory and to a Merkle tree of members. Every later move proves membership against
-        the tree’s root, which shows that some admitted member acted without showing which one.
+        <C>admit(handle, pk, profile)</C>. That adds the key to a public directory, to a Merkle tree of members, and stores the member’s public profile.
+        A seal proves membership against the tree’s root, which shows that some admitted member acted without showing which one. The tree keeps its past
+        roots, so a proof made just before someone else joins still lands.
       </p>
       <p>
         Two members A and B share a point that only they can compute: <C>s = skA·pkB = skB·pkA</C>.
@@ -218,15 +275,23 @@ const how: DocPage = {
       <div className="doc-flow">
         <div>
           <span className="label">A seals for B</span>
-          <p>Picks a one-time <C>e</C>. Posts the envelope <C>E = e·G</C> under the tag <C>H(1, e·pkB)</C>. Spends a slot nullifier and a pair nullifier.</p>
+          <p>
+            Picks a one-time <C>e ≠ 0</C>. Posts the envelope <C>E = e·G</C> under the tag <C>H(1, e·pkB)</C>. Spends a slot nullifier and a pair
+            nullifier.
+          </p>
         </div>
         <div>
           <span className="label">B, any time later</span>
-          <p>Scans the inbox with <C>skB</C>: “2 entries are for me”, not who. If B seals for A, B also answers every entry addressed to B.</p>
+          <p>
+            Scans the inbox with <C>skB</C>: “2 entries are for me”, not who. If B seals for A, B also answers every entry <C>X</C> addressed to B with{' '}
+            <C>H(2, X, skB·X, s)</C>.
+          </p>
         </div>
         <div>
           <span className="label">A’s client, on sync</span>
-          <p>Sees B’s answer for the pair, proves it authored <C>E</C> for B, and records the match id <C>H(5, s)</C>.</p>
+          <p>
+            Sees B’s answer to <C>E</C>, proves it sealed for B and knows <C>e</C>, and records the match id <C>H(5, s)</C>.
+          </p>
         </div>
       </div>
 
@@ -242,39 +307,74 @@ const how: DocPage = {
       </ul>
       <p>
         It then posts a stealth envelope: a fresh point <C>E = e·G</C> stored under the inbox tag <C>H(1, e·pkB)</C>. Only B can find it, by computing{' '}
-        <C>H(1, skB·E)</C>. In the same transaction it answers up to 4 entries in the sender’s own inbox (see <L to="#match">Match</L>).
+        <C>H(1, skB·E)</C>. The one-time key must not be 0. With 0, the envelope would be the identity point, which every member’s scan matches. In the
+        same transaction the sender answers up to 4 entries in its own inbox (see <L to="#match">Match</L>).
       </p>
 
       <H2>Silence</H2>
       <p>
-        B’s client scans the inbox with B’s secret key and counts the entries addressed to B. That count is all B learns. If B never seals back, that is
-        the end of it, forever. Nothing on the ledger can be computed without a member’s secret scalar or an envelope’s one-time scalar.
+        B’s client scans the inbox with B’s secret key and counts the entries addressed to B. If B acts alone, that count is all B learns. If B never seals
+        back, nothing else happens. Every tag, nullifier and answer on the ledger needs a member’s secret scalar, an envelope’s one-time scalar, or the
+        pair’s shared point to compute.
       </p>
 
       <H2>Match</H2>
       <p>
-        When B seals for A, B also answers every envelope addressed to B with <C>H(2, skB·X, s)</C>, where <C>X</C> is the envelope point and{' '}
-        <C>s</C> is the point B shares with A. An answer means something only to the one member who shares <C>s</C>.
+        When B seals for A, B also answers every envelope <C>X</C> addressed to B with <C>H(2, X, skB·X, s)</C>, where <C>s</C> is the point B shares
+        with A. The answer means something only to a member who shares <C>s</C>.
       </p>
       <p>
-        A’s client sees that answer on its next sync and runs <C>confirm()</C>. The circuit proves A authored the envelope for B (it knows an <C>e</C>{' '}
-        with <C>H(1, e·pkB)</C> in the inbox) and that B answered it: <C>H(2, e·pkB, s)</C> is in the responses set. That only holds if B sealed for A.
-        It then records <C>H(5, s)</C>. Both members, and only they, can recognise that id.
+        A’s client sees that answer on its next sync and runs <C>confirm()</C>. The circuit proves three things:
+      </p>
+      <ul>
+        <li>A sealed for B, because A’s pair nullifier is spent;</li>
+        <li>
+          A knows an <C>e ≠ 0</C> with <C>H(1, e·pkB)</C> in the inbox;
+        </li>
+        <li>
+          <C>H(2, E, e·pkB, s)</C>, with <C>E = e·G</C>, is in the answers.
+        </li>
+      </ul>
+      <p>
+        Only <C>skB</C> can post that answer, and B posts it only by sealing for A. The circuit then records <C>H(5, s)</C>. Only the two members can tell
+        who that id belongs to.
       </p>
       <Callout title="Three transactions per match">
         A match takes A’s seal, B’s seal and A’s confirm, about 75 seconds on Preview. Clients run <C>pendingActions()</C> on every sync, so the match
         lands no matter who sealed first.
       </Callout>
 
+      <H2>Why the answer names its envelope</H2>
+      <p>
+        In v1 an answer was <C>H(2, sk·X, s)</C>, without <C>X</C>. The incoming points are private inputs, so a sealer could choose{' '}
+        <C>X = (e·skA⁻¹)·pkB</C>. Then <C>skA·X = e·pkB</C>, and A posted the very answer only B should be able to post. A then confirmed a match B never
+        sealed for.
+      </p>
+      <p>
+        v2 puts <C>X</C> in the hash, and <C>confirm</C> checks it with <C>X = e·G</C>. A forger now needs <C>skA·e·G = e·skB·G</C>, which means{' '}
+        <C>skA = skB</C>. Tests replay the v1 attack and check that v2 refuses it.
+      </p>
+
       <H2>Crossing signals</H2>
       <p>
         If B seals first and A seals later, A’s <C>signal()</C> answers B’s waiting envelope in the same transaction. If both seal before either sees the
-        other’s envelope, each client later runs <C>respond()</C>, which proves authorship of its earlier envelope and posts the missing answers. Then{' '}
-        <C>confirm()</C> succeeds for whichever side syncs first.
+        other’s envelope, each client later runs <C>respond()</C>. It requires the caller’s own pair nullifier for that target, so only someone who sealed
+        can answer on that pair, and it posts the missing answers. Then <C>confirm()</C> succeeds for whichever side syncs first.
       </p>
       <p>
-        Each call answers exactly 4 entries. Unused slots are padded with random points, which look the same as real envelopes, so the answers don’t
+        Each call answers exactly 4 entries. Unused places are padded with random points, which look the same as real envelopes, so the answers don’t
         reveal how many entries were real.
+      </p>
+
+      <H2>Notes and profiles</H2>
+      <p>
+        <strong>Profiles</strong> are public by design: a headline, a short about, a link, and what the member is open to, in 256 bytes at{' '}
+        <C>H(7, pk)</C>. The operator writes the first one at <C>admit</C>. After that, only the key’s owner can change it, with <C>setProfile()</C>.
+      </p>
+      <p>
+        <strong>Notes</strong> are for the pair. Before a match, your note stays on your device. After a match, <C>leaveNote()</C> stores it at{' '}
+        <C>H(6, s, author)</C>, encrypted with AES-256-GCM under a key derived from <C>s</C>. Every note is 256 bytes, so the length doesn’t show. Each
+        side can leave one note, and it can’t be changed.
       </p>
 
       <H2>Why the obvious design fails</H2>
@@ -293,9 +393,11 @@ const how: DocPage = {
       <Table
         head={['Limit', 'Enforced by', 'Why']}
         rows={[
-          ['8 signals per member', 'Slot nullifier H(3, sk, slot), slot < 8', 'Stops a member from sealing for everyone to fish for matches.'],
-          ['One signal per pair', 'Pair nullifier H(4, sk, target)', 'Stops double sealing. The target can’t compute it.'],
-          ['1,024 members per room', 'memberCount < 1024 in admit', 'The member tree has depth 10.'],
+          ['8 seals per key', 'Slot nullifier H(3, sk, slot), slot < 8', 'Stops one key from sealing for everyone. It is per key, not per person.'],
+          ['One seal per pair', 'Pair nullifier H(4, sk, target)', 'Stops double sealing. The target can’t compute it.'],
+          ['One handle per key', 'admit refuses a key that already has a profile', 'Stops decoy handles and profile overwrites.'],
+          ['One note per side', 'Note index H(6, s, author)', 'A note can’t be overwritten, by the partner or by its author.'],
+          ['1,024 members per room', 'memberCount.lessThan(1024) in admit', 'The member tree has depth 10.'],
         ]}
       />
     </>
@@ -308,66 +410,115 @@ const privacy: DocPage = {
   slug: 'privacy',
   title: 'Privacy model',
   group: 'Protocol',
-  summary: 'What each seat can see: you, the person you sealed for, the chain, and everyone else.',
-  sections: ['What each seat can see', 'What Cleave does not hide', 'Timing', 'What leaves your device'],
-  keywords: 'who sees what chain target bystander operator timing correlation leak hidden witness private state',
+  summary: 'What each seat can see, what Cleave does not hide, and the limits we do not defend.',
+  sections: ['What each seat can see', 'What Cleave does not hide', 'Limits', 'Timing', 'What leaves your device'],
+  keywords:
+    'who sees what chain target bystander operator helper second key sybil collusion withhold timing correlation feed leak link proof server local storage threat model',
   Body: () => (
     <>
       <H2>What each seat can see</H2>
       <Table
         head={['', 'You', 'Them (the target)', 'The chain', 'Everyone else']}
         rows={[
-          ['You sealed for @acme', 'Yes', '“Someone did”, plus a count', 'An envelope point and tag', '“A member did something”'],
+          ['You sealed for @acme', 'Yes', '“Someone did”, plus a count', 'An envelope point and tag', '“A member sealed for someone”'],
           ['Who sealed for you', 'A count only', '—', 'Unlinkable tags', '—'],
-          ['You and @acme both sealed', '✓ @acme', '✓ you', 'A match id', '“A match happened”'],
-          ['Interest that was never returned', 'Only you', <strong>Never</strong>, <strong>Never</strong>, <strong>Never</strong>],
-          ['Which member acted', 'You', 'Unknown', 'A membership proof', 'Unknown'],
-          ['Your membership', 'Yes', 'Your handle is in the directory', 'Directory entry and tree leaf', 'Your handle is in the directory'],
+          ['You and @acme both sealed', '✓ @acme', '✓ you', 'A match id, linked to the two seals', '“A match happened”'],
+          [
+            'Interest that was never returned',
+            'Only you',
+            <>
+              <strong>Not alone.</strong> With a second key or a helper, yes (see <L to="#limits">Limits</L>).
+            </>,
+            'Not readable',
+            'Not readable',
+          ],
+          ['Which member sealed', 'You', 'Unknown', 'A membership proof', 'Unknown, except by timing'],
+          ['Your membership and profile', 'Yes', 'Public', 'Directory entry, tree leaf, profile', 'Public'],
         ]}
       />
 
       <H2>What Cleave does not hide</H2>
       <ul>
         <li>
-          <strong>Which circuit ran</strong> (<C>admit</C>, <C>signal</C>, <C>respond</C> or <C>confirm</C>) and when.
+          <strong>Which circuit ran, and when.</strong> Every transaction’s circuit (<C>admit</C>, <C>signal</C>, <C>respond</C>, <C>confirm</C>,{' '}
+          <C>leaveNote</C>, <C>setProfile</C>) and block are public.
         </li>
         <li>
-          <strong>Directory handles.</strong> They are public by design, so members have someone to pick.
+          <strong>Handles and profiles.</strong> They are public by design, so members have someone to pick.
         </li>
         <li>
-          <strong>The number of envelopes addressed to a member</strong>, which only that member can compute.
+          <strong>Which two seals became a match.</strong> <C>respond</C> and <C>confirm</C> show the caller’s pair nullifier, so anyone can tie a{' '}
+          <C>respond</C> to the seal it serves, and a match to the two seals that made it. This links transactions to each other, not to names.
         </li>
         <li>
-          <strong>The operator’s view.</strong> The operator admits members and so sees the directory. They see nothing else.
+          <strong>Counts.</strong> Members, seals and matches are public. Each member can also count the envelopes addressed to them.
         </li>
       </ul>
 
+      <H2>Limits</H2>
+      <H3>A second key or a helper can test a seal</H3>
+      <p>
+        Your client answers every envelope in your inbox, in every pair you sealed for. Say a helper seals for you and hands its one-time key to someone
+        else, T. T can then compute your answer to the helper’s envelope in the you–T pair and look for it on the ledger. It is there exactly when you
+        sealed for T. T never seals.
+      </p>
+      <p>
+        In a closed room, this takes two members working together, one person with two keys, or the operator plus one member. In the open room, anyone
+        can make a second key. No change to the answer hash fixes this. A full fix needs a different tool, such as MPC, threshold encryption or a trusted
+        enclave. So we state the promise as: <strong>hidden from a target acting alone</strong>. A test in the repo shows the limit is real.
+      </p>
+      <H3>The first to learn can hold back</H3>
+      <p>
+        A modified client can seal back without answering your envelope, read your client’s answer to theirs, and record the match later, or never. Each
+        key’s 8 seals limit how often it can do this. A fair exchange needs a trusted or threshold matchmaker.
+      </p>
+      <H3>The operator</H3>
+      <p>
+        The operator admits members, so they see the directory. They can’t see seals or read notes. But they can admit extra keys, which is enough for the
+        helper test above, and they can’t remove anyone.
+      </p>
+      <H3>The open room</H3>
+      <p>
+        Its admin secret is public, so anyone can admit as many keys as they like. That breaks the 8-seal limit, inflates counts, and lets anyone fill all
+        1,024 places. Treat it as a demo.
+      </p>
+      <p>
+        The full list, with the circuit and assert behind each line, is in the <L to={THREATS}>threat model</L>.
+      </p>
+
       <H2>Timing</H2>
       <p>
-        Timing correlation is possible: “an envelope appeared, then a respond followed.” The interface only shows aggregate counters refreshed on an
-        interval, never single events, so the site itself can’t be used to time someone’s move. Anyone reading the chain directly still sees when each
-        transaction landed.
+        Every transaction’s circuit and block are public. The app’s ledger feed lists them one by one, with their public bytes. In a quiet room this makes
+        it easy to see “someone joined, then a seal landed”, which can name the sender.
+      </p>
+      <p>
+        Our own first human match shows it. On the v1 open room, a new member joined after about 5,000 quiet blocks, and a match followed within 160
+        blocks. Batching, random delays and cover traffic would help. None of them is built yet.
       </p>
       <Callout title="Why pair nullifiers are keyed by the sender">
-        An earlier version used <C>H(4, s, me)</C>. The target knows <C>s</C> for every member, so it could test which members had sealed for it. The
-        current <C>H(4, sk, target)</C> uses the sender’s secret scalar, which the target never has.
+        An early draft used <C>H(4, s, me)</C>. The target knows <C>s</C> for every member, so it could test which members had sealed for it. The
+        contract uses <C>H(4, sk, target)</C>, keyed by the sender’s secret scalar, which the target never has.
       </Callout>
 
       <H2>What leaves your device</H2>
       <Table
         head={['Value', 'Where it lives']}
         rows={[
-          ['Secret scalar sk', 'Your device only (witness secretKey)'],
-          ['Who you sealed for, and each envelope’s one-time e', 'Your device only (private state outgoing)'],
+          ['Secret scalar sk', 'Your device only: local storage and your backup file, in plain text'],
+          ['Who you sealed for, and each envelope’s one-time e', 'Your device only, in plain text'],
+          ['Your note draft, before a match', 'Your device only'],
           ['Slot number, incoming entries', 'Your device only (witnesses slot, incoming)'],
+          ['Every private input above, while proving', 'Your proof server. Run it on your own machine.'],
+          ['Handle, public key, profile', 'Public ledger (directory, members, profiles)'],
           ['Inbox tag and envelope point', 'Public ledger (inbox)'],
           ['Slot and pair nullifiers', 'Public ledger (spent)'],
-          ['Answers H(2, …)', 'Public ledger (responses)'],
+          ['Answers H(2, X, sk·X, s)', 'Public ledger (responses)'],
           ['Match id H(5, s)', 'Public ledger (matches)'],
+          ['Your note, after a match', 'Public ledger (notes), encrypted for the pair, 256 bytes'],
         ]}
       />
       <p>
-        The README’s end-to-end run on Preview checked this directly: none of the 9 new ledger values after a signal contained a member key.
+        On v1, the end-to-end run on Preview checked this directly: none of the 9 new ledger values after a seal contained a member key.
       </p>
     </>
   ),
@@ -379,14 +530,15 @@ const contract: DocPage = {
   slug: 'contract',
   title: 'Contract reference',
   group: 'Reference',
-  summary: 'contract/mutual.compact: ledger, witnesses, circuits, hashing, and every assert message.',
+  summary: 'contract/cleave.compact (v2): ledger, witnesses, circuits, hashing, and every assert message.',
   sections: ['Ledger', 'Witnesses', 'Circuits', 'Domain tags', 'Hashing', 'Errors', 'The signal circuit'],
-  keywords: 'compact ledger witnesses circuits admit signal respond confirm domain tags hashing transientHash persistentHash nullifier merkle tree admin sealed errors assert prover key proving time',
+  keywords:
+    'compact ledger witnesses circuits admit signal respond confirm leaveNote setProfile profiles notes version domain tags hashing transientHash persistentHash nullifier historic merkle tree admin sealed errors assert prover key proving time',
   Body: () => (
     <>
       <p>
-        The contract is <L to={`${REPO}/blob/main/contract/mutual.compact`}>contract/mutual.compact</L>, written for Compact language 0.28 (toolchain
-        0.36.1, ledger 9). It keeps its working name, <C>mutual</C>, because its domain tags are fixed on chain.
+        The contract is <L to={`${REPO}/blob/main/contract/cleave.compact`}>contract/cleave.compact</L>, written for Compact language 0.28 (toolchain
+        0.36.1, ledger 9). This page covers v2. v1 was called <C>mutual</C>, and its rooms on Preview are superseded.
       </p>
 
       <H2>Ledger</H2>
@@ -394,23 +546,26 @@ const contract: DocPage = {
         mono={[0, 1]}
         head={['Field', 'Type', 'Holds']}
         rows={[
-          ['admin', 'sealed Bytes<32>', 'The operator key, persistentHash("mutual:admin", secret). Set once in the constructor.'],
-          ['members', 'MerkleTree<10, JubjubPoint>', 'Admitted member keys. Proofs against its root hide which member acts.'],
+          ['version', 'sealed Uint<8>', 'The contract version, 2.'],
+          ['admin', 'sealed Bytes<32>', 'The operator key, persistentHash("cleave:admin", secret). Set once in the constructor.'],
+          ['members', 'HistoricMerkleTree<10, JubjubPoint>', 'Admitted member keys. Proofs against any past root hide which member acts.'],
           ['directory', 'Map<Bytes<32>, JubjubPoint>', 'Public handle → public key.'],
           ['memberCount', 'Counter', 'Members admitted (at most 1,024).'],
+          ['profiles', 'Map<Bytes<32>, Vector<8, Bytes<32>>>', 'H(7, pk) → public profile, 256 bytes. A row exists only for admitted keys.'],
           ['inbox', 'Map<Bytes<32>, JubjubPoint>', 'Inbox tag → envelope point E.'],
           ['spent', 'Set<Bytes<32>>', 'Slot and pair nullifiers.'],
-          ['responses', 'Set<Bytes<32>>', 'Answers H(2, sk·X, s).'],
+          ['responses', 'Set<Bytes<32>>', 'Answers H(2, X, sk·X, s).'],
           ['matches', 'Set<Bytes<32>>', 'Match ids H(5, s).'],
-          ['signalCount', 'Counter', 'Signals sealed.'],
+          ['notes', 'Map<Bytes<32>, Vector<8, Bytes<32>>>', 'H(6, s, author) → note, AES-256-GCM, 256 bytes.'],
+          ['signalCount', 'Counter', 'Seals made.'],
           ['matchCount', 'Counter', 'Matches recorded.'],
         ]}
       />
 
       <H2>Witnesses</H2>
       <p>
-        Private inputs, implemented in <C>contract/witnesses.ts</C>. They read the member’s private state, which never leaves the device. The SDK fills{' '}
-        <C>call</C> before each circuit call.
+        Private inputs, implemented in <C>contract/witnesses.ts</C>. They read the member’s private state, which never leaves the device except to the
+        proof server. The SDK fills <C>call</C> before each circuit call.
       </p>
       <Table
         mono={[0, 1]}
@@ -428,7 +583,7 @@ const contract: DocPage = {
       <Code
         lang="ts"
         title="contract/witnesses.ts"
-        code={`export interface MutualPrivateState {
+        code={`export interface CleavePrivateState {
   readonly adminSecret?: Uint8Array;   // operator only
   readonly secretKey?: bigint;         // the member's Jubjub scalar
   readonly outgoing: readonly OutgoingSignal[];
@@ -443,33 +598,51 @@ const contract: DocPage = {
 
       <H2>Circuits</H2>
       <Table
-        mono={[0, 1, 2, 3, 4]}
-        head={['Circuit', 'k', 'Prover key', 'Proving', 'Inclusion']}
+        mono={[0, 1, 2, 3]}
+        head={['Circuit', 'Prover key (v2)', 'Proving (v1, measured)', 'Inclusion (v1)']}
         rows={[
-          ['admit', '13', '12.3 MB', '2.7–3.2 s', '~24 s'],
-          ['signal', '14', '24.7 MB', '5.6–6.5 s', '~24–27 s'],
-          ['respond', '13', '12.3 MB', '—', '—'],
-          ['confirm', '13', '12.3 MB', '3.2 s', '~24 s'],
+          ['admit', '24.6 MB', '2.7–3.2 s', '~22–24 s'],
+          ['signal', '24.7 MB', '5.5–8.3 s', '~24–29 s'],
+          ['respond', '4.2 MB', '3.1–4.4 s', '~24 s'],
+          ['confirm', '4.2 MB', '2.8–3.2 s', '~24 s'],
+          ['leaveNote', '2.1 MB', 'pending', 'pending'],
+          ['setProfile', '2.1 MB', 'pending', 'pending'],
         ]}
       />
-      <p className="doc-note">Proving times are from the proof server on 4 vCPUs. Inclusion is time to a block on Preview.</p>
-      <H3>admit(handle, pk)</H3>
-      <p>Operator only. Checks the admin key, that the handle is free and that the room has room, then adds the key to the directory and the tree.</p>
+      <p className="doc-note">
+        Proving times were measured on v1, with the proof server on 4 vCPUs. Inclusion is time to a block on Preview. v2 times will be measured after the
+        v2 redeploy.
+      </p>
+      <H3>admit(handle, pk, profile)</H3>
+      <p>
+        Operator only. Checks the admin key, that the handle is free, that the key is valid (not the identity point) and not already in the room, and that
+        the room has space. Then it adds the key to the directory and the tree and stores the profile.
+      </p>
+      <H3>setProfile(profile)</H3>
+      <p>Rewrites the caller’s own profile. The key comes from the caller’s secret scalar, and only admitted keys have a profile to rewrite.</p>
       <H3>signal()</H3>
       <p>
-        Seals a half for <C>target()</C>. Proves membership of both sides, spends a slot nullifier and a pair nullifier, posts the envelope, and answers
-        up to 4 incoming entries.
+        Seals a half for <C>target()</C>. Proves membership of both sides, spends a slot nullifier and a pair nullifier, posts the envelope (one-time key
+        not 0), and answers 4 incoming entries.
       </p>
       <H3>respond()</H3>
-      <p>Answers entries that arrived after the caller sealed for <C>target()</C>. The caller must prove it authored that earlier envelope.</p>
+      <p>
+        Answers entries that arrived after the caller sealed for <C>target()</C>. Requires the caller’s own pair nullifier for that target.
+      </p>
       <H3>confirm()</H3>
       <p>
-        Proves the caller authored the envelope for <C>target()</C> and that the target answered it, then records <C>H(5, s)</C> and increments{' '}
-        <C>matchCount</C>.
+        Requires the caller’s pair nullifier, a one-time key <C>e ≠ 0</C> whose inbox tag <C>H(1, e·pkT)</C> exists, and the target’s answer{' '}
+        <C>H(2, e·G, e·pkT, s)</C>. Then it records <C>H(5, s)</C> once and increments <C>matchCount</C>.
+      </p>
+      <H3>leaveNote(note)</H3>
+      <p>
+        Requires a recorded match with <C>target()</C>. Stores the note once at <C>H(6, s, publicKey(sk))</C>, so each side can write only its own
+        place.
       </p>
       <p>
         The contract also exports pure circuits used off-chain through <C>pureCircuits</C>: <C>adminKey</C>, <C>publicKey</C>, <C>dh</C>, <C>h1</C>,{' '}
-        <C>h2</C>, <C>inboxTag</C>, <C>responseTag</C>, <C>slotNullifier</C>, <C>pairNullifier</C> and <C>matchId</C>.
+        <C>h2</C>, <C>h3</C>, <C>inboxTag</C>, <C>responseTag</C>, <C>slotNullifier</C>, <C>pairNullifier</C>, <C>matchId</C>, <C>noteIndex</C> and{' '}
+        <C>profileKey</C>.
       </p>
 
       <H2>Domain tags</H2>
@@ -478,10 +651,12 @@ const contract: DocPage = {
         head={['Tag', 'Value', 'Meaning']}
         rows={[
           ['1', 'H(1, e·pkB)', 'Inbox tag. B finds it as H(1, skB·E).'],
-          ['2', 'H(2, sk·X, s)', 'Answer to entry X, meaningful only to the pair that shares s.'],
-          ['3', 'H(3, sk, slot)', 'Slot nullifier, one of 8 per member.'],
+          ['2', 'H(2, X, sk·X, s)', 'Answer to envelope X, meaningful only to the pair that shares s. Naming X stops forged answers.'],
+          ['3', 'H(3, sk, slot)', 'Slot nullifier, one of 8 per key.'],
           ['4', 'H(4, sk, target)', 'Pair nullifier, keyed by the sender’s secret.'],
           ['5', 'H(5, s)', 'Match id. Symmetric, so both members compute it.'],
+          ['6', 'H(6, s, author)', 'Where the author’s note for the pair lives.'],
+          ['7', 'H(7, pk)', 'Where a member’s public profile lives.'],
         ]}
       />
 
@@ -489,7 +664,7 @@ const contract: DocPage = {
       <p>
         Hashes use <C>transientHash</C> over <C>Field</C> vectors, then <C>upgradeFromTransient</C> to <C>Bytes&lt;32&gt;</C>. The proving backend
         can’t hash a <C>JubjubPoint</C> directly, so points are hashed by their affine coordinates (<C>jubjubPointX</C>, <C>jubjubPointY</C>) and
-        scalars are cast to <C>Field</C>. Every hash starts with its domain tag.
+        scalars are cast to <C>Field</C>. Every hash starts with its domain tag. The admin key uses <C>persistentHash</C>.
       </p>
       <Callout kind="warning" title="Known limit">
         <C>transientHash</C> values aren’t guaranteed stable across network upgrades. A ledger upgrade could make stored tags unrecomputable. Moving to{' '}
@@ -503,47 +678,56 @@ const contract: DocPage = {
         rows={[
           ['Only the admin can do this', 'admit', 'The admin secret is wrong.'],
           ['Handle already taken', 'admit', 'The handle is in the directory.'],
+          ['Not a valid key', 'admit', 'The key is the identity point, whose secret is 0.'],
+          ['Key already in the room', 'admit', 'The key was admitted before, under any handle.'],
           ['Directory is full', 'admit', '1,024 members already.'],
-          ['Path is not for this key', 'all but admit', 'The Merkle path’s leaf is a different key.'],
-          ['Not a member', 'all but admit', 'The path’s root is not a root of the member tree.'],
-          ['You can’t signal yourself', 'signal', 'Target equals the sender.'],
-          ['No signal slots left', 'signal', 'Slot index is 8 or more.'],
-          ['Signal slot already used', 'signal', 'That slot nullifier is spent.'],
-          ['You already signalled them', 'signal', 'The pair nullifier is spent.'],
+          ['Join the room first', 'setProfile', 'The caller’s key was never admitted.'],
+          ['Path is not for this key', 'signal', 'The Merkle path’s leaf is a different key.'],
+          ['Not a member', 'signal', 'The path’s root is not a root of the member tree.'],
+          ['You can’t seal for yourself', 'signal', 'Target equals the sender.'],
+          ['No seals left', 'signal', 'Slot index is 8 or more.'],
+          ['Seal slot already used', 'signal', 'That slot nullifier is spent.'],
+          ['You already sealed for them', 'signal', 'The pair nullifier is spent.'],
+          ['Bad ephemeral', 'signal, confirm', 'The one-time key is 0.'],
           ['Reused ephemeral', 'signal', 'That inbox tag already exists.'],
-          ['No such signal', 'respond, confirm', 'The caller did not author an envelope for this target.'],
-          ['Not mutual (yet)', 'confirm', 'The target has not answered.'],
+          ['You haven’t sealed for them', 'respond, confirm', 'The caller’s pair nullifier for this target is not spent.'],
+          ['No such seal', 'confirm', 'No envelope with this one-time key for this target.'],
+          ['Not mutual (yet)', 'confirm', 'The target has not answered this envelope.'],
           ['Already matched', 'confirm', 'The match id is already recorded.'],
+          ['Not a match', 'leaveNote', 'No recorded match with this target.'],
+          ['Note already left', 'leaveNote', 'The caller already left a note for this pair.'],
         ]}
       />
 
       <H2>The signal circuit</H2>
       <Code
         lang="compact"
-        title="contract/mutual.compact"
+        title="contract/cleave.compact"
         code={`export circuit signal(): [] {
   const sk = secretKey();
   const me = publicKey(sk);
   requireMember(me);
   const t = target();
   requireMember(t);
-  assert(disclose(t != me), "You can't signal yourself");
+  assert(disclose(t != me), "You can't seal for yourself");
 
-  // Rate limit: one of SLOTS signals per member.
+  // Rate limit: one of SLOTS seals per member.
   const i = slot();
-  assert(disclose(i < 8), "No signal slots left");
+  assert(disclose(i < 8), "No seals left");
   const nSlot = disclose(slotNullifier(sk, i as Field));
-  assert(!spent.member(nSlot), "Signal slot already used");
+  assert(!spent.member(nSlot), "Seal slot already used");
   spent.insert(nSlot);
 
-  // One signal per (sender, target) pair.
+  // One seal per (sender, target) pair.
   const s = dh(t, sk);
   const nPair = disclose(pairNullifier(sk, t));
-  assert(!spent.member(nPair), "You already signalled them");
+  assert(!spent.member(nPair), "You already sealed for them");
   spent.insert(nPair);
 
-  // The inbox entry, which only the target can find.
+  // The envelope, which only the target can find. e = 0 would make the
+  // envelope the identity point, which every member's scan matches.
   const e = ephemeral();
+  assert(disclose((e as Field) != (0 as Field)), "Bad ephemeral");
   const tag = disclose(inboxTag(dh(t, e)));
   assert(!inbox.member(tag), "Reused ephemeral");
   inbox.insert(tag, disclose(publicKey(e)));
@@ -562,9 +746,10 @@ const sdk: DocPage = {
   slug: 'sdk',
   title: 'SDK',
   group: 'Reference',
-  summary: 'src/mutual.ts: keys, inbox scanning, and the private state each circuit call needs. Browser-safe, no node:* imports.',
-  sections: ['Constants', 'Keys and handles', 'Reading the ledger', 'Preparing calls', 'The sync loop'],
-  keywords: 'typescript api functions newIdentity myInbox admirerCount slotsLeft alreadySignalled isMatched canConfirm prepareSignal prepareRespond prepareConfirm pendingActions padIncoming unanswered handleBytes',
+  summary: 'src/cleave.ts, src/profile.ts and src/note.ts: keys, inbox scanning, profiles, notes, and the private state each circuit call needs. Browser-safe.',
+  sections: ['Constants', 'Keys and handles', 'Reading the ledger', 'Preparing calls', 'Profiles and notes', 'The sync loop'],
+  keywords:
+    'typescript api functions newIdentity myInbox admirerCount slotsLeft alreadySignalled isMatched isMutual answerTag canConfirm prepareSignal prepareRespond prepareConfirm prepareNote pendingActions padIncoming unanswered handleBytes encodeProfile decodeProfile profileOf sealNote openNote pairNotes',
   Body: () => (
     <>
       <p>
@@ -577,9 +762,11 @@ const sdk: DocPage = {
         mono={[0, 1]}
         head={['Name', 'Value', 'Notes']}
         rows={[
-          ['SLOTS', '8', 'Signals per member. Must match i < 8 in the contract.'],
+          ['SLOTS', '8', 'Seals per key. Must match i < 8 in the contract.'],
           ['INCOMING', '4', 'Entries answered per call. Must match Vector<4>.'],
           ['JUBJUB_ORDER', '0x0e7db4ea…6f72cb7n', 'Order of the Jubjub prime-order subgroup.'],
+          ['PROFILE_BYTES', '256', 'src/profile.ts. 8 cells of 32 bytes.'],
+          ['NOTE_BYTES', '256', 'src/note.ts. 12-byte IV, ciphertext and tag.'],
         ]}
       />
 
@@ -600,32 +787,39 @@ handleString(b: Uint8Array): string`}
       <Code
         lang="ts"
         code={`directory(ledger): { handle: string; publicKey: JubjubPoint }[]
-myInbox(ledger, sk): { tag: Uint8Array; ephemeral: JubjubPoint }[]
+myInbox(ledger, sk): { tag: Uint8Array; ephemeral: JubjubPoint }[]  // skips the identity point
 admirerCount(ledger, sk): number             // how many, never who
 slotsLeft(ledger, sk): number
 nextFreeSlot(ledger, sk): number | undefined
 alreadySignalled(ledger, sk, target): boolean
-isMatched(ledger, sk, them): boolean
+isMatched(ledger, sk, them): boolean         // a match id is recorded
+isMutual(ledger, sk, them): boolean          // you sealed AND a match is recorded
+answerTag(x, sk, s): Uint8Array              // H(2, x, sk·x, s)
 canConfirm(ledger, sk, sig: OutgoingSignal): boolean
 unanswered(ledger, sk, target): JubjubPoint[]`}
       />
+      <p className="doc-note">
+        Show “mutual” with <C>isMutual</C>, not <C>isMatched</C>. On v2 they agree. The extra check keeps a forged v1 match from ever showing as mutual
+        to someone who never sealed.
+      </p>
 
       <H2>Preparing calls</H2>
       <p>
-        Each prepare function returns the private state the witnesses read for the next call. <C>prepareSignal</C> already records the outgoing signal;
+        Each prepare function returns the private state the witnesses read for the next call. <C>prepareSignal</C> already records the outgoing seal;
         if the transaction fails, keep the previous state.
       </p>
       <Code
         lang="ts"
-        code={`prepareSignal(ps, ledger, target: JubjubPoint): MutualPrivateState
-prepareRespond(ps, ledger, sig: OutgoingSignal): MutualPrivateState
-prepareConfirm(ps, sig: OutgoingSignal): MutualPrivateState
+        code={`prepareSignal(ps, ledger, target: JubjubPoint): CleavePrivateState
+prepareRespond(ps, ledger, sig: OutgoingSignal): CleavePrivateState
+prepareConfirm(ps, sig: OutgoingSignal): CleavePrivateState
+prepareNote(ps, target: JubjubPoint): CleavePrivateState
 padIncoming(points: readonly JubjubPoint[]): JubjubPoint[]  // to exactly 4`}
       />
       <Code
         lang="ts"
         title="Seal a half"
-        code={`import { directory, prepareSignal } from './src/mutual';
+        code={`import { directory, prepareSignal } from './src/cleave';
 
 const acme = directory(ledger).find((d) => d.handle === 'acme')!;
 const next = prepareSignal(privateState, ledger, acme.publicKey);
@@ -634,14 +828,32 @@ const next = prepareSignal(privateState, ledger, acme.publicKey);
 // On success, keep \`next\`; it remembers the envelope's one-time key.`}
       />
 
+      <H2>Profiles and notes</H2>
+      <Code
+        lang="ts"
+        code={`// src/profile.ts: public, 256 bytes at H(7, pk)
+encodeProfile(p: Profile): Uint8Array[]      // 8 cells of 32 bytes
+decodeProfile(cells): Profile                // never throws
+profileOf(ledger, pk): Profile | undefined
+profileProblems(p): string[]                 // byte limits: headline 60, about 140, link 48
+profileHref(link): string | undefined        // http(s) links only
+
+// src/note.ts: for the pair, 256 bytes at H(6, s, author)
+sealNote(sk, them, note): Promise<Uint8Array[]>    // AES-256-GCM, key from HKDF(s, author)
+openNote(sk, other, author, cells): Promise<Note>
+pairNotes(ledger, sk, them): Promise<{ mine?: Note; theirs?: Note }>
+noteLeft(ledger, sk, them): boolean
+noteProblems(n): string[]                    // byte limits: text 180, contact 40`}
+      />
+
       <H2>The sync loop</H2>
       <p>
-        <C>pendingActions</C> says what a client should do next: confirm any answered signal, and answer new inbox entries for each target it has sealed
+        <C>pendingActions</C> says what a client should do next: confirm any answered seal, and answer new inbox entries for each target it has sealed
         for. Run it on every sync and the match lands no matter who sealed first.
       </p>
       <Code
         lang="ts"
-        code={`import { pendingActions, prepareConfirm, prepareRespond } from './src/mutual';
+        code={`import { pendingActions, prepareConfirm, prepareRespond } from './src/cleave';
 
 for (const a of pendingActions(ledger, privateState)) {
   if (a.kind === 'confirm') {
@@ -661,57 +873,74 @@ for (const a of pendingActions(ledger, privateState)) {
 
 /* ------------------------------------------------------------------ */
 
-const CAST: [string, string, string][] = [
-  ['alice', 'Staff engineer', 'Initech'],
-  ['acme', 'Hiring · platform team', 'Acme Robotics'],
-  ['globex', 'Hiring · infrastructure', 'Globex'],
-  ['umbra', 'Founding engineer search', 'Umbra Labs'],
-  ['hooli', 'Hiring · payments', 'Hooli'],
-  ['bob', 'Engineering manager', 'Pied Piper'],
-  ['carol', 'Product designer', 'Initech'],
-];
-
 const liveRoom: DocPage = {
   slug: 'live-room',
   title: 'The open room',
   group: 'Operate',
   summary: 'A public demo room on Midnight Preview that anyone with Lace can join. Same contract as a real room, with a public operator key.',
   sections: ['Address', 'Why the operator key is public', 'Cast and seed story', 'Acting as the cast'],
-  keywords: 'open room operator key public admin secret sha256 cast alice acme globex umbra hooli bob carol seed room:act watch sync admit status',
+  keywords: 'open room operator key public admin secret sha256 cast seed room:act watch sync admit status note sybil demo midnight builders',
   Body: () => (
     <>
       <H2>Address</H2>
       <Facts
         items={[
           ['Contract', <Hash value={ROOM} />],
+          ['Version', ROOM_IS_V1 ? 'v1 (superseded)' : 'v2'],
           ['Network', 'Midnight Preview'],
-          ['Deployed', 'Block 277,601'],
+          ['Deployed', `Block ${room.contract.blockHeight.toLocaleString('en-US')}`],
           ['Record', <L to={`${REPO}/blob/main/deployments/preview-room.json`}>deployments/preview-room.json</L>],
         ]}
       />
+      {ROOM_IS_V1 && (
+        <Callout kind="warning" title="v2 room pending">
+          The v2 open room is not deployed yet, so the address above is still the v1 room. v1 has bugs that v2 fixes, including a forged one-sided match
+          (see the <L to={THREATS}>threat model</L>). Don’t use it for anything real.
+        </Callout>
+      )}
 
       <H2>Why the operator key is public</H2>
       <p>
         A real room has an operator who verifies people before admitting them, and keeps the operator secret private. The open room is a demo, so its
         operator secret is published:
       </p>
-      <Code lang="text" code={`adminSecret = sha256(utf8("mutual:open-room:v1"))`} />
+      <Code lang="text" code={`adminSecret = sha256(utf8("${ROOM_LABEL}"))`} />
       <p>
-        That lets the browser admit itself when you press Join. The contract is the same one a private room uses. Only admission is open; every other
-        guarantee holds.
+        That lets the browser admit itself when you press Join. The v1 room used <C>mutual:open-room:v1</C>. The contract is the same one a private room
+        uses. Only admission is open.
       </p>
-      <Callout kind="warning">
-        Because anyone can join, handles in the open room prove nothing about who is behind them. Don’t treat it as a real directory.
+      <Callout kind="warning" title="What a public operator key costs">
+        <ul>
+          <li>Anyone can admit as many keys as they like, so handles prove nothing about who is behind them.</li>
+          <li>The 8-seal limit is per key, so it means little here.</li>
+          <li>
+            Anyone can make a second key, so here “nobody learns you asked” holds only against a target acting alone (see{' '}
+            <L to="/docs/privacy#limits">Limits</L>).
+          </li>
+          <li>Anyone can fill all 1,024 places. The fix is a redeploy.</li>
+        </ul>
       </Callout>
 
       <H2>Cast and seed story</H2>
-      <p>The room is seeded to mirror the Sandbox, so a fresh visitor sees the same story on chain.</p>
-      <Table head={['Handle', 'Role', 'Org']} mono={[0]} rows={CAST.map(([h, r, o]) => [`@${h}`, r, o])} />
+      <p>
+        The room is called {ROOM_NAME}. {ROOM_IS_V1 ? 'The v2 room will be seeded' : 'It is seeded'} with the same {ROOM_CAST.length} fictional
+        builders as the Sandbox, so a fresh visitor sees the same story on chain. Every link is under <C>.example</C>.
+      </p>
+      <Table head={['Handle', 'Headline']} mono={[0]} rows={ROOM_CAST.map((m) => [`@${m.handle}`, m.profile.headline])} />
       <ul>
-        <li>@globex and @acme each sealed for @alice. @alice sees a count of 2, not who.</li>
-        <li>@bob and @carol sealed for each other, and @bob confirmed. That is the room’s one match.</li>
-        <li>@hooli sealed for @carol, which was never returned.</li>
+        <li>
+          {SEED_MATCHES.length} matches:{' '}
+          {SEED_MATCHES.map(([a, b]) => `@${a} and @${b}`).join('; ')}. Each pair leaves the other a note.
+        </li>
+        <li>
+          {SEED_ONE_SIDED.length} seals that were never returned. Each person sealed for sees a count, not who:{' '}
+          {SEED_ONE_SIDED.map(([a, b]) => `@${a} → @${b}`).join(', ')}.
+        </li>
       </ul>
+      <Callout title="Why the seed story is public">
+        The seeds are in <C>src/room-public.ts</C> on purpose, so you can check what the app shows against what was sealed. One operator holds every
+        cast key. For real members, nobody publishes this list, and the chain doesn’t show it.
+      </Callout>
 
       <H2>Acting as the cast</H2>
       <p>
@@ -723,6 +952,7 @@ const liveRoom: DocPage = {
 npm run room:act -- --sync acme              # @acme's client runs respond/confirm
 npm run room:act -- --watch 10               # every cast client syncs for 10 minutes
 npm run room:act -- --admit probe            # self-admit a new handle
+npm run room:act -- --as acme --note alice --text 'Hi!' --contact t.me/acme   # after a match
 npm run room:act -- --status alice           # admirers and matches as @alice sees them`}
       />
     </>
@@ -735,9 +965,9 @@ const runLocally: DocPage = {
   slug: 'run-locally',
   title: 'Run it locally',
   group: 'Operate',
-  summary: 'Compile the contract, run the simulator tests, deploy to Preview, and start the site.',
+  summary: 'Compile the contract, run the tests, deploy to Preview, and start the site.',
   sections: ['Prerequisites', 'Compile and test', 'Deploy to Preview', 'Site and app', 'Repository layout'],
-  keywords: 'install compile test vitest simulator deploy preview npm scripts node toolchain docker repository layout dev server vite',
+  keywords: 'install compile test vitest simulator property attacks privacy ci deploy preview npm scripts node toolchain docker repository layout dev server vite',
   Body: () => (
     <>
       <H2>Prerequisites</H2>
@@ -757,14 +987,27 @@ const runLocally: DocPage = {
       <H2>Compile and test</H2>
       <Code
         lang="bash"
-        code={`npm install
-npm run compile        # or compile:fast (no ZK keys) for the simulator only
-npm test               # 10 passing`}
+        code={`npm ci
+npm run compile        # or compile:fast (no ZK keys) for the tests only
+npm test               # ${TEST_COUNT} passing`}
       />
       <p>
-        The 10 tests in <C>src/test/mutual.sim.test.ts</C> run the compiled contract with <C>compact-runtime</C>. They need no proof server, node or
-        indexer. They cover admin gating, non-member and self signals, what a one-sided signal leaks, match visibility, crossing signals, wrong-pair
-        answers, duplicate pairs, the 8-slot limit, and unlinkability of one member’s signals.
+        The tests in <C>src/test/</C> run the compiled contract with <C>compact-runtime</C>. They need no proof server, node or indexer.
+      </p>
+      <Table
+        mono={[0]}
+        head={['File', 'Covers']}
+        rows={[
+          ['cleave.sim.test.ts', 'The protocol end to end, and the v1 forged match refused'],
+          ['attacks.sim.test.ts', 'One test per assert: who may seal, seal limits, forged answers and confirms, notes, profiles'],
+          ['v2-fixes.sim.test.ts', 'The holes our own review found before deploying v2'],
+          ['property.sim.test.ts', 'Random rooms: matches are exactly the mutual pairs'],
+          ['privacy.sim.test.ts', 'No secret in public state, padding looks real, and the helper limit shown as real'],
+          ['sdk.test.ts, codec.test.ts', 'SDK helpers, profile and note encoding'],
+        ]}
+      />
+      <p>
+        CI (<C>.github/workflows/ci.yml</C>) compiles with Compact 0.36.1, then type-checks, runs the tests and type-checks the UI on every push.
       </p>
 
       <H2>Deploy to Preview</H2>
@@ -779,10 +1022,10 @@ npm run e2e:preview       # real-proof match plus the privacy checks
 # The open room (public operator key), seeded to mirror the Sandbox story
 npm run room:preview`}
       />
-      <Callout title="Proof on Preview">
-        The first contract’s end-to-end run passed all 11 checks: one-sided means no match, the admirer count went from 0 to 1, a bystander saw
-        nothing, no new ledger value held a member key, the match was visible only to the pair, and a forged <C>confirm</C> failed with{' '}
-        <C>No such signal</C>.
+      <Callout title="Proof on Preview (v1)">
+        On v1, the first contract’s end-to-end run passed all 11 checks: one-sided means no match, the admirer count went from 0 to 1, a bystander saw
+        nothing, no new ledger value held a member key, the match was visible only to the pair, and a forged <C>confirm</C> failed. A person also matched
+        a cast member from a browser through Lace on the v1 open room. All the transactions, with fees, are in <L to={EVIDENCE}>EVIDENCE.md</L>.
       </Callout>
 
       <H2>Site and app</H2>
@@ -799,16 +1042,20 @@ npm run room:preview`}
       <H2>Repository layout</H2>
       <Code
         lang="text"
-        code={`contract/mutual.compact      the contract
+        code={`contract/cleave.compact      the contract (v2)
 contract/witnesses.ts        private inputs (browser-safe)
-src/mutual.ts                SDK: keys, inbox scan, prepare calls, pendingActions
+src/cleave.ts                SDK: keys, inbox scan, prepare calls, pendingActions
+src/profile.ts, note.ts      public profiles, sealed notes
+src/room-public.ts           the open room's label, cast and seed story
 src/session.ts, wallet.ts    Preview providers
 scripts/                     deployer wallet, funding, deploy, e2e, room
 src/test/                    simulator harness and tests
-deployments/preview.json     first contract and its e2e record
-deployments/preview-room.json  the open room, cast and seed transactions
+deployments/                 Preview records (v1 today; no secrets)
 ui/src/app/engine/           Sandbox engine and Live engine
-ui/                          site, app, docs and deck (Vite + React + Motion)`}
+ui/                          site, app, docs and deck (Vite + React + Motion)
+THREAT-MODEL.md              attackers, limits, and what we fixed
+EVIDENCE.md                  transactions and the commands to check them
+BUSINESS.md                  who pays and why`}
       />
     </>
   ),
@@ -822,14 +1069,20 @@ const faq: DocPage = {
   group: 'Operate',
   summary: 'Short answers to the questions people ask first, plus the known limits.',
   sections: ['Questions', 'Limits and next steps'],
-  keywords: 'questions limits next steps lose key take back undo how many operator three transactions wallet',
+  keywords: 'questions limits next steps lose key take back undo how many operator fake match forge three transactions wallet helper',
   Body: () => (
     <>
       <H2>Questions</H2>
       <H3>Can the person I sealed for find out it was me?</H3>
       <p>
-        Not unless they seal for you too. They can count the envelopes addressed to them. Each envelope uses a one-time key, and the pair nullifier is
-        keyed by your secret, so nothing ties an envelope to you.
+        Not on their own. They can count the envelopes addressed to them. Each envelope uses a one-time key, and the pair nullifier is keyed by your
+        secret, so nothing ties an envelope to you. But if they work with someone else who sealed for you, or hold a second key, they can test whether you
+        sealed for them. In the open room anyone can make a second key. See <L to="/docs/privacy#limits">Limits</L>.
+      </p>
+      <H3>Can someone fake a match with me?</H3>
+      <p>
+        Not in v2. <C>confirm</C> needs your answer to their envelope, and you post it only by sealing for them. v1 had a bug that allowed a forged match.
+        The <L to={THREATS}>threat model</L> shows the algebra and the fix.
       </p>
       <H3>What if we both seal at the same time?</H3>
       <p>
@@ -839,18 +1092,21 @@ const faq: DocPage = {
       <H3>Can I take a seal back?</H3>
       <p>No. Sealing spends a slot and a pair nullifier on chain. That is why the button is press-and-hold.</p>
       <H3>How many people can I seal for?</H3>
-      <p>Eight per room, and each person once.</p>
+      <p>Eight per key, and each person once.</p>
       <H3>What does the room operator see?</H3>
-      <p>The directory of handles they admitted. Nothing about who sealed for whom.</p>
+      <p>
+        The directory and profiles of the members they admitted. They can’t see seals or read notes. They can admit extra keys, and they can’t remove
+        anyone.
+      </p>
       <H3>What if I lose my key?</H3>
       <p>
-        You can no longer read your inbox or confirm a match, and no one can recover it for you. Use Back up key after joining. See{' '}
-        <L to="/docs/quickstart#back-up-your-key">Back up your key</L>.
+        You can no longer read your inbox, confirm a match or read your notes, and no one can recover it for you. Your handle stays taken. Use Back up key
+        after joining. See <L to="/docs/quickstart#back-up-your-key">Back up your key</L>.
       </p>
       <H3>Why does a match take three transactions?</H3>
       <p>
         If the second seal alone completed the match, the target could simulate its own seal offline and learn who likes them. The separate{' '}
-        <C>confirm</C>, which only the original sender can run, closes that leak.
+        <C>confirm</C>, which only a sealer can run, closes that leak.
       </p>
       <H3>Do I need a wallet to try it?</H3>
       <p>
@@ -859,14 +1115,19 @@ const faq: DocPage = {
 
       <H2>Limits and next steps</H2>
       <ul>
+        <li>One-sided interest is hidden from a target acting alone, not from two keys working together. A full fix needs MPC, threshold encryption or a trusted enclave.</li>
+        <li>Timing in a quiet room, and links between transactions, can point to a sender. Next: batching, random delays and cover traffic.</li>
+        <li>The open room admits anyone. Next: credential-based self-admission, such as proof of an email domain or a signed attestation.</li>
+        <li>Keys sit in plain text in browser storage, and there is no key rotation or member removal. Next: a passphrase-protected key store.</li>
         <li>
           <C>transientHash</C> values aren’t guaranteed stable across network upgrades. Moving to <C>persistentHash</C> over field encodings is the
           fix.
         </li>
-        <li>Admission trusts the room operator. Next: credential-based self-admission, such as proof of an email domain or a signed attestation.</li>
         <li>A match takes three transactions, about 75 seconds on Preview. The client syncs in the background.</li>
-        <li>Next: an encrypted contact exchange after a match, opened with the shared point <C>s</C>.</li>
       </ul>
+      <p>
+        Every limit, with the reason for it, is in the <L to={THREATS}>threat model</L>.
+      </p>
     </>
   ),
 };

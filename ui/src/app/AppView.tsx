@@ -2,16 +2,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { useEngine, type EngineMode } from './engine/useEngine';
 import { LivePanel, download, short } from './LivePanel';
-import type { DirectoryRow, SealStage } from './engine/types';
+import type { DirectoryRow, PairInfo, SealStage } from './engine/types';
 import { SealSheet } from './SealSheet';
 import { Reveal } from './Reveal';
+import { ProfileSheet } from './ProfileSheet';
+import { PairView } from './PairView';
+import { RowWho, SeatProfile } from './ProfileForm';
 import { ChainSwitch, follow } from '../components/Nav';
 import { Arrow, Mark, ThemeToggle } from '../components/Brand';
 import { EASE_OUT } from '../lib/motion';
-import { Avatar, HalfGlyph, Roll } from './bits';
+import { Avatar, HalfGlyph, OpenToChips, Roll } from './bits';
 import { useMedia } from '../lib/media';
 import { Onboard } from './Onboard';
 import { NextStep } from './FirstSteps';
+import { isHidden, profileOf } from './profileKit';
+import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 import './app.css';
 import './shell.css';
 
@@ -20,6 +25,7 @@ import './shell.css';
 // Each place does one job.
 
 const SPRING = { type: 'spring', stiffness: 520, damping: 40 } as const;
+const ROOM = `Room ${ROOM_NUMBER} · ${ROOM_NAME}`;
 
 function Slots({ left }: { left: number }) {
   return (
@@ -38,7 +44,7 @@ const PAGES: { k: Page; label: string; title: string; sub: string; icon: React.R
     k: 'room',
     label: 'Room',
     title: 'Room',
-    sub: 'Everyone here is a verified member. Seal a half for anyone you’d want. They only find out if they seal one for you.',
+    sub: 'Everyone here is a verified member. Open a profile, and seal a half for anyone you’d want. They only find out if they seal one for you.',
     icon: (
       <svg {...ICO}>
         <circle cx="7.5" cy="7" r="2.6" stroke="currentColor" strokeWidth="1.5" />
@@ -97,36 +103,61 @@ function readPage(): Page {
   return p === 'matches' || p === 'ledger' || p === 'seat' ? p : 'room';
 }
 
+function readPair(): string | null {
+  const q = new URLSearchParams(window.location.search);
+  const h = q.get('pair');
+  return q.get('page') === 'matches' && h && /^[a-z0-9_.-]{2,24}$/.test(h) ? h : null;
+}
+
+/** What the Matches list says about a pair's notes. */
+function noteState(p?: PairInfo): { t: string; hot: boolean } {
+  if (!p) return { t: 'Open to read and send notes', hot: false };
+  if (p.theirsIn && !p.mineSent) return { t: 'Their note is in. Send yours.', hot: true };
+  if (p.theirsIn && p.mineSent) return { t: 'Notes swapped', hot: false };
+  if (p.mineSent) return { t: 'Your note is sent', hot: false };
+  return { t: 'No notes yet', hot: false };
+}
+
 export default function AppView() {
   const [mode, setModeState] = useState<EngineMode>(() => (new URLSearchParams(window.location.search).get('mode') === 'live' ? 'live' : 'sandbox'));
   const [page, setPageState] = useState<Page>(readPage);
+  const [pair, setPairState] = useState<string | null>(readPair);
   const [dir, setDir] = useState(1);
-  const writeUrl = (m: EngineMode, p: Page) => {
+  const writeUrl = (m: EngineMode, p: Page, h: string | null) => {
     const u = new URL(window.location.href);
     if (m === 'live') u.searchParams.set('mode', 'live');
     else u.searchParams.delete('mode');
     if (p === 'room') u.searchParams.delete('page');
     else u.searchParams.set('page', p);
+    if (p === 'matches' && h) u.searchParams.set('pair', h);
+    else u.searchParams.delete('pair');
     window.history.replaceState({}, '', u.pathname + u.search);
   };
   const setMode = (m: EngineMode) => {
     setModeState(m);
-    writeUrl(m, page);
+    setPairState(null);
+    writeUrl(m, page, null);
   };
-  const go = (p: Page) => {
-    if (p === page) {
+  const go = (p: Page, h: string | null = null) => {
+    if (p === page && h === pair) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    setDir(PAGES.findIndex((x) => x.k === p) > PAGES.findIndex((x) => x.k === page) ? 1 : -1);
+    const from = PAGES.findIndex((x) => x.k === page) + (pair ? 0.5 : 0);
+    const to = PAGES.findIndex((x) => x.k === p) + (h ? 0.5 : 0);
+    setDir(to > from ? 1 : -1);
     setPageState(p);
-    writeUrl(mode, p);
+    setPairState(p === 'matches' ? h : null);
+    writeUrl(mode, p, p === 'matches' ? h : null);
     window.scrollTo({ top: 0 });
   };
+  const openPair = (h: string) => go('matches', h);
 
   const { engine, view, error } = useEngine(mode);
   const [target, setTarget] = useState<DirectoryRow | null>(null);
   const [reveal, setReveal] = useState<string | null>(null);
+  const [profileFor, setProfileFor] = useState<string | null>(null);
+  const [editMe, setEditMe] = useState(false);
   const isLive = mode === 'live';
   const live = view.live;
   const joined = isLive ? !!live?.joined : !!view.joined;
@@ -135,40 +166,62 @@ export default function AppView() {
   const [toast, setToast] = useState<string | null>(null);
   const mobile = useMedia('(max-width: 760px)');
 
+  // Joining from a long profile form leaves the window scrolled down. Start the room at the top.
+  useEffect(() => {
+    if (joined) window.scrollTo({ top: 0 });
+  }, [joined]);
+
   // A match can land after the other side acts, not inside seal(): watch our mutuals and reveal each new one once.
+  // Sandbox seats each keep their own list, so sitting in someone else's seat never replays their old matches,
+  // and coming back to yours shows what changed while you were away.
+  const seenBy = useRef(new Map<string, Set<string>>());
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!joined || !view.ready) {
+      seenBy.current.clear();
       seen.current = null;
       return;
     }
-    if (seen.current === null) {
-      seen.current = new Set(view.matches);
+    const s = seenBy.current.get(view.me);
+    if (!s) {
+      seenBy.current.set(view.me, new Set(view.matches));
+      seen.current = seenBy.current.get(view.me)!;
       return;
     }
+    seen.current = s;
     for (const m of view.matches) {
-      if (!seen.current.has(m)) {
-        seen.current.add(m);
+      if (!s.has(m)) {
+        s.add(m);
         setReveal(m);
       }
     }
-  }, [joined, view.ready, view.matches]);
+  }, [joined, view.ready, view.me, view.matches]);
 
   // Someone sealed for you: say so, briefly, without a name (there isn't one to say).
-  const lastCount = useRef<number | null>(null);
+  // Switching seats in the Sandbox is not news, so it never raises the toast.
+  const lastCount = useRef<{ me: string; n: number } | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   useEffect(() => {
     if (!joined || !view.ready) {
       lastCount.current = null;
       return;
     }
-    if (lastCount.current !== null && view.sealedForMe > lastCount.current) {
+    const prev = lastCount.current;
+    lastCount.current = { me: view.me, n: view.sealedForMe };
+    if (prev && prev.me === view.me && view.sealedForMe > prev.n) {
       setToast(view.sealedForMe === 1 ? 'Someone sealed a half for you.' : `${view.sealedForMe} people have sealed for you.`);
-      const t = window.setTimeout(() => setToast(null), 4200);
-      lastCount.current = view.sealedForMe;
-      return () => window.clearTimeout(t);
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), 4200);
     }
-    lastCount.current = view.sealedForMe;
-  }, [joined, view.ready, view.sealedForMe]);
+  }, [joined, view.ready, view.me, view.sealedForMe]);
+
+  // Sandbox: the seat you took. When you sit in another member's seat, every page says so.
+  const [home, setHome] = useState<string | null>(null);
+  useEffect(() => {
+    if (!joined) setHome(null);
+    else if (!isLive) setHome((h) => h ?? view.me);
+  }, [joined, isLive, view.me]);
 
   const onSeal = useCallback(
     async (t: string, stage: (s: SealStage) => void) => {
@@ -182,6 +235,11 @@ export default function AppView() {
     },
     [engine],
   );
+
+  const sealFromProfile = (r: DirectoryRow) => {
+    setProfileFor(null);
+    window.setTimeout(() => setTarget(r), 180);
+  };
 
   if (!joined && !(isLive && spectate)) {
     return (
@@ -199,19 +257,33 @@ export default function AppView() {
     );
   }
 
+  // Test seats admitted from the command line stay out of the room's list.
+  const people = view.directory.filter((d) => d.isYou || !isHidden(d.handle));
   const me = view.directory.find((d) => d.isYou);
-  const sealedFor = view.directory.filter((d) => d.youSealed && !d.mutual);
-  const mutuals = view.directory.filter((d) => d.mutual);
+  // Everyone you sealed for, including the ones it became mutual with.
+  const sealedFor = people.filter((d) => d.youSealed || d.mutual);
+  const mutuals = people.filter((d) => d.mutual);
+  const pairs = view.pairs ?? [];
+  const pairOf = (h: string) => pairs.find((p) => p.handle === h);
+  const notesWaiting = pairs.filter((p) => p.theirsIn && !p.mineSent).length;
   const cur = PAGES.find((p) => p.k === page)!;
   const takeSeat = () => setSpectate(false);
+  const profileRow = profileFor ? (people.find((d) => d.handle === profileFor) ?? null) : null;
 
   // ---------- shared pieces ----------
 
   const status = (
-    <span className={`shell-status mono${view.ready ? ' is-ready' : ''}${isLive ? ' is-live' : ''}`}>
+    <span
+      className={`shell-status mono${view.ready ? ' is-ready' : ''}${isLive ? ' is-live' : ''}`}
+      title={isLive ? 'Midnight Preview, read from the public indexer' : 'The contract runs in this tab. Block numbers are simulated.'}
+    >
       <span className={`pulse-dot${view.ready ? '' : ' is-idle'}`} />
       {isLive ? 'Live · Preview' : 'Sandbox'}
-      {view.ready && <span className="dim">#{view.block.toLocaleString()}</span>}
+      {view.ready && !mobile && (
+        <span className="dim">
+          {isLive ? '' : 'sim '}#{view.block.toLocaleString()}
+        </span>
+      )}
     </span>
   );
 
@@ -226,7 +298,15 @@ export default function AppView() {
     </div>
   );
 
-  const errorEl = error && <p className="app-error mono">Couldn’t start {isLive ? 'Live mode' : 'the contract runtime'}: {error}</p>;
+  // Live: the room could not be read (indexer down, or an older room). Say so instead of loading forever.
+  const readError = isLive && !view.ready && !error ? live?.error : undefined;
+  const errorEl = error ? (
+    <p className="app-error mono">
+      Couldn’t start {isLive ? 'Live mode' : 'the contract runtime'}: {error}
+    </p>
+  ) : (
+    readError && <p className="app-error mono">{readError}</p>
+  );
   // Live actions that can't wait: connect, answer, record, and the transaction in flight. Shown on every page.
   const liveActions = isLive && joined && <LivePanel engine={engine} view={view} bar={false} onMutual={(h) => (seen.current?.add(h), setReveal(h))} />;
   const watchBanner = isLive && !joined && (
@@ -240,19 +320,40 @@ export default function AppView() {
     </div>
   );
 
+  const awayBanner = !isLive && joined && home && view.me !== home && (
+    <div className="watch-banner seat-away" role="status">
+      <span>
+        <Avatar handle={view.me} size={26} />
+        {mobile ? (
+          <span>
+            In <b data-seal>@{view.me}</b>’s seat
+          </span>
+        ) : (
+          <span>
+            You’re in <b data-seal>@{view.me}</b>’s seat. This is what their device sees.
+          </span>
+        )}
+      </span>
+      <button className="btn sm" onClick={() => engine?.actAs(home)} disabled={!view.ready || view.busy}>
+        Back to @{home}
+      </button>
+    </div>
+  );
+
+  // On a phone the toast rises from above the tab bar, so it never covers the page title.
   const toastEl = (
     <AnimatePresence>
       {toast && (
         <motion.div
           className="toast"
           role="status"
-          initial={{ opacity: 0, y: -16, scale: 0.96 }}
+          initial={{ opacity: 0, y: mobile ? 16 : -16, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -10, scale: 0.98 }}
+          exit={{ opacity: 0, y: mobile ? 10 : -10, scale: 0.98 }}
           transition={{ type: 'spring', stiffness: 460, damping: 32 }}
           onClick={() => {
             setToast(null);
-            go('matches');
+            go('matches', null);
           }}
         >
           <HalfGlyph state="half" />
@@ -270,11 +371,11 @@ export default function AppView() {
     <section className="card dir" aria-label="Members">
       <div className="card-head dir-top">
         <h2 className="h3">Members</h2>
-        <span className="label">{view.ready ? `${view.directory.length} verified` : 'loading'}</span>
+        <span className="label">{view.ready ? `${people.length} verified` : readError ? 'unavailable' : 'loading'}</span>
       </div>
       <div className="dir-head label">
         <span>Member</span>
-        <span className="dir-role-h">Role</span>
+        <span className="dir-ot-h">Open to</span>
         <span className="dir-key">Key</span>
         <span />
       </div>
@@ -288,54 +389,54 @@ export default function AppView() {
             </div>
           ))}
           <p className="mono dir-loading-t">
-            <span className="spin" /> {isLive ? 'Reading the room from Midnight Preview…' : 'Deploying the contract in this tab…'}
+            {readError ? (
+              'Couldn’t read the room'
+            ) : (
+              <>
+                <span className="spin" /> {isLive ? 'Reading the room from Midnight Preview…' : 'Deploying the contract in this tab…'}
+              </>
+            )}
           </p>
         </div>
       )}
-      {view.directory.map((r, i) => (
-        <motion.div
-          key={r.handle}
-          className={`dir-row${r.isYou ? ' is-you' : ''}${r.mutual ? ' is-mutual' : ''}`}
-          initial={{ opacity: 0, clipPath: 'inset(0 0 100% 0)' }}
-          animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0)' }}
-          transition={{ delay: i * 0.035, duration: 0.5, ease: EASE_OUT }}
-        >
-          <span className="dir-who">
-            <Avatar handle={r.handle} mutual={r.mutual} />
-            <span className="dir-who-t">
-              <span className="dir-handle">
-                <span data-seal>@{r.handle}</span>
-                {r.isYou && <span className="you-tag">you</span>}
-              </span>
-              <span className="dir-role-m">
-                {r.role} · {r.org}
-              </span>
+      {people.map((r, i) => {
+        const prof = profileOf(r.profile);
+        return (
+          <motion.div
+            key={r.handle}
+            className={`dir-row${r.isYou ? ' is-you' : ''}${r.mutual ? ' is-mutual' : ''}`}
+            initial={{ opacity: 0, clipPath: 'inset(0 0 100% 0)' }}
+            animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0)' }}
+            transition={{ delay: Math.min(i, 10) * 0.035, duration: 0.5, ease: EASE_OUT }}
+            onClick={() => setProfileFor(r.handle)}
+          >
+            <button type="button" className="dir-open" aria-label={`Open @${r.handle}’s profile`} onClick={(e) => (e.stopPropagation(), setProfileFor(r.handle))}>
+              <RowWho handle={r.handle} headline={prof.headline} you={r.isYou} mutual={r.mutual} />
+            </button>
+            <span className="dir-ot">
+              <OpenToChips keys={prof.openTo} max={2} />
             </span>
-          </span>
-          <span className="dir-role">
-            {r.role}
-            <span className="dim"> · {r.org}</span>
-          </span>
-          <span className="mono dir-key">{r.fp}</span>
-          <span className="dir-act">
-            <AnimatePresence mode="popLayout" initial={false}>
-              {r.isYou ? null : r.mutual ? (
-                <motion.button key="m" className="status-pill is-mutual" onClick={() => setReveal(r.handle)} initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 24 }}>
-                  <HalfGlyph state="mutual" /> Mutual
-                </motion.button>
-              ) : r.youSealed ? (
-                <motion.span key="s" className="status-pill" title="You sealed a half. Only this device can see it." initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} transition={{ type: 'spring', stiffness: 520, damping: 30 }}>
-                  <HalfGlyph state="half" /> Sealed
-                </motion.span>
-              ) : !joined ? null : (
-                <motion.button key="b" className="btn sm dir-seal" onClick={() => setTarget(r)} disabled={view.busy || view.slotsLeft === 0} exit={{ scale: 0.8, opacity: 0 }}>
-                  Seal <Arrow />
-                </motion.button>
-              )}
-            </AnimatePresence>
-          </span>
-        </motion.div>
-      ))}
+            <span className="mono dir-key">{r.fp}</span>
+            <span className="dir-act" onClick={(e) => e.stopPropagation()}>
+              <AnimatePresence mode="popLayout" initial={false}>
+                {r.isYou ? null : r.mutual ? (
+                  <motion.button key="m" className="status-pill is-mutual" onClick={() => openPair(r.handle)} initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 24 }}>
+                    <HalfGlyph state="mutual" /> Mutual
+                  </motion.button>
+                ) : r.youSealed ? (
+                  <motion.button key="s" className="status-pill" title="You sealed a half. Only this device can see it." onClick={() => setProfileFor(r.handle)} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} transition={{ type: 'spring', stiffness: 520, damping: 30 }}>
+                    <HalfGlyph state="half" /> Sealed
+                  </motion.button>
+                ) : !joined ? null : (
+                  <motion.button key="b" className="btn sm dir-seal" onClick={() => setTarget(r)} disabled={view.busy || view.slotsLeft === 0} exit={{ scale: 0.8, opacity: 0 }}>
+                    Seal <Arrow />
+                  </motion.button>
+                )}
+              </AnimatePresence>
+            </span>
+          </motion.div>
+        );
+      })}
       <p className="dir-legend">
         <span>
           <HalfGlyph state="half" /> you sealed a half · only this device knows
@@ -343,31 +444,19 @@ export default function AppView() {
         <span>
           <HalfGlyph state="mutual" /> mutual
         </span>
+        <span className="dir-legend-r">Profiles are public. Your seals are not.</span>
       </p>
     </section>
   );
 
   const roomPage = (
     <>
-      {joined && guide && view.ready && <NextStep view={view} isLive={isLive} onDismiss={() => setGuide(false)} onReveal={setReveal} />}
+      {joined && guide && view.ready && <NextStep view={view} isLive={isLive} onDismiss={() => setGuide(false)} onOpenPair={openPair} />}
       {directory}
     </>
   );
 
   // ---------- Matches ----------
-
-  const personRow = (r: DirectoryRow, action: React.ReactNode) => (
-    <li key={r.handle} className={`plist-row${r.mutual ? ' is-mutual' : ''}`}>
-      <Avatar handle={r.handle} mutual={r.mutual} size={36} />
-      <span className="plist-t">
-        <b data-seal>@{r.handle}</b>
-        <span>
-          {r.role} · {r.org}
-        </span>
-      </span>
-      {action}
-    </li>
-  );
 
   const matchesPage = (
     <>
@@ -400,14 +489,26 @@ export default function AppView() {
           </div>
           {mutuals.length ? (
             <ul>
-              {mutuals.map((r) =>
-                personRow(
-                  r,
-                  <button className="btn sm accent" onClick={() => setReveal(r.handle)}>
-                    Open
-                  </button>,
-                ),
-              )}
+              {mutuals.map((r) => {
+                const ns = noteState(pairOf(r.handle));
+                return (
+                  <li key={r.handle}>
+                    <button type="button" className="plist-row is-mutual" onClick={() => openPair(r.handle)}>
+                      <Avatar handle={r.handle} mutual size={36} />
+                      <span className="plist-t">
+                        <b data-seal>@{r.handle}</b>
+                        <span className={ns.hot ? 'is-hot' : ''}>
+                          {ns.hot && <i className="hot-dot" aria-hidden />}
+                          {ns.t}
+                        </span>
+                      </span>
+                      <span className="btn sm accent plist-go">
+                        Open <Arrow />
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <p className="plist-empty">No mutuals yet. When someone you sealed for seals for you, they appear here, and only here.</p>
@@ -420,14 +521,29 @@ export default function AppView() {
           </div>
           {sealedFor.length ? (
             <ul>
-              {sealedFor.map((r) =>
-                personRow(
-                  r,
-                  <span className="status-pill">
-                    <HalfGlyph state="half" /> Waiting
-                  </span>,
-                ),
-              )}
+              {sealedFor.map((r) => {
+                const hasNote = !r.mutual && !!engine?.draftNote(r.handle);
+                return (
+                  <li key={r.handle}>
+                    <button type="button" className={`plist-row${r.mutual ? ' is-mutual' : ''}`} onClick={() => (r.mutual ? openPair(r.handle) : setProfileFor(r.handle))}>
+                      <Avatar handle={r.handle} mutual={r.mutual} size={36} />
+                      <span className="plist-t">
+                        <b data-seal>@{r.handle}</b>
+                        <span>{hasNote ? 'Note ready' : profileOf(r.profile).headline || 'No headline yet'}</span>
+                      </span>
+                      {r.mutual ? (
+                        <span className="status-pill is-mutual">
+                          <HalfGlyph state="mutual" /> Mutual
+                        </span>
+                      ) : (
+                        <span className="status-pill">
+                          <HalfGlyph state="half" /> Waiting
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <div className="plist-empty">
@@ -460,7 +576,7 @@ export default function AppView() {
         </div>
       </div>
       <div className="feed-cols label">
-        <span>Block</span>
+        <span>{isLive ? 'Block' : 'Block · sim'}</span>
         <span>Circuit</span>
         <span>Public values</span>
       </div>
@@ -499,7 +615,7 @@ export default function AppView() {
       <p className="feed-note">
         {isLive
           ? 'Cleave’s open room on Midnight Preview, read from the public indexer every few seconds. Each move is a real zero-knowledge proof and a real transaction.'
-          : 'The compiled Cleave contract running in this tab through compact-runtime. Same circuits, same checks. No proofs, no chain, no wallet.'}
+          : 'The compiled Cleave contract running in this tab through compact-runtime. Same circuits, same checks. No proofs, no chain, no wallet, and the block numbers are simulated.'}
       </p>
     </section>
   );
@@ -508,19 +624,25 @@ export default function AppView() {
 
   const seatPage = (
     <div className="cols2">
+      {joined && <SeatProfile engine={engine} view={view} fp={me?.fp} openEdit={editMe} onEditOpened={() => setEditMe(false)} />}
       <section className="card seat-id">
         <div className="card-head">
-          <span className="label">You</span>
-          {joined && <span className="label mono">key {me ? me.fp : '····'}</span>}
+          <span className="label">{joined ? 'Your key' : 'You'}</span>
+          {joined && <span className="label dim">private</span>}
         </div>
         {joined ? (
-          <div className="seat-who">
-            <Avatar handle={view.me} size={52} />
-            <div>
-              <p className="seat-handle" data-seal>
-                @{view.me}
+          <div className="seat-key">
+            <span className="seat-key-ico" aria-hidden>
+              <svg viewBox="0 0 20 20" width="20" height="20" fill="none">
+                <circle cx="7" cy="10" r="3.4" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M10.4 10h6.4M14.6 10v2.6M16.8 10v1.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+            </span>
+            <div className="seat-key-t">
+              <p className="seat-key-fp mono">{me ? me.fp : '····'}</p>
+              <p className="seat-role">
+                Public key of <span data-seal>@{view.me}</span>. The secret half never leaves this device.
               </p>
-              <p className="seat-role">{me ? `${me.role} · ${me.org}` : 'Member'}</p>
             </div>
           </div>
         ) : (
@@ -542,7 +664,15 @@ export default function AppView() {
             </button>
           )}
           {!isLive && joined && (
-            <button className="btn sm" onClick={() => engine?.reset()} disabled={!view.ready || view.busy}>
+            <button
+              className="btn sm"
+              onClick={() => {
+                // A fresh room starts at the room, not on this page.
+                go('room');
+                void engine?.reset();
+              }}
+              disabled={!view.ready || view.busy}
+            >
               Start over
             </button>
           )}
@@ -557,7 +687,7 @@ export default function AppView() {
         <dl className="seat-dl">
           <div>
             <dt>Room</dt>
-            <dd>Room 01 · Hiring</dd>
+            <dd>{ROOM}</dd>
           </div>
           <div>
             <dt>Runs on</dt>
@@ -605,7 +735,7 @@ export default function AppView() {
           <p className="seats-note">Every member’s device lives in this tab, so you can sit in their seat and see exactly what they see. On Preview you only ever hold your own key.</p>
           <LayoutGroup id="seats">
             <div className="seats">
-              {view.seats.map((s) => (
+              {[...view.seats].sort((a, b) => Number(b.handle === home) - Number(a.handle === home)).map((s) => (
                 <button key={s.handle} className={`seat-chip${s.handle === view.me ? ' is-on' : ''}`} onClick={() => engine?.actAs(s.handle)} disabled={!view.ready || view.busy}>
                   {s.handle === view.me && <motion.span layoutId="seat-on" className="seat-chip-bg" transition={SPRING} />}
                   <span>@{s.handle}</span>
@@ -618,16 +748,23 @@ export default function AppView() {
     </div>
   );
 
+  const showPair = page === 'matches' && !!pair;
   const body = page === 'room' ? roomPage : page === 'matches' ? matchesPage : page === 'ledger' ? ledgerPage : seatPage;
 
   const pageEl = (
     <AnimatePresence mode="popLayout" initial={false} custom={dir}>
-      <motion.div key={page} className="page-in" custom={dir} variants={PANEL} initial="enter" animate="center" exit="exit">
-        <header className="page-head">
-          <h1 className="page-title">{cur.title}</h1>
-          <p className="page-sub">{cur.sub}</p>
-        </header>
-        {body}
+      <motion.div key={showPair ? `pair:${pair}` : page} className="page-in" custom={dir} variants={PANEL} initial="enter" animate="center" exit="exit">
+        {showPair ? (
+          <PairView them={pair!} view={view} engine={engine} room={ROOM} onBack={() => go('matches', null)} />
+        ) : (
+          <>
+            <header className="page-head">
+              <h1 className="page-title">{cur.title}</h1>
+              <p className="page-sub">{cur.sub}</p>
+            </header>
+            {body}
+          </>
+        )}
       </motion.div>
     </AnimatePresence>
   );
@@ -637,8 +774,36 @@ export default function AppView() {
 
   const sheets = (
     <>
-      <SealSheet target={target} slotsLeft={view.slotsLeft} onClose={() => setTarget(null)} onSeal={onSeal} live={isLive ? { stage: live?.txStage, since: live?.txSince } : undefined} />
-      <Reveal me={view.me} them={reveal} block={view.block} onClose={() => setReveal(null)} />
+      <ProfileSheet
+        row={profileRow}
+        engine={engine}
+        joined={joined}
+        slotsLeft={view.slotsLeft}
+        busy={view.busy}
+        onClose={() => setProfileFor(null)}
+        onSeal={sealFromProfile}
+        onOpenPair={(h) => {
+          setProfileFor(null);
+          openPair(h);
+        }}
+        onEditMe={() => {
+          setProfileFor(null);
+          setEditMe(true);
+          go('seat');
+        }}
+      />
+      <SealSheet target={target} engine={engine} slotsLeft={view.slotsLeft} onClose={() => setTarget(null)} onSeal={onSeal} live={isLive ? { stage: live?.txStage, since: live?.txSince } : undefined} />
+      <Reveal
+        me={view.me}
+        them={reveal}
+        block={view.block}
+        simulated={!isLive}
+        onClose={() => setReveal(null)}
+        onOpen={(h) => {
+          setReveal(null);
+          openPair(h);
+        }}
+      />
     </>
   );
 
@@ -660,24 +825,25 @@ export default function AppView() {
             <Mark size={22} />
           </a>
           <span className="m-room">
-            Room 01 <span className="dim">· Hiring</span>
+            Room {ROOM_NUMBER} <span className="dim">· {ROOM_NAME}</span>
           </span>
           {status}
         </header>
         <main className="page">
           {errorEl}
           {watchBanner}
+          {awayBanner}
           {liveActions}
           {pageEl}
         </main>
         {toastEl}
         <nav className="tabbar" aria-label="App">
           {PAGES.map((t) => (
-            <button key={t.k} className={`tab${page === t.k ? ' is-on' : ''}`} onClick={() => go(t.k)} aria-current={page === t.k ? 'page' : undefined}>
+            <button key={t.k} className={`tab${page === t.k ? ' is-on' : ''}`} onClick={() => go(t.k, null)} aria-current={page === t.k ? 'page' : undefined}>
               {page === t.k && <motion.span layoutId="tab-pill" className="tab-pill" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
               <span className="tab-ico">{t.icon}</span>
               <span className="tab-t">{t.label}</span>
-              {t.k === 'matches' && view.matches.length > 0 && <span className="tab-dot" />}
+              {t.k === 'matches' && (notesWaiting > 0 || view.matches.length > 0) && <span className={`tab-dot${notesWaiting ? ' is-hot' : ''}`} />}
             </button>
           ))}
         </nav>
@@ -705,7 +871,8 @@ export default function AppView() {
 
         <div className="side-room">
           <span className="side-room-t">
-            Room 01 <span className="dim">· Hiring</span>
+            <span className="label">Room {ROOM_NUMBER}</span>
+            <span className="side-room-n">{ROOM_NAME}</span>
           </span>
           {status}
         </div>
@@ -715,10 +882,11 @@ export default function AppView() {
             {PAGES.map((t) => {
               const n = badge(t.k);
               return (
-                <button key={t.k} className={`side-item${page === t.k ? ' is-on' : ''}`} onClick={() => go(t.k)} aria-current={page === t.k ? 'page' : undefined}>
+                <button key={t.k} className={`side-item${page === t.k ? ' is-on' : ''}`} onClick={() => go(t.k, null)} aria-current={page === t.k ? 'page' : undefined}>
                   {page === t.k && <motion.span layoutId="side-pill" className="side-pill" transition={SPRING} />}
                   <span className="side-ico">{t.icon}</span>
                   <span>{t.title}</span>
+                  {t.k === 'matches' && notesWaiting > 0 && <i className="hot-dot side-hot" title="A note is waiting for you" />}
                   {n !== null && <span className={`side-n mono${t.k === 'matches' && view.matches.length ? ' is-mutual' : ''}`}>{n}</span>}
                 </button>
               );
@@ -762,9 +930,19 @@ export default function AppView() {
       <div className="shell-main">
         <header className="topbar">
           <p className="crumbs">
-            <span className="dim">Room 01</span>
+            <span className="dim">{ROOM}</span>
             <span className="dim crumbs-sep">/</span>
-            <span>{cur.title}</span>
+            {showPair ? (
+              <>
+                <button className="crumbs-link" onClick={() => go('matches', null)}>
+                  {cur.title}
+                </button>
+                <span className="dim crumbs-sep">/</span>
+                <span data-seal>@{pair}</span>
+              </>
+            ) : (
+              <span>{cur.title}</span>
+            )}
           </p>
           <div className="topbar-r">
             <ChainSwitch />
@@ -774,6 +952,7 @@ export default function AppView() {
         <main className="page">
           {errorEl}
           {watchBanner}
+          {awayBanner}
           {liveActions}
           {pageEl}
         </main>

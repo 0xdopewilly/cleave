@@ -1,129 +1,27 @@
-// Mutual: simulator tests. They run the compiled contract with compact-runtime
+// Cleave: simulator tests. They run the compiled contract with compact-runtime
 // and need no proof server, node or indexer.
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import type { JubjubPoint } from '@midnight-ntwrk/compact-runtime';
+import { emptyPrivateState, pureCircuits } from '../../contract/index.js';
+import * as M from '../cleave.js';
+import { encodeProfile, profileOf, type Profile } from '../profile.js';
+import { pairNotes, sealNote } from '../note.js';
+import { collectPublicBytes, expectRejects } from './sim.js';
 import {
-  Contract,
-  emptyPrivateState,
-  ledger,
-  pureCircuits,
-  witnesses,
-  type Ledger,
-  type MutualPrivateState,
-} from '../../contract/index.js';
-import * as M from '../mutual.js';
-import { collectPublicBytes, expectRejects, Sim } from './sim.js';
-
-type MutualSim = Sim<Contract<MutualPrivateState>, MutualPrivateState, Ledger>;
-type Circuit = 'signal' | 'respond' | 'confirm';
-interface Member {
-  readonly name: string;
-  readonly sk: bigint;
-  readonly pk: JubjubPoint;
-  ps: MutualPrivateState;
-}
-
-const ADMIN_SECRET = crypto.getRandomValues(new Uint8Array(32));
-const adminState = (): MutualPrivateState => ({ ...emptyPrivateState(), adminSecret: ADMIN_SECRET });
-
-async function setup(names: string[]): Promise<{ sim: MutualSim; m: Record<string, Member> }> {
-  const sim = (await Sim.deploy({
-    contract: new Contract<MutualPrivateState>(witnesses),
-    ledger,
-    privateState: adminState(),
-  })) as MutualSim;
-  const m: Record<string, Member> = {};
-  for (const name of names) {
-    const id = M.newIdentity();
-    m[name] = { name, sk: id.secretKey, pk: id.publicKey, ps: { ...emptyPrivateState(), secretKey: id.secretKey } };
-    sim.privateState = adminState();
-    await sim.call('admit', M.handleBytes(name), id.publicKey);
-  }
-  return { sim, m };
-}
-
-/** Runs `circuit` as `who` with prepared private state; keeps it only on success. */
-async function act(sim: MutualSim, who: Member, prepared: MutualPrivateState, circuit: Circuit): Promise<void> {
-  sim.privateState = prepared;
-  await sim.call(circuit);
-  who.ps = { ...prepared, call: undefined };
-}
-
-const signal = (sim: MutualSim, from: Member, to: Member) =>
-  act(sim, from, M.prepareSignal(from.ps, sim.ledger(), to.pk), 'signal');
-
-/** What a member's client does on every sync: confirm or respond until nothing is left. */
-async function sync(sim: MutualSim, who: Member): Promise<string[]> {
-  const did: string[] = [];
-  for (let round = 0; round < 10; round++) {
-    const todo = M.pendingActions(sim.ledger(), who.ps);
-    if (todo.length === 0) break;
-    const a = todo[0]!;
-    if (a.kind === 'confirm') await act(sim, who, M.prepareConfirm(who.ps, a.sig), 'confirm');
-    else await act(sim, who, M.prepareRespond(who.ps, sim.ledger(), a.sig), 'respond');
-    did.push(a.kind);
-  }
-  return did;
-}
-
-const le32 = (x: bigint): Uint8Array => {
-  const out = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) out[i] = Number((x >> BigInt(8 * i)) & 0xffn);
-  return out;
-};
-const be32 = (x: bigint): Uint8Array => le32(x).reverse();
-
-/** Public byte strings outside the directory and member tree, which hold public keys by design. */
-const signalState = (l: Ledger) => ({
-  inbox: l.inbox,
-  spent: l.spent,
-  responses: l.responses,
-  matches: l.matches,
-});
-
-/** Throws if any scalar or point coordinate appears, in either byte order, in the signal state. */
-function assertNoneInSignalState(l: Ledger, secrets: Record<string, bigint>): void {
-  const blobs = collectPublicBytes(signalState(l)).map(({ label, bytes }) => ({ label, hex: M.toHex(bytes) }));
-  for (const [name, v] of Object.entries(secrets)) {
-    for (const enc of [le32(v), be32(v)]) {
-      const h = M.toHex(enc);
-      const hit = blobs.find((b) => b.hex.includes(h));
-      if (hit) throw new Error(`${name} leaked into public state at ${hit.label}`);
-    }
-  }
-}
-
-/** Every value in the signal state, as hex. */
-const allPublicHex = (l: Ledger): Set<string> =>
-  new Set([
-    ...[...l.inbox].flatMap(([k]) => [M.toHex(k)]),
-    ...[...l.spent].map(M.toHex),
-    ...[...l.responses].map(M.toHex),
-    ...[...l.matches].map(M.toHex),
-  ]);
-
-/**
- * Everything `viewer` could compute about whether `candidate` signalled them,
- * using only the viewer's own secret and public data. None of it may appear on
- * chain unless the viewer has signalled back.
- */
-function viewerGuesses(l: Ledger, viewer: Member, candidate: Member): string[] {
-  const s = M.pairSecret(viewer.sk, candidate.pk);
-  const guesses = [
-    pureCircuits.matchId(s),
-    pureCircuits.h2(4n, s, candidate.pk), // the old leaky pair-nullifier form
-    pureCircuits.h2(4n, s, viewer.pk),
-    pureCircuits.h1(5n, s),
-    pureCircuits.h1(1n, s),
-    pureCircuits.inboxTag(M.pairSecret(viewer.sk, candidate.pk)),
-  ];
-  for (const { ephemeral } of M.myInbox(l, viewer.sk)) {
-    guesses.push(pureCircuits.responseTag(pureCircuits.dh(ephemeral, viewer.sk), s));
-    guesses.push(pureCircuits.responseTag(ephemeral, s));
-  }
-  return guesses.map(M.toHex);
-}
+  act,
+  adminState,
+  allPublicHex,
+  assertScalarsHidden,
+  inv,
+  newMember,
+  profileFor,
+  setup,
+  signal,
+  signalState,
+  sync,
+  viewerGuesses,
+  type Member,
+} from './harness.js';
 
 describe('membership and admin', () => {
   it('only the admin admits members, and handles are unique', async () => {
@@ -132,27 +30,23 @@ describe('membership and admin', () => {
     expect(M.directory(sim.ledger()).map((d) => d.handle)).toEqual(expect.arrayContaining(['acme', 'ada']));
 
     sim.privateState = { ...emptyPrivateState(), adminSecret: crypto.getRandomValues(new Uint8Array(32)) };
-    await expectRejects(() => sim.call('admit', M.handleBytes('mallory'), M.newIdentity().publicKey), 'Only the admin');
+    const p = encodeProfile(profileFor('mallory'));
+    await expectRejects(() => sim.call('admit', M.handleBytes('mallory'), M.newIdentity().publicKey, p), 'Only the admin');
 
     sim.privateState = adminState();
-    await expectRejects(() => sim.call('admit', M.handleBytes('acme'), M.newIdentity().publicKey), 'Handle already taken');
+    await expectRejects(() => sim.call('admit', M.handleBytes('acme'), M.newIdentity().publicKey, p), 'Handle already taken');
     expect(m['acme']!.pk).toBeDefined();
   });
 
   it('a non-member cannot signal, nobody can target a non-member, and nobody can signal themselves', async () => {
     const { sim, m } = await setup(['a', 'b']);
-    const outsider: Member = { name: 'x', ...newMember() };
+    const outsider: Member = newMember('x');
     await expectRejects(() => signal(sim, outsider, m['a']!), 'Not a member');
     await expectRejects(() => act(sim, m['a']!, M.prepareSignal(m['a']!.ps, sim.ledger(), outsider.pk), 'signal'), 'Not a member');
-    await expectRejects(() => signal(sim, m['a']!, m['a']!), "can't signal yourself");
+    await expectRejects(() => signal(sim, m['a']!, m['a']!), "can't seal for yourself");
     expect(sim.ledger().signalCount).toBe(0n);
   });
 });
-
-function newMember(): Omit<Member, 'name'> {
-  const id = M.newIdentity();
-  return { sk: id.secretKey, pk: id.publicKey, ps: { ...emptyPrivateState(), secretKey: id.secretKey } };
-}
 
 describe('one-sided interest stays invisible', () => {
   it('A → B alone: no match, and B learns only that someone signalled, never who', async () => {
@@ -184,7 +78,7 @@ describe('one-sided interest stays invisible', () => {
     // No secret, no ephemeral, no shared point and no member key outside the directory.
     const s = M.pairSecret(a.sk, b.pk);
     const e = a.ps.outgoing[0]!.ephemeral;
-    assertNoneInSignalState(l, {
+    assertScalarsHidden(signalState(l), {
       'A secret key': a.sk,
       'B secret key': b.sk,
       ephemeral: e,
@@ -204,7 +98,7 @@ describe('one-sided interest stays invisible', () => {
     await expectRejects(() => act(sim, a, M.prepareConfirm(a.ps, a.ps.outgoing[0]!), 'confirm'), 'Not mutual (yet)');
     // C claims A's signal but doesn't know its ephemeral.
     const forged = { target: b.pk, ephemeral: M.randomScalar(), slot: 0 };
-    await expectRejects(() => act(sim, c, M.prepareConfirm(c.ps, forged), 'confirm'), 'No such signal');
+    await expectRejects(() => act(sim, c, M.prepareConfirm(c.ps, forged), 'confirm'), "You haven't sealed for them");
     expect(sim.ledger().matchCount).toBe(0n);
   });
 });
@@ -252,33 +146,42 @@ describe('mutual interest becomes a match for the pair only', () => {
     expect(l.matchCount).toBe(1n);
   });
 
-  it('a forged one-sided match (contract v1 limit) is never shown as mutual to the person who never sealed', async () => {
+  it('v2 refuses the v1 forged match: a member cannot post the answer only the target can post', async () => {
     const { sim, m } = await setup(['a', 'b']);
     const [a, b] = [m['a']!, m['b']!];
-    // A seals for B and, in the same transaction, smuggles a fake "incoming" point
-    // x = (e / skA)·pkB, so that skA·x = e·pkB: the answer only B should be able to post.
+    // The v1 attack: A seals for B and, in the same transaction, slips in a fake
+    // "incoming" point x = (e / skA)·pkB, so that skA·x = e·pkB, which was the
+    // whole v1 answer. In v2 the answer also commits to x itself, and x ≠ e·G.
     const prepared = M.prepareSignal(a.ps, sim.ledger(), b.pk);
     const e = prepared.call!.ephemeral;
-    const inv = (k: bigint) => {
-      let [r, base, ex] = [1n, k % M.JUBJUB_ORDER, M.JUBJUB_ORDER - 2n];
-      while (ex > 0n) {
-        if (ex & 1n) r = (r * base) % M.JUBJUB_ORDER;
-        base = (base * base) % M.JUBJUB_ORDER;
-        ex >>= 1n;
-      }
-      return r;
-    };
     const forged = pureCircuits.dh(b.pk, (e * inv(a.sk)) % M.JUBJUB_ORDER);
     const incoming = [forged, ...prepared.call!.incoming.slice(1)];
     await act(sim, a, { ...prepared, call: { ...prepared.call!, incoming } }, 'signal');
-    await act(sim, a, M.prepareConfirm(a.ps, a.ps.outgoing[0]!), 'confirm');
+    await expectRejects(() => act(sim, a, M.prepareConfirm(a.ps, a.ps.outgoing[0]!), 'confirm'), 'Not mutual (yet)');
 
     const l = sim.ledger();
-    // v1 accepts the record: a match id exists for the pair although B never sealed...
-    expect(M.alreadySignalled(l, b.sk, a.pk)).toBe(false);
-    expect(M.isMatched(l, b.sk, a.pk)).toBe(true);
-    // ...but an honest client never calls it mutual, because B did not seal for A.
+    expect(l.matchCount).toBe(0n);
+    expect(M.isMatched(l, b.sk, a.pk)).toBe(false);
     expect(M.isMutual(l, b.sk, a.pk)).toBe(false);
+  });
+
+  it('v2 refuses the forged answer through respond() too, and respond() from anyone who did not seal', async () => {
+    const { sim, m } = await setup(['a', 'c']);
+    const [a, c] = [m['a']!, m['c']!];
+    await signal(sim, a, c);
+    const sig = a.ps.outgoing[0]!;
+    const forged = pureCircuits.dh(c.pk, (sig.ephemeral * inv(a.sk)) % M.JUBJUB_ORDER);
+    const prepared = M.prepareRespond(a.ps, sim.ledger(), sig);
+    await act(sim, a, { ...prepared, call: { ...prepared.call!, incoming: [forged, ...prepared.call!.incoming.slice(1)] } }, 'respond');
+    await expectRejects(() => act(sim, a, M.prepareConfirm(a.ps, sig), 'confirm'), 'Not mutual (yet)');
+    expect(M.isMatched(sim.ledger(), c.sk, a.pk)).toBe(false);
+
+    // Respond spam from a key that never sealed for C (v1 accepted it).
+    const stranger = newMember();
+    const spam = { ...stranger.ps, call: { target: c.pk, ephemeral: sig.ephemeral, slot: 1, incoming: M.padIncoming([]) } };
+    const before = [...sim.ledger().responses].length;
+    await expectRejects(() => act(sim, a, spam, 'respond'), "You haven't sealed for them");
+    expect([...sim.ledger().responses].length).toBe(before);
   });
 
   it('answers to strangers are noise: C → B with B → A does not match anyone', async () => {
@@ -295,7 +198,7 @@ describe('rate limits and replay', () => {
   it('a member can signal each person only once', async () => {
     const { sim, m } = await setup(['a', 'b']);
     await signal(sim, m['a']!, m['b']!);
-    await expectRejects(() => signal(sim, m['a']!, m['b']!), 'already signalled');
+    await expectRejects(() => signal(sim, m['a']!, m['b']!), 'already sealed for them');
   });
 
   it('a member has 8 signal slots, and slots cannot be reused or exceeded', async () => {
@@ -307,8 +210,8 @@ describe('rate limits and replay', () => {
     expect(() => M.prepareSignal(a.ps, sim.ledger(), m['t8']!.pk)).toThrow('No signal slots left');
 
     const base = { target: m['t8']!.pk, ephemeral: M.randomScalar(), incoming: M.padIncoming([]) };
-    await expectRejects(() => act(sim, a, { ...a.ps, call: { ...base, slot: 0 } }, 'signal'), 'Signal slot already used');
-    await expectRejects(() => act(sim, a, { ...a.ps, call: { ...base, slot: 8 } }, 'signal'), 'No signal slots left');
+    await expectRejects(() => act(sim, a, { ...a.ps, call: { ...base, slot: 0 } }, 'signal'), 'Seal slot already used');
+    await expectRejects(() => act(sim, a, { ...a.ps, call: { ...base, slot: 8 } }, 'signal'), 'No seals left');
   });
 });
 
@@ -338,5 +241,50 @@ describe('unlinkability', () => {
     expect(M.toHex(inB[0]!.tag)).not.toBe(M.toHex(inC[0]!.tag));
     // Neither target can tell that the other entry is the same sender's.
     expect(M.myInbox(l, b.sk).some((x) => M.toHex(x.tag) === M.toHex(inC[0]!.tag))).toBe(false);
+  });
+});
+
+describe('profiles', () => {
+  it('admit stores the public profile, and only the key owner can rewrite it', async () => {
+    const { sim, m } = await setup(['a', 'b']);
+    const [a, b] = [m['a']!, m['b']!];
+    expect(sim.ledger().version).toBe(2n);
+    expect(profileOf(sim.ledger(), a.pk)).toEqual(profileFor('a'));
+
+    const next: Profile = { headline: 'Shipping a ZK payroll', about: 'Looking for a Compact reviewer.', link: 'x.com/a', openTo: ['cofound'] };
+    await act(sim, a, a.ps, 'setProfile', encodeProfile(next));
+    expect(profileOf(sim.ledger(), a.pk)).toEqual(next);
+    // B's own setProfile can only ever write B's slot.
+    await act(sim, b, b.ps, 'setProfile', encodeProfile({ ...next, headline: 'not a' }));
+    expect(profileOf(sim.ledger(), a.pk)!.headline).toBe('Shipping a ZK payroll');
+    expect(profileOf(sim.ledger(), b.pk)!.headline).toBe('not a');
+  });
+});
+
+describe('sealed notes', () => {
+  it('only a matched pair can leave notes, once each, and only the pair can read them', async () => {
+    const { sim, m } = await setup(['a', 'b', 'c']);
+    const [a, b, c] = [m['a']!, m['b']!, m['c']!];
+    const noteA = { text: 'Would love to build the indexer piece with you.', contact: 't.me/a_builds' };
+    await signal(sim, a, b);
+    // Before a match there is nowhere to put a note.
+    await expectRejects(async () => act(sim, a, M.prepareNote(a.ps, b.pk), 'leaveNote', await sealNote(a.sk, b.pk, noteA)), 'Not a match');
+
+    await signal(sim, b, a);
+    await sync(sim, a);
+    expect(M.isMutual(sim.ledger(), a.sk, b.pk)).toBe(true);
+
+    await act(sim, a, M.prepareNote(a.ps, b.pk), 'leaveNote', await sealNote(a.sk, b.pk, noteA));
+    await expectRejects(async () => act(sim, a, M.prepareNote(a.ps, b.pk), 'leaveNote', await sealNote(a.sk, b.pk, noteA)), 'Note already left');
+
+    expect(await pairNotes(sim.ledger(), b.sk, a.pk)).toEqual({ theirs: noteA });
+    expect(await pairNotes(sim.ledger(), a.sk, b.pk)).toEqual({ mine: noteA });
+    // C, matched with nobody, can't leave a note on their pair, nor find or read theirs.
+    await expectRejects(async () => act(sim, c, M.prepareNote(c.ps, a.pk), 'leaveNote', await sealNote(c.sk, a.pk, noteA)), 'Not a match');
+    expect(await pairNotes(sim.ledger(), c.sk, a.pk)).toEqual({});
+    // The note's text is nowhere in public state.
+    const text = new TextEncoder().encode('indexer piece');
+    const blobs = collectPublicBytes(sim.ledger().notes).map(({ bytes }) => M.toHex(bytes));
+    expect(blobs.some((h) => h.includes(M.toHex(text)))).toBe(false);
   });
 });

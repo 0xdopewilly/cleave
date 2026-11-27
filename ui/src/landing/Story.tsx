@@ -1,3 +1,4 @@
+import { ROOM_CAST, ROOM_NAME } from '../../../src/room-public';
 import { useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
@@ -169,10 +170,10 @@ function StackedStep({ i }: { i: number }) {
 /* ---------------------------------------------------------------- panel */
 
 const MEMBERS = [
-  { h: 'acme', n: 'Acme Corp', r: 'Hiring · Platform' },
-  { h: 'globex', n: 'Globex', r: 'Hiring · Infra' },
-  { h: 'umbra', n: 'Umbra Labs', r: 'Hiring · Research' },
-  { h: 'hooli', n: 'Hooli', r: 'Hiring · Design' },
+  { h: 'acme', n: 'Acme Robotics', r: 'Platform team, hiring' },
+  { h: 'quietledger', n: 'Quietledger', r: 'Team of 4, hiring' },
+  { h: 'helena', n: 'Helena', r: 'Angel investor' },
+  { h: 'carol', n: 'Carol', r: 'Product designer' },
 ];
 
 const VIEWER = ['@you', '@acme', '@you'];
@@ -182,7 +183,7 @@ function Panel({ step, p }: { step: number; p: MotionValue<number>[] }) {
     <div className="panel" data-step={step}>
       <div className="panel-bar">
         <span className="panel-room">
-          <Mark size={15} /> Open room <span className="dim">· 8 members</span>
+          <Mark size={15} /> {ROOM_NAME} <span className="dim">· {ROOM_CAST.length} members</span>
         </span>
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.span

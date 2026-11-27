@@ -1,4 +1,4 @@
-// Sandbox engine: the real compiled Mutual contract, run in the browser with
+// Sandbox engine: the real compiled Cleave contract, run in the browser with
 // compact-runtime. The circuits and asserts are the ones that run on Midnight,
 // but there are no proofs and no chain, and every seat's device lives in this tab.
 // SPDX-License-Identifier: Apache-2.0
@@ -9,131 +9,226 @@ import {
   emptyPrivateState,
   ledger as decodeLedger,
   type Ledger,
-  type MutualPrivateState,
+  type CleavePrivateState,
   witnesses,
 } from '../../../../contract/index';
-import * as M from '../../../../src/mutual';
+import * as M from '../../../../src/cleave';
+import { encodeProfile, profileProblems, type Profile } from '../../../../src/profile';
+import { noteProblems, pairNotes, sealNote, type Note } from '../../../../src/note';
+import { ROOM_CAST, ROOM_NOTES, ROOM_SEEDS } from '../../../../src/room-public';
 import { Sim } from '../../../../src/test/sim';
-import type { CircuitName, DirectoryRow, Engine, EngineView, FeedItem, Person, SealStage } from './types';
+import { KeyCache, fastLedger, snapshot, type Snap, type SnapPart } from './keycache';
+import type { CircuitName, DirectoryRow, Engine, EngineView, FeedItem, PairInfo, Person, SealStage } from './types';
 
-type MutualSim = Sim<Contract<MutualPrivateState>, MutualPrivateState, Ledger>;
+type CleaveSim = Sim<Contract<CleavePrivateState>, CleavePrivateState, Ledger>;
 
-interface Seat extends Person {
+/** A key this tab holds. Its public profile is read back from the ledger, never cached here. */
+interface Seat {
+  handle: string;
   sk: bigint;
   pk: JubjubPoint;
-  ps: MutualPrivateState;
+  ps: CleavePrivateState;
 }
 
-const CAST: Person[] = [
-  { handle: 'alice', role: 'Staff engineer', org: 'Initech' },
-  { handle: 'acme', role: 'Hiring · platform team', org: 'Acme Robotics' },
-  { handle: 'globex', role: 'Hiring · infrastructure', org: 'Globex' },
-  { handle: 'umbra', role: 'Founding engineer search', org: 'Umbra Labs' },
-  { handle: 'hooli', role: 'Hiring · payments', org: 'Hooli' },
-  { handle: 'bob', role: 'Engineering manager', org: 'Pied Piper' },
-  { handle: 'carol', role: 'Product designer', org: 'Initech' },
-];
+/** The ledger fields each circuit writes, from contract/cleave.compact. After a call, only these are re-read. */
+const WRITES: Record<CircuitName, readonly SnapPart[]> = {
+  admit: ['directory', 'profiles', 'counts'],
+  setProfile: ['profiles'],
+  signal: ['inbox', 'spent', 'responses', 'counts'],
+  respond: ['responses'],
+  confirm: ['matches', 'counts'],
+  leaveNote: ['notes'],
+};
+
+/** Members that exist for testing and stay out of the directory. */
+const HIDDEN = new Set(['probe']);
+/** Cast members who seal for a newcomer a few seconds after they join, if they are in the cast. Others with "Hiring" fill in. */
+const ADMIRERS = ['acme', 'quietledger'];
+const ADMIRER_DELAYS = [2600, 7800];
+/** How long a cast member takes to post their note after a match with you. */
+const REPLY_MS = 3200;
 
 const short = (u: Uint8Array) => M.toHex(u).slice(0, 4) + '…' + M.toHex(u).slice(-4);
+const shortHex = (x: string) => `${x.slice(0, 4)}…${x.slice(-4)}`;
 const fp = (p: JubjubPoint) => p.x.toString(16).padStart(8, '0').slice(0, 4) + '·' + p.y.toString(16).slice(-4);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function snapshot(l: Ledger) {
-  return {
-    inbox: new Set([...l.inbox].map(([t]) => M.toHex(t))),
-    spent: new Set([...l.spent].map((n) => M.toHex(n))),
-    responses: new Set([...l.responses].map((r) => M.toHex(r))),
-    matches: new Set([...l.matches].map((m) => M.toHex(m))),
-  };
+/** Fills in missing fields, so a partial profile from a form never crashes the encoder. */
+function normProfile(p: Partial<Profile> | undefined): Profile {
+  return { headline: p?.headline ?? '', about: p?.about ?? '', link: p?.link ?? '', openTo: [...(p?.openTo ?? [])] };
+}
+
+/** The note a cast member sends back after matching with you. The contact is a reserved example address. */
+const replyNote = (handle: string): Note => ({ text: 'Glad this is mutual. Free for a call this week?', contact: `${handle}@example.com` });
+
+/** What one transaction added to the public ledger, labelled by what each byte string is. */
+function gained(a: Snap, b: Snap): FeedItem['bits'] {
+  const bits: FeedItem['bits'] = [];
+  const add = (label: string, hex: string) => bits.push({ label, hex: shortHex(hex) });
+  for (const x of b.inbox.keys()) if (!a.inbox.has(x)) add('envelope', x);
+  for (const x of b.spent) if (!a.spent.has(x)) add('nullifier', x);
+  for (const x of b.responses) if (!a.responses.has(x)) add('response', x);
+  for (const x of b.matches) if (!a.matches.has(x)) add('match id', x);
+  for (const [k, v] of b.notes)
+    if (!a.notes.has(k)) {
+      add('note index', k);
+      add(`ciphertext (${v.length / 2} B)`, v);
+    }
+  for (const [k, v] of b.profiles)
+    if (a.profiles.get(k) !== v) {
+      add('profile key', k);
+      add('profile (public)', v);
+    }
+  return bits;
 }
 
 export class SandboxEngine implements Engine {
-  private sim!: MutualSim;
+  private sim!: CleaveSim;
   private seats = new Map<string, Seat>();
   private me = '';
+  /** The seat the person made with join(). Cast replies go to it. */
+  private user = '';
   private joined = false;
   private timers: number[] = [];
   private listeners = new Set<() => void>();
-  private feed: FeedItem[] = [];
+  /** The public feed, with the seat that made each move. Which ones are "yours" depends on the seat you're in. */
+  private feed: (Omit<FeedItem, 'mine'> & { author: string | null })[] = [];
   private block = 1_204_310;
   private feedId = 0;
   private busy = false;
+  private busyCount = 0;
   private ready = false;
+  /** Bumped on reset, so timers from the old room never touch the new one. */
+  private gen = 0;
+  /** One transaction at a time, like a chain: calls never interleave on the simulated state. */
+  private lock: Promise<unknown> = Promise.resolve();
+  /** On-device note drafts, per seat and target. They are never published by themselves. */
+  private drafts = new Map<string, Note>();
+  /** Cast members already scheduled to answer a match with a note. */
+  private replies = new Set<string>();
   private adminSecret = crypto.getRandomValues(new Uint8Array(32));
+  /** Hashes and DH points the view reads on every render, computed once per key. */
+  private keys = new KeyCache();
+  /** The public ledger as of the last transaction. Every change goes through run(), so it is the next call's "before". */
+  private snap: Snap | null = null;
   private view: EngineView;
+  /** How long the last init() took to build and seed the room, in ms. */
+  initMs = 0;
 
   constructor() {
     this.view = this.computeView();
   }
 
   async init(): Promise<void> {
+    const t0 = performance.now();
     this.ready = false;
     this.feed = [];
     this.seats.clear();
+    this.drafts.clear();
+    this.replies.clear();
+    this.keys = new KeyCache();
+    this.snap = null;
     this.sim = (await Sim.deploy({
-      contract: new Contract<MutualPrivateState>(witnesses),
+      contract: new Contract<CleavePrivateState>(witnesses),
       ledger: decodeLedger,
       privateState: this.adminState(),
-    })) as MutualSim;
-    for (const p of CAST) {
+    })) as CleaveSim;
+    // Everyone in the cast is admitted with their public profile, as on Preview.
+    for (const m of ROOM_CAST) {
+      if (this.seats.has(m.handle)) continue;
       const id = M.newIdentity();
-      this.seats.set(p.handle, { ...p, sk: id.secretKey, pk: id.publicKey, ps: { ...emptyPrivateState(), secretKey: id.secretKey } });
       this.sim.privateState = this.adminState();
-      await this.run('admit', null, () => this.sim.call('admit', M.handleBytes(p.handle), id.publicKey));
+      await this.run('admit', null, () => this.sim.call('admit', M.handleBytes(m.handle), id.publicKey, encodeProfile(normProfile(m.profile))));
+      this.seats.set(m.handle, { handle: m.handle, sk: id.secretKey, pk: id.publicKey, ps: { ...emptyPrivateState(), secretKey: id.secretKey } });
     }
-    // A room that has been alive for a while: two companies have sealed for
-    // Alice, Bob and Carol matched last week, and Hooli has a one-sided signal out.
-    await this.signalRaw('globex', 'alice');
-    await this.signalRaw('acme', 'alice');
-    await this.signalRaw('bob', 'carol');
-    await this.signalRaw('carol', 'bob');
+    // A room that has been alive for a while: the seeded seals, then every member's client syncs,
+    // so the pairs that sealed for each other are recorded matches. Then they leave each other notes.
+    for (const [from, to] of ROOM_SEEDS) await this.signalRaw(from, to);
     await this.syncAll();
-    await this.signalRaw('hooli', 'carol');
+    for (const n of ROOM_NOTES) {
+      const a = this.seats.get(n.from);
+      const b = this.seats.get(n.to);
+      if (a && b) await this.leaveNoteRaw(a, b, n.note);
+    }
+    this.initMs = Math.round(performance.now() - t0);
     this.ready = true;
     this.emit();
   }
 
-  private adminState(): MutualPrivateState {
+  /** The public ledger as plain JS sets, current as of the last transaction. */
+  private idx(): Snap {
+    return (this.snap ??= snapshot(this.sim.ledger()));
+  }
+
+  /** The ledger for the SDK's scans, with lookups answered from idx() instead of WASM queries. */
+  private fast(): Ledger {
+    return fastLedger(this.sim.ledger(), this.idx());
+  }
+
+  private adminState(): CleavePrivateState {
     return { ...emptyPrivateState(), adminSecret: this.adminSecret };
+  }
+
+  /** Runs `fn` after every earlier operation has finished. */
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.lock.then(fn, fn);
+    this.lock = run.catch(() => undefined);
+    return run;
   }
 
   /** Runs one transaction, then records what the public ledger gained. */
   private async run(circuit: CircuitName, author: string | null, fn: () => Promise<unknown>) {
-    const before = snapshot(this.sim.ledger());
+    const before = this.idx();
+    // A failed call throws here and leaves the state as it was, so `snap` stays right.
     await fn();
-    const after = snapshot(this.sim.ledger());
-    const bits: FeedItem['bits'] = [];
-    const diff = (label: string, a: Set<string>, b: Set<string>) => {
-      for (const x of b) if (!a.has(x)) bits.push({ label, hex: x.slice(0, 4) + '…' + x.slice(-4) });
-    };
-    diff('envelope', before.inbox, after.inbox);
-    diff('nullifier', before.spent, after.spent);
-    diff('response', before.responses, after.responses);
-    diff('match id', before.matches, after.matches);
+    const after = snapshot(this.sim.ledger(), before, WRITES[circuit]);
+    this.snap = after;
+    const bits = gained(before, after);
     this.block += 1 + ((Math.random() * 3) | 0);
-    this.feed = [{ id: ++this.feedId, block: this.block, circuit, bits, mine: author === this.me }, ...this.feed].slice(0, 40);
+    this.feed = [{ id: ++this.feedId, block: this.block, circuit, bits, author }, ...this.feed].slice(0, 40);
   }
 
-  private async act(seat: Seat, prepared: MutualPrivateState, circuit: 'signal' | 'respond' | 'confirm') {
+  private async act(seat: Seat, prepared: CleavePrivateState, circuit: 'signal' | 'respond' | 'confirm') {
     this.sim.privateState = prepared;
     await this.run(circuit, seat.handle, () => this.sim.call(circuit));
     seat.ps = { ...prepared, call: undefined };
   }
 
+  /** A seal from one seat to another. Seeds that don't fit (unknown handle, repeat, no slots) are skipped. */
   private async signalRaw(from: string, to: string) {
-    const a = this.seats.get(from)!;
-    const b = this.seats.get(to)!;
-    await this.act(a, M.prepareSignal(a.ps, this.sim.ledger(), b.pk), 'signal');
+    const a = this.seats.get(from);
+    const b = this.seats.get(to);
+    if (!a || !b || a === b) return;
+    const s = this.idx();
+    if (this.keys.sealed(s, a, b.pk) || this.keys.slotsLeft(s, a) === 0) return;
+    await this.act(a, M.prepareSignal(a.ps, this.fast(), b.pk), 'signal');
   }
 
-  /** What each member's client does when it next comes online: confirm answered signals, answer new entries. */
+  /** The real leaveNote circuit: the note is encrypted for the pair, then stored at the pair's note index. */
+  private async leaveNoteRaw(author: Seat, to: Seat, note: Note) {
+    const idx = this.idx();
+    if (!this.keys.mutual(idx, author, to.pk) || this.keys.noteSent(idx, author, to.pk)) return;
+    const cells = await sealNote(author.sk, to.pk, note);
+    await this.run('leaveNote', author.handle, () => {
+      this.sim.privateState = M.prepareNote(author.ps, to.pk);
+      return this.sim.call('leaveNote', cells);
+    });
+  }
+
+  /** What each member's client does when it next comes online: confirm answered seals, answer new envelopes. */
   private async syncSeat(seat: Seat): Promise<void> {
-    for (let round = 0; round < 10; round++) {
-      const todo = M.pendingActions(this.sim.ledger(), seat.ps);
+    for (let round = 0; round < 64; round++) {
+      if (seat.ps.outgoing.length === 0) return;
+      const todo = M.pendingActions(this.fast(), seat.ps);
       if (todo.length === 0) return;
       const a = todo[0]!;
-      if (a.kind === 'confirm') await this.act(seat, M.prepareConfirm(seat.ps, a.sig), 'confirm');
-      else await this.act(seat, M.prepareRespond(seat.ps, this.sim.ledger(), a.sig), 'respond');
+      try {
+        if (a.kind === 'confirm') await this.act(seat, M.prepareConfirm(seat.ps, a.sig), 'confirm');
+        else await this.act(seat, M.prepareRespond(seat.ps, this.fast(), a.sig), 'respond');
+      } catch (e) {
+        console.warn(`[cleave] sandbox sync for @${seat.handle} stopped:`, e);
+        return;
+      }
     }
   }
 
@@ -141,54 +236,101 @@ export class SandboxEngine implements Engine {
     for (const s of this.seats.values()) await this.syncSeat(s);
   }
 
+  /** After `from` seals for `to`: the new envelope is only in `to`'s inbox, so only these two clients can owe a respond or confirm. */
+  private async syncPair(to: Seat, from: Seat) {
+    await this.syncSeat(to);
+    await this.syncSeat(from);
+  }
+
+  /** After a match with your seat, the cast member's client posts its note a moment later, as a person would. */
+  private scheduleReplies() {
+    const you = this.seats.get(this.user);
+    if (!this.joined || !you) return;
+    const idx = this.idx();
+    for (const s of this.seats.values()) {
+      if (s === you || this.replies.has(s.handle) || !this.keys.mutual(idx, s, you.pk)) continue;
+      this.replies.add(s.handle);
+      // If you are sitting in their seat, the note is yours to write, not their client's.
+      if (s.handle === this.me) continue;
+      this.later(REPLY_MS, async () => {
+        if (this.me !== s.handle) await this.leaveNoteRaw(s, you, replyNote(s.handle));
+      });
+    }
+  }
+
+  private mySeat(): Seat {
+    const me = this.joined ? this.seats.get(this.me) : undefined;
+    if (!me) throw new Error('Join the room first.');
+    return me;
+  }
+
+  private person(idx: Snap, s: Seat): Person {
+    const profile = this.keys.profileOrEmpty(idx, s.pk);
+    return { handle: s.handle, role: profile.headline, org: '', profile };
+  }
+
   private computeView(): EngineView {
     const ready = this.ready && !!this.sim;
     if (!ready || !this.joined) {
-      const l = ready ? this.sim.ledger() : null;
+      const l = ready ? this.idx() : null;
+      const seats = [...this.seats.values()];
       return {
         ready,
         mode: 'sandbox',
         joined: false,
         me: this.me,
-        seats: CAST,
-        directory: ready
-          ? [...this.seats.values()].map((s) => ({ handle: s.handle, role: s.role, org: s.org, fp: fp(s.pk), isYou: false, youSealed: false, mutual: false }))
+        seats: l ? seats.map((s) => this.person(l, s)) : [],
+        directory: l
+          ? seats.filter((s) => !HIDDEN.has(s.handle)).map((s) => ({ ...this.person(l, s), fp: fp(s.pk), isYou: false, youSealed: false, mutual: false }))
           : [],
         sealedForMe: 0,
-        slotsLeft: 8,
+        slotsLeft: M.SLOTS,
         matches: [],
-        stats: l ? { members: Number(l.memberCount), signals: Number(l.signalCount), matches: Number(l.matchCount) } : { members: 0, signals: 0, matches: 0 },
-        feed: this.feed.map((f) => ({ ...f })),
+        pairs: [],
+        stats: l ? { members: l.members, signals: l.signals, matches: l.matchCount } : { members: 0, signals: 0, matches: 0 },
+        feed: this.feedView(),
         block: this.block,
         busy: this.busy,
       };
     }
-    const l = this.sim.ledger();
+    const l = this.idx();
     const me = this.seats.get(this.me)!;
-    const directory: DirectoryRow[] = [...this.seats.values()].map((s) => ({
-      handle: s.handle,
-      role: s.role,
-      org: s.org,
-      fp: fp(s.pk),
-      isYou: s.handle === this.me,
-      youSealed: s.handle !== this.me && M.alreadySignalled(l, me.sk, s.pk),
-      mutual: s.handle !== this.me && M.isMutual(l, me.sk, s.pk),
-    }));
+    const directory: DirectoryRow[] = [...this.seats.values()]
+      .filter((s) => s === me || !HIDDEN.has(s.handle))
+      .map((s) => ({
+        ...this.person(l, s),
+        fp: fp(s.pk),
+        isYou: s === me,
+        youSealed: s !== me && this.keys.sealed(l, me, s.pk),
+        mutual: s !== me && this.keys.mutual(l, me, s.pk),
+      }));
+    const matches = directory.filter((d) => d.mutual).map((d) => d.handle);
+    const pairs: PairInfo[] = matches.map((h) => {
+      const them = this.seats.get(h)!;
+      return { handle: h, mineSent: this.keys.noteSent(l, me, them.pk), theirsIn: this.keys.noteIn(l, me, them.pk) };
+    });
     return {
       ready: true,
       mode: 'sandbox',
       joined: true,
       me: this.me,
-      seats: [...this.seats.values()].map(({ handle, role, org }) => ({ handle, role, org })),
+      seats: [...this.seats.values()].map((s) => this.person(l, s)),
       directory,
-      sealedForMe: M.admirerCount(l, me.sk),
-      slotsLeft: M.slotsLeft(l, me.sk),
-      matches: directory.filter((d) => d.mutual).map((d) => d.handle),
-      stats: { members: Number(l.memberCount), signals: Number(l.signalCount), matches: Number(l.matchCount) },
-      feed: this.feed.map((f) => ({ ...f })),
+      sealedForMe: this.keys.admirers(l, me),
+      slotsLeft: this.keys.slotsLeft(l, me),
+      matches,
+      pairs,
+      myProfile: this.keys.profileOrEmpty(l, me.pk),
+      stats: { members: l.members, signals: l.signals, matches: l.matchCount },
+      feed: this.feedView(),
       block: this.block,
       busy: this.busy,
     };
+  }
+
+  /** Only the seat you are in can tell which moves are its own. */
+  private feedView(): FeedItem[] {
+    return this.feed.map(({ author, ...f }) => ({ ...f, mine: this.joined && author !== null && author === this.me }));
   }
 
   private emit() {
@@ -203,57 +345,94 @@ export class SandboxEngine implements Engine {
     return () => this.listeners.delete(cb);
   };
 
-  /**
-   * Your seat: a fresh key made in this tab and admitted by the room's operator, exactly as on Preview.
-   * Then the room comes alive around you: a couple of members quietly seal for the newcomer. You see the count
-   * rise and never who, which is the whole point. Seal for the people you'd want and find out which fit.
-   */
-  async join(handle: string, profile?: { role?: string; org?: string }) {
-    const h = handle.trim().toLowerCase();
-    if (!/^[a-z0-9_.-]{2,24}$/.test(h)) throw new Error('Use 2–24 letters, numbers, dots, dashes or underscores.');
-    if (this.seats.has(h)) throw new Error(`@${h} is taken in this room. Try another handle.`);
+  /** Shows `busy` while `fn` runs, and runs it in turn with every other transaction. */
+  private async busyWith<T>(fn: () => Promise<T>): Promise<T> {
+    this.busyCount++;
     this.busy = true;
     this.emit();
     try {
-      const id = M.newIdentity();
-      const seat: Seat = {
-        handle: h,
-        role: profile?.role?.trim() || 'Member',
-        org: profile?.org?.trim() || 'New here',
-        sk: id.secretKey,
-        pk: id.publicKey,
-        ps: { ...emptyPrivateState(), secretKey: id.secretKey },
-      };
-      await sleep(450);
-      this.sim.privateState = this.adminState();
-      await this.run('admit', null, () => this.sim.call('admit', M.handleBytes(h), id.publicKey));
-      this.seats.set(h, seat);
-      this.me = h;
-      this.joined = true;
-      await sleep(350);
+      return await this.locked(fn);
     } finally {
-      this.busy = false;
+      this.busy = --this.busyCount > 0;
       this.emit();
     }
-    // The room notices you. Each of these is a real signal in the contract, sealed by another member's key.
-    this.later(2600, () => this.signalRaw('acme', h));
-    this.later(7800, () => this.signalRaw('globex', h));
+  }
+
+  /**
+   * Your seat: a fresh key made in this tab and admitted by the room's operator with your public profile,
+   * exactly as on Preview. Then the room comes alive around you: a couple of members quietly seal for the
+   * newcomer. You see the count rise and never who, which is the whole point.
+   */
+  async join(handle: string, profile: Profile): Promise<void> {
+    const h = handle.trim().replace(/^@/, '').toLowerCase();
+    if (!/^[a-z0-9_.-]{2,24}$/.test(h)) throw new Error('Use 2–24 letters, numbers, dots, dashes or underscores.');
+    if (!this.ready) throw new Error('The room is still loading. Try again in a moment.');
+    if (this.seats.has(h) || HIDDEN.has(h)) throw new Error(`@${h} is taken in this room. Try another handle.`);
+    const p = normProfile(profile);
+    const problems = profileProblems(p);
+    if (problems.length) throw new Error(problems.join(' '));
+    const gen = this.gen;
+    await this.busyWith(async () => {
+      const id = M.newIdentity();
+      await sleep(450);
+      this.sim.privateState = this.adminState();
+      // The operator's admit, made on your behalf: this device knows it is yours.
+      await this.run('admit', h, () => this.sim.call('admit', M.handleBytes(h), id.publicKey, encodeProfile(p)));
+      this.seats.set(h, { handle: h, sk: id.secretKey, pk: id.publicKey, ps: { ...emptyPrivateState(), secretKey: id.secretKey } });
+      this.me = h;
+      this.user = h;
+      this.joined = true;
+      await sleep(350);
+    });
+    if (gen !== this.gen) return;
+    // The room notices you. Each of these is a real seal in the contract, made with another member's key.
+    this.admirers(h).forEach((a, i) =>
+      this.later(ADMIRER_DELAYS[i] ?? 9000, async () => {
+        await this.signalRaw(a, h);
+        // Your client syncs, so if you had already sealed for them, it records the match now.
+        const from = this.seats.get(a);
+        const to = this.seats.get(h);
+        if (from && to) await this.syncPair(to, from);
+      }),
+    );
+  }
+
+  /** Who seals for a newcomer: the preferred handles if the cast has them, then members open to hiring, then anyone with a seal left. */
+  private admirers(newcomer: string): string[] {
+    const idx = this.idx();
+    const cast = ROOM_CAST.filter((c) => c.handle !== newcomer && !HIDDEN.has(c.handle) && this.seats.has(c.handle));
+    const order = [
+      ...ADMIRERS.filter((h) => cast.some((c) => c.handle === h)),
+      ...cast.filter((c) => c.profile.openTo.includes('hire')).map((c) => c.handle),
+      ...cast.map((c) => c.handle),
+    ];
+    const out: string[] = [];
+    for (const h of order) {
+      if (out.includes(h) || this.keys.slotsLeft(idx, this.seats.get(h)!) === 0) continue;
+      out.push(h);
+      if (out.length === ADMIRER_DELAYS.length) break;
+    }
+    return out;
   }
 
   private later(ms: number, fn: () => Promise<void>) {
-    const id = window.setTimeout(async () => {
+    const gen = this.gen;
+    const id = window.setTimeout(() => {
+      if (gen !== this.gen) return;
       if (!this.joined || this.busy) {
         this.later(900, fn);
         return;
       }
-      try {
-        await fn();
-        // Every client syncs, so if you had already sealed for them, your client records the match now.
-        await this.syncAll();
-      } catch {
-        /* the room was reset */
-      }
-      this.emit();
+      void this.locked(async () => {
+        if (gen !== this.gen) return;
+        try {
+          await fn();
+          this.scheduleReplies();
+        } catch {
+          /* the room was reset */
+        }
+        this.emit();
+      });
     }, ms);
     this.timers.push(id);
   }
@@ -265,17 +444,19 @@ export class SandboxEngine implements Engine {
   }
 
   async seal(target: string, onStage?: (s: SealStage) => void): Promise<{ mutualWith?: string }> {
-    const me = this.seats.get(this.me)!;
+    const me = this.mySeat();
     const them = this.seats.get(target);
-    if (!them) throw new Error('Not in the directory');
-    this.busy = true;
-    this.emit();
-    try {
+    if (!them || HIDDEN.has(target)) throw new Error(`@${target} is not in the room.`);
+    if (them === me) throw new Error('You can’t seal for yourself.');
+    const idx = this.idx();
+    if (this.keys.sealed(idx, me, them.pk)) throw new Error('You already sealed a half for them.');
+    if (this.keys.slotsLeft(idx, me) === 0) throw new Error('All eight of your halves are sealed.');
+    return this.busyWith(async () => {
       // The stage beats are paced so the steps can be read. On Preview each
       // stage is real work: proving locally, then submitting through Lace.
       onStage?.('prove');
       await sleep(650);
-      const prepared = M.prepareSignal(me.ps, this.sim.ledger(), them.pk);
+      const prepared = M.prepareSignal(me.ps, this.fast(), them.pk);
       onStage?.('submit');
       await this.act(me, prepared, 'signal');
       await sleep(350);
@@ -283,24 +464,81 @@ export class SandboxEngine implements Engine {
       this.emit();
       await sleep(500);
       onStage?.('sync');
-      // Every other member's device syncs. If the target had sealed for us, their client confirms the match.
-      for (const s of this.seats.values()) if (s.handle !== me.handle) await this.syncSeat(s);
-      await this.syncSeat(me);
-      const mutual = M.isMutual(this.sim.ledger(), me.sk, them.pk);
-      return mutual ? { mutualWith: target } : {};
-    } finally {
-      this.busy = false;
-      this.emit();
-    }
+      // Every member's device syncs, but the new envelope sits only in the target's inbox, so only the
+      // target's client and ours can have anything to do. If the target had sealed for us, they confirm the match.
+      await this.syncPair(them, me);
+      this.scheduleReplies();
+      return this.keys.mutual(this.idx(), me, them.pk) ? { mutualWith: target } : {};
+    });
+  }
+
+  async setProfile(profile: Profile): Promise<void> {
+    const me = this.mySeat();
+    const p = normProfile(profile);
+    const problems = profileProblems(p);
+    if (problems.length) throw new Error(problems.join(' '));
+    const cells = encodeProfile(p);
+    await this.busyWith(async () => {
+      await sleep(300);
+      await this.run('setProfile', me.handle, () => {
+        this.sim.privateState = { ...me.ps, call: undefined };
+        return this.sim.call('setProfile', cells);
+      });
+    });
+  }
+
+  private draftKey(target: string) {
+    return `${this.me}\u0000${target}`;
+  }
+
+  draftNote(handle: string): Note | undefined {
+    const n = this.drafts.get(this.draftKey(handle));
+    return n ? { ...n } : undefined;
+  }
+
+  setDraftNote(handle: string, note: Note | undefined): void {
+    const k = this.draftKey(handle);
+    if (note) this.drafts.set(k, { text: note.text ?? '', contact: note.contact ?? '' });
+    else this.drafts.delete(k);
+  }
+
+  async leaveNote(handle: string, note?: Note): Promise<void> {
+    const me = this.mySeat();
+    const them = this.seats.get(handle);
+    if (!them || them === me) throw new Error(`@${handle} is not in the room.`);
+    const n = note ?? this.drafts.get(this.draftKey(handle));
+    if (!n) throw new Error(`Write a note for @${handle} first.`);
+    const problems = noteProblems(n);
+    if (problems.length) throw new Error(problems.join(' '));
+    const idx = this.idx();
+    if (!this.keys.mutual(idx, me, them.pk)) throw new Error(`You and @${handle} have not matched. Notes can only be sent after a match.`);
+    if (this.keys.noteSent(idx, me, them.pk)) throw new Error(`You already sent your note to @${handle}. Each side sends one.`);
+    const key = this.draftKey(handle);
+    await this.busyWith(async () => {
+      await sleep(400);
+      // Checked again inside the lock: a timer may have changed the ledger meanwhile.
+      if (this.keys.noteSent(this.idx(), me, them.pk)) throw new Error(`You already sent your note to @${handle}. Each side sends one.`);
+      await this.leaveNoteRaw(me, them, n);
+    });
+    this.drafts.delete(key);
+  }
+
+  async notes(handle: string): Promise<{ mine?: Note; theirs?: Note }> {
+    const me = this.joined ? this.seats.get(this.me) : undefined;
+    const them = this.seats.get(handle);
+    if (!me || !them || me === them || !this.sim) return {};
+    return pairNotes(this.sim.ledger(), me.sk, them.pk);
   }
 
   async reset() {
+    this.gen++;
     this.timers.forEach((t) => window.clearTimeout(t));
     this.timers = [];
     this.me = '';
+    this.user = '';
     this.joined = false;
     this.emit();
-    await this.init();
+    await this.locked(() => this.init());
   }
 
   /** For the explainer only: short hex of a byte string. */

@@ -60,7 +60,7 @@ const COLS = [
     h: 'Source',
     l: [
       { t: 'GitHub', href: REPO, ext: true },
-      { t: 'Contract source', href: `${REPO}/blob/main/contract/mutual.compact`, ext: true },
+      { t: 'Contract source', href: `${REPO}/blob/main/contract/cleave.compact`, ext: true },
       { t: 'Apache-2.0', href: `${REPO}/blob/main/LICENSE`, ext: true },
     ],
   },

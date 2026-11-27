@@ -4,7 +4,7 @@
 // aggregates. This module loads lazily, so the WASM runtime stays off the
 // landing page's critical path.
 import { ContractState } from '@midnightntwrk/onchain-runtime-v4';
-import { ledger, type Ledger } from '../../../contract/managed/mutual/contract/index.js';
+import { ledger, type Ledger } from '../../../contract/managed/cleave/contract/index.js';
 import deployment from '../../../deployments/preview.json';
 import room from '../../../deployments/preview-room.json';
 import { installStatsReader, type LedgerStats } from '../lib/stats';

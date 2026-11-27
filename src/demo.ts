@@ -4,7 +4,7 @@
 // member's own device.
 // SPDX-License-Identifier: Apache-2.0
 import { ensureSecret } from './env.js';
-import { randomScalar } from './mutual.js';
+import { randomScalar } from './cleave.js';
 
 export const DEMO_HANDLES = ['alice', 'acme', 'bob', 'globex', 'carol'] as const;
 export type DemoHandle = (typeof DEMO_HANDLES)[number];

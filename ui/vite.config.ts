@@ -11,10 +11,10 @@ const nm = (p: string) => path.resolve(here, 'node_modules', p);
 
 // Live mode proves with the wallet, and FetchZkConfigProvider downloads the
 // circuit keys from <origin>/zk/{keys,zkir,compiler}/. In dev those are served
-// from the compiler output (../contract/managed/mutual); in a build they are
+// from the compiler output (../contract/managed/cleave); in a build they are
 // copied into dist/zk. The landing page never requests them.
 function zkAssets(): Plugin {
-  const src = path.resolve(here, '../contract/managed/mutual');
+  const src = path.resolve(here, '../contract/managed/cleave');
   const dirs = ['keys', 'zkir', 'compiler'];
   return {
     name: 'mutual-zk-assets',

@@ -1,5 +1,5 @@
 {
-  "name": "mutual",
+  "name": "cleave",
   "version": "0.1.0",
   "private": true,
   "description": "Double-blind interest matching on Midnight. One-sided interest is never revealed.",
@@ -9,8 +9,8 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "compile": "compact compile contract/mutual.compact contract/managed/mutual",
-    "compile:fast": "compact compile --skip-zk contract/mutual.compact contract/managed/mutual",
+    "compile": "compact compile contract/cleave.compact contract/managed/cleave",
+    "compile:fast": "compact compile --skip-zk contract/cleave.compact contract/managed/cleave",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "test:sim": "vitest run .sim.test.ts",

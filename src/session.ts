@@ -27,8 +27,8 @@ import { getConfig, type NetworkConfig } from './config.js';
 import { ensureSecret, loadEnv, network, requireSecret } from './env.js';
 import { buildWalletFromSeed, syncWallet, waitForFunding, type MidnightWalletProvider } from './wallet.js';
 import { ledger, type Ledger } from '../contract/index.js';
-import { CompiledMutualContract, zkConfigPath, type MutualCircuitId } from '../contract/compiled.js';
-import type { MutualPrivateState, OutgoingSignal } from '../contract/witnesses.js';
+import { CompiledCleaveContract, zkConfigPath, type CleaveCircuitId } from '../contract/compiled.js';
+import type { CleavePrivateState, OutgoingSignal } from '../contract/witnesses.js';
 
 // GraphQL subscriptions in Node.js need a global WebSocket.
 // @ts-expect-error assigning the ws implementation for apollo
@@ -116,7 +116,7 @@ export async function openSession(opts: { fund?: boolean } = {}): Promise<Sessio
     await waitForFunding(logger, wallet.wallet, wallet.unshieldedKeystore, envConfig, { label: 'deployer' });
   }
 
-  const zkConfigProvider = new NodeZkConfigProvider<MutualCircuitId>(zkConfigPath);
+  const zkConfigProvider = new NodeZkConfigProvider<CleaveCircuitId>(zkConfigPath);
   const proofTimings: ProofTiming[] = [];
   mkdirSync(`${STATE_DIR}level`, { recursive: true, mode: 0o700 });
   const providers: MutualProviders = {
@@ -150,9 +150,9 @@ export async function readLedger(s: Session, address: string): Promise<Ledger> {
 
 export async function deployMutual(s: Session, adminSecret: Uint8Array) {
   const deployed = await deployContract(s.providers, {
-    compiledContract: CompiledMutualContract,
+    compiledContract: CompiledCleaveContract,
     privateStateId: 'admin',
-    initialPrivateState: { adminSecret, outgoing: [] } satisfies MutualPrivateState,
+    initialPrivateState: { adminSecret, outgoing: [] } satisfies CleavePrivateState,
   } as never);
   return (deployed as { deployTxData: { public: Record<string, unknown> } }).deployTxData.public as {
     contractAddress: string;
@@ -164,7 +164,7 @@ export async function deployMutual(s: Session, adminSecret: Uint8Array) {
 }
 
 export type CallRecord = {
-  circuit: MutualCircuitId;
+  circuit: CleaveCircuitId;
   as: string;
   txId: string;
   txHash: string;
@@ -182,15 +182,15 @@ export async function call(
   s: Session,
   address: string,
   as: string,
-  circuit: MutualCircuitId,
-  ps: MutualPrivateState,
+  circuit: CleaveCircuitId,
+  ps: CleavePrivateState,
   args: unknown[] = [],
 ): Promise<CallRecord> {
   await s.providers.privateStateProvider.forContract(address as never).set(as, ps);
   const before = s.proofTimings.length;
   const t0 = performance.now();
   const res = (await submitCallTx(s.providers, {
-    compiledContract: CompiledMutualContract,
+    compiledContract: CompiledCleaveContract,
     contractAddress: address,
     privateStateId: as,
     circuitId: circuit,

@@ -21,26 +21,10 @@ export function download(name: string, text: string) {
 
 export function LivePanel({ engine, view, onMutual, bar = true }: { engine: Engine | null; view: EngineView; onMutual: (h: string) => void; bar?: boolean }) {
   const live = view.live;
-  const [handle, setHandle] = useState('');
-  const [joining, setJoining] = useState(false);
   const [err, setErr] = useState('');
   if (!live) return null;
 
   const owed = live.pending.confirm + live.pending.respond;
-  const handleOk = /^[a-z0-9_.-]{2,24}$/.test(handle);
-
-  const join = async () => {
-    if (!engine?.join || !handleOk) return;
-    setErr('');
-    setJoining(true);
-    try {
-      await engine.join(handle);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setJoining(false);
-    }
-  };
 
   const sync = async () => {
     if (!engine?.sync) return;
@@ -116,30 +100,8 @@ export function LivePanel({ engine, view, onMutual, bar = true }: { engine: Engi
       </p>
     );
   } else if (!live.joined) {
-    body = (
-      <>
-        <p className="live-title">Pick a handle and join the room.</p>
-        <p className="live-note">
-          This is one Lace transaction, about 25 s. The open room’s operator key is public, so anyone can join. Real rooms keep it private.
-        </p>
-        <div className="live-join">
-          <span className="live-at mono">@</span>
-          <input
-            className="live-input"
-            value={handle}
-            onChange={(e) => setHandle(e.target.value.toLowerCase())}
-            placeholder="your-handle"
-            maxLength={24}
-            spellCheck={false}
-            autoCapitalize="off"
-            aria-label="Handle"
-          />
-          <button className="btn solid" onClick={join} disabled={!handleOk || joining || live.txInFlight}>
-            {joining ? 'Joining…' : 'Join'}
-          </button>
-        </div>
-      </>
-    );
+    // Joining happens on the front door (Onboard), with a profile. Watchers see the banner instead.
+    body = null;
   } else {
     body = null;
   }
@@ -189,11 +151,13 @@ export function LivePanel({ engine, view, onMutual, bar = true }: { engine: Engi
           <motion.div className="live-owed" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 30 }}>
             <p>
               {live.pending.confirm > 0
-                ? 'Someone answered your half. Record it to see if it fits.'
-                : `${live.pending.respond} new half${live.pending.respond === 1 ? '' : 'ves'} for you to answer, so a match can land.`}
+                ? 'One of your seals was answered. Reveal it to record your match.'
+                : live.pending.respond === 1
+                  ? 'Someone sealed a half for you. Check it, so a match can land if it’s mutual.'
+                  : `${live.pending.respond} new seals for you. Check them, so a match can land if it’s mutual.`}
             </p>
             <button className="btn solid" onClick={sync}>
-              {live.pending.confirm > 0 ? 'Record it' : 'Answer'} <Arrow />
+              {live.pending.confirm > 0 ? 'Reveal your match' : 'Check new seals'} <Arrow />
             </button>
           </motion.div>
         )}

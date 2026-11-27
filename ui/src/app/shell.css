@@ -639,6 +639,10 @@
 .app.shell.is-mobile .stat-note {
   display: none;
 }
+.app.shell.is-mobile .stat .label {
+  font-size: 0.62rem;
+  white-space: nowrap;
+}
 .app.shell.is-mobile .slot-meter {
   gap: 2px;
 }
@@ -703,4 +707,388 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
+}
+
+/* ======================================================================
+   v2: room name, matches as places to go, pair page, seat profile.
+   ====================================================================== */
+
+.side-room-t {
+  display: grid;
+  gap: 3px;
+}
+.side-room-n {
+  font-family: var(--display);
+  font-size: 1.08rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.crumbs-link {
+  font-weight: 500;
+  color: var(--fg-3);
+  transition: color 0.2s;
+}
+.crumbs-link:hover {
+  color: var(--fg);
+}
+
+.hot-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+.side-hot {
+  margin: 0 0 0 auto;
+}
+.side-hot + .side-n {
+  margin-left: 8px;
+}
+
+/* matches lists: every row goes somewhere */
+.plist li + li {
+  border-top: 1px solid var(--line);
+}
+.plist-row {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 10px 8px;
+  border-top: 0;
+  border-radius: 12px;
+  text-align: left;
+  transition: background-color 0.2s;
+}
+.plist-row:hover {
+  background: color-mix(in oklab, var(--fg) 3%, transparent);
+}
+.plist-t {
+  min-width: 0;
+}
+.plist-t .is-hot {
+  color: var(--accent);
+  font-weight: 500;
+}
+.plist-go {
+  pointer-events: none;
+}
+.plist-row .status-pill {
+  flex: none;
+}
+
+/* phone toast: above the tab bar, never over the page title */
+.app.shell.is-mobile .toast {
+  top: auto;
+  bottom: calc(88px + env(safe-area-inset-bottom));
+}
+
+/* ---------- pair page ---------- */
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+.pair-back {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  margin-left: -10px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--r-pill);
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--fg-2);
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+.pair-back:hover {
+  color: var(--fg);
+  background: var(--bg-sunken);
+}
+.pair-head {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 6px;
+}
+.pair-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+}
+.pair-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-width: 0;
+  font-family: var(--display);
+  font-size: clamp(2rem, 1.5rem + 1.8vw, 3rem);
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  line-height: 1.05;
+}
+.pair-title > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pair-title .is-them {
+  color: var(--accent);
+}
+.pair-join {
+  display: inline-flex;
+  align-items: center;
+}
+.pair-join i {
+  display: block;
+  width: 24px;
+  height: 1.5px;
+  background: var(--line-3);
+}
+.pair-join b {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.pair-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.pair-col {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 18px;
+  min-width: 0;
+  padding: 20px;
+}
+/* Side by side, you sit on the left as in the heading. Stacked on a phone, their note comes first. */
+.pair-col.is-me {
+  order: -1;
+}
+.pair-col.is-them {
+  box-shadow:
+    var(--shadow-1),
+    0 0 0 1px color-mix(in oklab, var(--accent) 34%, transparent);
+}
+.pair-note {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.pair-in {
+  color: var(--accent);
+}
+.pair-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--fg-3);
+}
+.pair-theirs,
+.pair-mine {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.pair-quote {
+  margin: 0;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--line-3);
+  font-size: 1.02rem;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.pair-col.is-them .pair-quote {
+  border-left-color: var(--accent);
+}
+.pair-contact {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  min-width: 0;
+}
+.pair-reach {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.86rem;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.pair-sent {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  color: var(--fg-2);
+}
+.pair-sent svg {
+  flex: none;
+  color: var(--fg);
+}
+.pair-draft {
+  margin-top: -4px;
+}
+.pair-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  padding: 18px 20px;
+}
+.pair-intro-t {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.pair-intro-p {
+  max-width: 72ch;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.pair-intro .btn {
+  flex: none;
+}
+.pair-fine {
+  max-width: 72ch;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--fg-3);
+}
+.pair-missing {
+  padding: 22px;
+  color: var(--fg-2);
+}
+.pair-missing .mono {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+/* ---------- seat: your profile ---------- */
+
+.seat-prof {
+  display: grid;
+  gap: 16px;
+  padding: 18px 20px 20px;
+}
+.seat-prof-r {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.seat-saved {
+  color: var(--fg);
+}
+.seat-prof-view {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+}
+.seat-prof-view > .pf-card {
+  justify-self: stretch;
+}
+.seat-prof-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.seat-prof-side {
+  position: sticky;
+  top: 84px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.seat-prof-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.seat-prof-note {
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--fg-3);
+}
+
+@media (max-width: 860px) {
+  .seat-prof-edit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .seat-prof-side {
+    position: static;
+  }
+}
+@media (max-width: 760px) {
+  .pair-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pair-col.is-me {
+    order: 0;
+  }
+  .pair-col {
+    padding: 16px;
+  }
+  .pair-intro {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 16px;
+  }
+  .pair-title {
+    font-size: 2rem;
+  }
+  .seat-prof {
+    padding: 16px;
+  }
+}
+
+.seat-key {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.seat-key-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  color: var(--fg-2);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+}
+.seat-key-t {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.seat-key-fp {
+  font-size: 1.5rem;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
 }

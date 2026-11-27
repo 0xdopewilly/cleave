@@ -1,4 +1,4 @@
-// Mutual SDK: key generation, inbox scanning, and the per-call inputs that the
+// Cleave SDK: key generation, inbox scanning, and the per-call inputs that the
 // witnesses read. Every hash and curve operation goes through the contract's
 // exported pure circuits, so off-chain values match the circuit exactly.
 // SPDX-License-Identifier: Apache-2.0
@@ -6,7 +6,7 @@
 // Browser-safe: it uses Web Crypto and nothing from node:*.
 import type { JubjubPoint } from '@midnight-ntwrk/compact-runtime';
 import { pureCircuits, type Ledger } from '../contract/index.js';
-import type { MutualPrivateState, OutgoingSignal } from '../contract/witnesses.js';
+import type { CleavePrivateState, OutgoingSignal } from '../contract/witnesses.js';
 
 /** Order of the Jubjub prime-order subgroup (the scalar modulus). */
 export const JUBJUB_ORDER = 0x0e7db4ea6533afa906673b0101343b00a6682093ccc81082d0970e5ed6f72cb7n;
@@ -60,6 +60,8 @@ export function directory(ledger: Ledger): { handle: string; publicKey: JubjubPo
 export function myInbox(ledger: Ledger, sk: bigint): { tag: Uint8Array; ephemeral: JubjubPoint }[] {
   const out: { tag: Uint8Array; ephemeral: JubjubPoint }[] = [];
   for (const [tag, e] of ledger.inbox) {
+    // The identity point matches every member's scan; v2 refuses it, so never treat it as a seal.
+    if (e.x === 0n) continue;
     if (bytesEqual(pureCircuits.inboxTag(pureCircuits.dh(e, sk)), tag)) out.push({ tag, ephemeral: e });
   }
   return out;
@@ -91,19 +93,25 @@ export const isMatched = (ledger: Ledger, sk: bigint, them: JubjubPoint): boolea
   ledger.matches.member(pureCircuits.matchId(pairSecret(sk, them)));
 
 /**
- * Whether this member and `them` are mutual, as an honest client must decide it: a match id is on
- * chain AND this member really signalled them. In contract v1 a dishonest member can forge the
- * target's answer and record a one-sided match id (see the test "a forged one-sided match"); this
- * check keeps that record from ever being shown as mutual to the person who never sealed.
+ * Whether this member and `them` are mutual: a match id is on chain AND this member really sealed
+ * for them. Contract v2 only records a match when both sides sealed, so this equals isMatched there.
+ * The extra check stays as defence in depth: in contract v1 a dishonest member could forge the
+ * target's answer and record a one-sided match id, and this keeps such a record from ever being
+ * shown as mutual to the person who never sealed.
  */
 export const isMutual = (ledger: Ledger, sk: bigint, them: JubjubPoint): boolean =>
   alreadySignalled(ledger, sk, them) && isMatched(ledger, sk, them);
 
+/** The answer `sk`'s owner posts to envelope `x` for the pair sharing `s`: H(2, x, sk·x, s). */
+export const answerTag = (x: JubjubPoint, sk: bigint, s: JubjubPoint): Uint8Array =>
+  pureCircuits.responseTag(x, pureCircuits.dh(x, sk), s);
+
 /** Whether `them` has answered our signal, so that `confirm` will succeed. */
 export function canConfirm(ledger: Ledger, sk: bigint, sig: OutgoingSignal): boolean {
+  const envelope = publicKey(sig.ephemeral);
   const p = pureCircuits.dh(sig.target, sig.ephemeral);
   return (
-    ledger.responses.member(pureCircuits.responseTag(p, pairSecret(sk, sig.target))) &&
+    ledger.responses.member(pureCircuits.responseTag(envelope, p, pairSecret(sk, sig.target))) &&
     !isMatched(ledger, sk, sig.target)
   );
 }
@@ -121,10 +129,10 @@ export function unanswered(ledger: Ledger, sk: bigint, target: JubjubPoint): Jub
   const s = pairSecret(sk, target);
   return myInbox(ledger, sk)
     .map((x) => x.ephemeral)
-    .filter((e) => !ledger.responses.member(pureCircuits.responseTag(pureCircuits.dh(e, sk), s)));
+    .filter((e) => !ledger.responses.member(answerTag(e, sk, s)));
 }
 
-const requireKey = (ps: MutualPrivateState): bigint => {
+const requireKey = (ps: CleavePrivateState): bigint => {
   if (ps.secretKey === undefined) throw new Error('No member key in private state');
   return ps.secretKey;
 };
@@ -134,7 +142,7 @@ const requireKey = (ps: MutualPrivateState): bigint => {
  * entries in the same transaction. The returned state already records the
  * outgoing signal; if the call fails, keep the previous state.
  */
-export function prepareSignal(ps: MutualPrivateState, ledger: Ledger, target: JubjubPoint): MutualPrivateState {
+export function prepareSignal(ps: CleavePrivateState, ledger: Ledger, target: JubjubPoint): CleavePrivateState {
   const sk = requireKey(ps);
   const slot = nextFreeSlot(ledger, sk);
   if (slot === undefined) throw new Error('No signal slots left');
@@ -148,15 +156,21 @@ export function prepareSignal(ps: MutualPrivateState, ledger: Ledger, target: Ju
 }
 
 /** Private state for `respond()`: answer entries that arrived after we signalled `sig.target`. */
-export function prepareRespond(ps: MutualPrivateState, ledger: Ledger, sig: OutgoingSignal): MutualPrivateState {
+export function prepareRespond(ps: CleavePrivateState, ledger: Ledger, sig: OutgoingSignal): CleavePrivateState {
   const sk = requireKey(ps);
   const incoming = padIncoming(unanswered(ledger, sk, sig.target).slice(0, INCOMING));
   return { ...ps, call: { target: sig.target, ephemeral: sig.ephemeral, slot: sig.slot, incoming } };
 }
 
 /** Private state for `confirm()` on our signal to `sig.target`. */
-export function prepareConfirm(ps: MutualPrivateState, sig: OutgoingSignal): MutualPrivateState {
+export function prepareConfirm(ps: CleavePrivateState, sig: OutgoingSignal): CleavePrivateState {
   return { ...ps, call: { target: sig.target, ephemeral: sig.ephemeral, slot: sig.slot, incoming: padIncoming([]) } };
+}
+
+/** Private state for `leaveNote()` to a member we matched with. Only `target` and the key matter. */
+export function prepareNote(ps: CleavePrivateState, target: JubjubPoint): CleavePrivateState {
+  requireKey(ps);
+  return { ...ps, call: { target, ephemeral: 1n, slot: 0, incoming: padIncoming([]) } };
 }
 
 /**
@@ -166,7 +180,7 @@ export function prepareConfirm(ps: MutualPrivateState, sig: OutgoingSignal): Mut
  */
 export function pendingActions(
   ledger: Ledger,
-  ps: MutualPrivateState,
+  ps: CleavePrivateState,
 ): ({ kind: 'confirm'; sig: OutgoingSignal } | { kind: 'respond'; sig: OutgoingSignal; count: number })[] {
   const sk = requireKey(ps);
   const out: ({ kind: 'confirm'; sig: OutgoingSignal } | { kind: 'respond'; sig: OutgoingSignal; count: number })[] =

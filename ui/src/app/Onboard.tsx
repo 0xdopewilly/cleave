@@ -6,12 +6,17 @@ import { Arrow, Mark, ThemeToggle } from '../components/Brand';
 import { follow } from '../components/Nav';
 import { EASE_OUT } from '../lib/motion';
 import { TxStage } from './Since';
+import { ProfileForm, ProfilePreview, profileBlockers } from './ProfileForm';
+import { Avatar } from './bits';
+import { emptyProfile, type Profile } from './profileKit';
+import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 
-// The front door. One decision (try it here, or go live), one field (a handle), one button.
+// The front door. One decision (try it here, or go live), a handle, a short public profile, one button.
 // No accounts, no email, no password: your seat is a key made on this device and admitted to the room.
 
 const HANDLE = /^[a-z0-9_.-]{2,24}$/;
 const LAST = 'cleave-last-handle';
+const LAST_PROFILE = 'cleave-last-profile';
 
 const MODES: { k: EngineMode; t: string; d: string; meta: string }[] = [
   { k: 'sandbox', t: 'Try it now', d: 'No wallet. The real Cleave contract runs in this tab, and the other members are simulated.', meta: 'Sandbox · about 30 s' },
@@ -82,6 +87,40 @@ function readLast() {
   }
 }
 
+/** The profile typed last time on this device, so starting over doesn't mean typing it again. */
+function readLastProfile(): Profile {
+  try {
+    const p = JSON.parse(localStorage.getItem(LAST_PROFILE) ?? 'null') as Partial<Profile> | null;
+    if (!p || typeof p !== 'object') return emptyProfile();
+    return {
+      headline: typeof p.headline === 'string' ? p.headline : '',
+      about: typeof p.about === 'string' ? p.about : '',
+      link: typeof p.link === 'string' ? p.link : '',
+      openTo: Array.isArray(p.openTo) ? p.openTo.filter((k) => typeof k === 'string') : [],
+    };
+  } catch {
+    return emptyProfile();
+  }
+}
+
+const clean = (p: Profile): Profile => ({ headline: p.headline.trim(), about: p.about.trim(), link: p.link.trim(), openTo: p.openTo });
+
+/** The handle you picked, with a way back to change it. */
+function Who({ handle, onChange }: { handle: string; onChange: () => void }) {
+  return (
+    <div className="ob-who">
+      <Avatar handle={handle} size={36} />
+      <span className="ob-who-t">
+        <span className="ob-who-l">Joining as</span>
+        <b data-seal>@{handle}</b>
+      </span>
+      <button type="button" className="btn sm ghost" onClick={onChange}>
+        Change
+      </button>
+    </div>
+  );
+}
+
 function HandleField({ value, onChange, taken, autoFocus }: { value: string; onChange: (v: string) => void; taken?: string[]; autoFocus?: boolean }) {
   const bad = value.length > 0 && !HANDLE.test(value);
   const dup = taken?.includes(value);
@@ -124,13 +163,18 @@ export function Onboard({
   onWatch: () => void;
 }) {
   const [handle, setHandle] = useState(readLast);
-  const [role, setRole] = useState('');
-  const [phase, setPhase] = useState<'form' | 'key' | 'admit' | 'done'>('form');
+  const [profile, setProfile] = useState<Profile>(readLastProfile);
+  const [phase, setPhase] = useState<'form' | 'profile' | 'key' | 'admit' | 'done'>('form');
+  const [liveStep, setLiveStep] = useState<'handle' | 'profile'>('handle');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const taken = view.directory.map((d) => d.handle);
   const ok = HANDLE.test(handle) && !taken.includes(handle);
+  const blockers = profileBlockers(profile);
+  const profileOk = blockers.length === 0;
+  // Say what's wrong only once there's something to be wrong about.
+  const shownBlockers = profile.headline.trim() ? blockers : [];
   const live = view.live;
   const onPhone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
@@ -139,6 +183,7 @@ export function Onboard({
   const remember = () => {
     try {
       localStorage.setItem(LAST, handle);
+      localStorage.setItem(LAST_PROFILE, JSON.stringify(clean(profile)));
     } catch {
       /* storage blocked */
     }
@@ -146,29 +191,33 @@ export function Onboard({
 
   const joinSandbox = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!engine?.join || !ok || phase !== 'form') return;
+    if (phase === 'form') {
+      if (ok) setPhase('profile');
+      return;
+    }
+    if (!engine?.join || !ok || !profileOk || phase !== 'profile') return;
     setErr('');
     remember();
     setPhase('key');
     try {
       await new Promise((r) => setTimeout(r, 520));
       setPhase('admit');
-      await engine.join(handle, { role });
+      await engine.join(handle, clean(profile));
       setPhase('done');
     } catch (x) {
       setErr(x instanceof Error ? x.message : String(x));
-      setPhase('form');
+      setPhase('profile');
     }
   };
 
   const joinLive = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!engine?.join || !ok || busy) return;
+    if (!engine?.join || !ok || !profileOk || busy) return;
     setErr('');
     setBusy(true);
     remember();
     try {
-      await engine.join(handle);
+      await engine.join(handle, clean(profile));
     } catch (x) {
       setErr(x instanceof Error ? x.message : String(x));
     } finally {
@@ -182,13 +231,17 @@ export function Onboard({
         {phase === 'form' ? (
           <motion.div key="f" className="ob-fields" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.35, ease: EASE_OUT }}>
             <HandleField value={handle} onChange={setHandle} taken={taken} autoFocus={!onPhone} />
-            <label className="ob-field">
-              <span className="ob-field-l">
-                What you do <span className="dim">· optional</span>
-              </span>
-              <input className="ob-input plain" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Engineer, open to new roles" maxLength={48} />
-            </label>
-            <button className="btn solid lg ob-go" type="submit" disabled={!ok || !view.ready || !engine}>
+            <button className="btn solid lg ob-go" type="submit" disabled={!ok}>
+              Next: your profile <Arrow />
+            </button>
+          </motion.div>
+        ) : phase === 'profile' ? (
+          <motion.div key="p" className="ob-fields" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.35, ease: EASE_OUT }}>
+            <Who handle={handle} onChange={() => setPhase('form')} />
+            <ProfileForm value={profile} onChange={setProfile} autoFocus={!onPhone} />
+            <ProfilePreview handle={handle} profile={profile} />
+            {shownBlockers.length > 0 && <p className="fld-err">{shownBlockers.join(' ')}</p>}
+            <button className="btn solid lg ob-go" type="submit" disabled={!ok || !profileOk || !view.ready || !engine}>
               {view.ready ? (
                 <>
                   Take my seat <Arrow />
@@ -199,6 +252,7 @@ export function Onboard({
                 </>
               )}
             </button>
+            <p className="ob-fine">Your profile is public. Who you seal for never is.</p>
           </motion.div>
         ) : (
           <motion.ol key="p" className="ob-steps" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
@@ -293,14 +347,31 @@ export function Onboard({
               </>
             )}
           </Step>
-          <Step n={3} state={s3} title={working ? live?.txLabel ?? `Joining as @${handle}` : 'Pick a handle and join'}>
-            {s3 === 'now' && (
-              <form className="ob-fields" onSubmit={joinLive}>
+          <Step n={3} state={s3} title={working ? live?.txLabel ?? `Joining as @${handle}` : liveStep === 'profile' && s3 === 'now' ? 'Write your profile and join' : 'Pick a handle and join'}>
+            {s3 === 'now' && liveStep === 'handle' && (
+              <form
+                className="ob-fields"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (ok) setLiveStep('profile');
+                }}
+              >
                 <HandleField value={handle} onChange={setHandle} taken={taken} />
                 <button className="btn solid ob-go" type="submit" disabled={!ok}>
+                  Next: your profile <Arrow />
+                </button>
+              </form>
+            )}
+            {s3 === 'now' && liveStep === 'profile' && (
+              <form className="ob-fields" onSubmit={joinLive}>
+                <Who handle={handle} onChange={() => setLiveStep('handle')} />
+                <ProfileForm value={profile} onChange={setProfile} />
+                <ProfilePreview handle={handle} profile={profile} />
+                {shownBlockers.length > 0 && <p className="fld-err">{shownBlockers.join(' ')}</p>}
+                <button className="btn solid ob-go" type="submit" disabled={!ok || !profileOk}>
                   Join the open room <Arrow />
                 </button>
-                <p className="ob-step-d">One Lace approval, then about 30 s for the proof and the block. Your key is made in this browser; back it up afterwards.</p>
+                <p className="ob-step-d">One Lace approval, then about 30 s for the proof and the block. Your profile goes on chain with your key. Back the key up afterwards.</p>
               </form>
             )}
             {working && (
@@ -355,11 +426,12 @@ export function Onboard({
       <div className="wrap ob">
         <motion.div className="ob-head" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE_OUT }}>
           <span className="eyebrow">
-            Room 01 <span className="n">· Hiring</span>
+            Room {ROOM_NUMBER} <span className="n">· {ROOM_NAME}</span>
           </span>
           <h1 className="ob-title">Get your seat.</h1>
           <p className="lead">
-            Take a seat, then seal a half for anyone in the room. They only find out if they seal one for you too. No account, no email, no password.
+            Take a seat with a short public profile, then seal a half for anyone in the room. They only find out if they seal one for you too. No account,
+            no email, no password.
           </p>
         </motion.div>
 
@@ -374,7 +446,8 @@ export function Onboard({
                 className={`ob-mode${mode === m.k ? ' is-on' : ''}`}
                 onClick={() => {
                   setMode(m.k);
-                  setPhase('form');
+                  // Keep what you typed; only a join in progress starts over.
+                  setPhase((p) => (p === 'profile' ? p : 'form'));
                 }}
               >
                 {mode === m.k && <motion.span layoutId="ob-mode" className="ob-mode-bg" transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}

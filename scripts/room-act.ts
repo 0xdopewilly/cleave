@@ -3,12 +3,15 @@
 //   npm run room:act -- --as acme --seal alice        # acme seals a half for @alice
 //   npm run room:act -- --sync acme                   # acme's client runs respond/confirm
 //   npm run room:act -- --watch 10                    # every cast client syncs for 10 minutes
-//   npm run room:act -- --admit probe                 # self-admit a new handle (fresh key in .env.preview)
+//   npm run room:act -- --admit probe [--headline 'x'] # self-admit a new handle (fresh key in .env.preview)
+//   npm run room:act -- --as acme --note dopewilly --text 'Hi!' --contact t.me/acme  # after a match: acme's note
 //   npm run room:act -- --status alice                # admirers / matches as alice sees them
 // SPDX-License-Identifier: Apache-2.0
 import { call, logger, openSession, readLedger } from '../src/session.js';
 import { hexPoint } from '../src/deployments.js';
-import { admirerCount, alreadySignalled, directory, handleBytes, isMatched, prepareSignal, publicKey, samePoint } from '../src/mutual.js';
+import { admirerCount, alreadySignalled, directory, handleBytes, isMutual, prepareNote, prepareSignal, publicKey, samePoint } from '../src/cleave.js';
+import { encodeProfile } from '../src/profile.js';
+import { noteLeft, pairNotes, sealNote } from '../src/note.js';
 import { ROOM_CAST, roomAdminSecret } from '../src/room-public.js';
 import { hasRoomMemberKey, memberState, readRoom, rememberOutgoing, roomMemberKey, syncMember, writeRoom } from '../src/room.js';
 
@@ -31,8 +34,9 @@ try {
     if (l.directory.member(handleBytes(admit))) logger.info(`@${admit} is already in the room.`);
     else {
       const pk = publicKey(roomMemberKey(admit));
-      const rec = await call(s, address, 'admin', 'admit', { adminSecret: await roomAdminSecret(), outgoing: [] }, [handleBytes(admit), pk]);
-      r.members.push({ handle: admit, role: 'Member', org: '—', publicKey: hexPoint(pk), admitTx: rec.txHash });
+      const profile = { headline: opt('headline') ?? 'Member', about: '', link: '', openTo: ['talk' as const] };
+      const rec = await call(s, address, 'admin', 'admit', { adminSecret: await roomAdminSecret(), outgoing: [] }, [handleBytes(admit), pk, encodeProfile(profile)]);
+      r.members.push({ handle: admit, profile, publicKey: hexPoint(pk), admitTx: rec.txHash });
       r.acts.push({ ...rec, note: `act: admit @${admit}` });
       writeRoom(r);
     }
@@ -55,6 +59,22 @@ try {
     }
     r.acts.push(...(await syncMember(s, address, as, 'act sync')));
     writeRoom(r);
+  }
+
+  const noteFor = opt('note');
+  if (as && noteFor) {
+    const l = await readLedger(s, address);
+    const entry = directory(l).find((d) => d.handle === noteFor);
+    if (!entry) throw new Error(`@${noteFor} is not in the room's directory.`);
+    const ps = memberState(address, as);
+    if (!isMutual(l, ps.secretKey!, entry.publicKey)) throw new Error(`@${as} and @${noteFor} are not matched.`);
+    if (noteLeft(l, ps.secretKey!, entry.publicKey)) logger.info(`@${as} already left a note for @${noteFor}.`);
+    else {
+      const note = { text: opt('text') ?? '', contact: opt('contact') ?? '' };
+      const rec = await call(s, address, as, 'leaveNote', prepareNote(ps, entry.publicKey), [await sealNote(ps.secretKey!, entry.publicKey, note)]);
+      r.acts.push({ ...rec, note: `act: @${as} leaves a note for @${noteFor}` });
+      writeRoom(r);
+    }
   }
 
   const sync = opt('sync');
@@ -84,7 +104,12 @@ try {
   if (status) {
     const sk = roomMemberKey(status);
     const others = directory(l).filter((d) => !samePoint(d.publicKey, publicKey(sk)));
-    logger.info(`@${status}: ${admirerCount(l, sk)} sealed for them; mutual with: ${others.filter((d) => isMatched(l, sk, d.publicKey)).map((d) => '@' + d.handle).join(', ') || 'nobody'}`);
+    const mutual = others.filter((d) => isMutual(l, sk, d.publicKey));
+    logger.info(`@${status}: ${admirerCount(l, sk)} sealed for them; mutual with: ${mutual.map((d) => '@' + d.handle).join(', ') || 'nobody'}`);
+    for (const d of mutual) {
+      const n = await pairNotes(l, sk, d.publicKey);
+      logger.info(`  @${d.handle}: my note ${n.mine ? 'sent' : 'not sent'}; their note ${n.theirs ? `"${n.theirs.text}" (${n.theirs.contact})` : 'not sent'}`);
+    }
   }
   logger.info(`Room ${address}: ${l.memberCount} members, ${l.signalCount} signals, ${l.matchCount} matches.`);
 } catch (err) {

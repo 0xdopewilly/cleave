@@ -11,6 +11,13 @@ function getSandbox(): Promise<Engine> {
   if (!sandbox) {
     sandbox = import('./sandbox').then(async ({ SandboxEngine }) => {
       const e = new SandboxEngine();
+      // QA hook: with ?debug in the URL, the Sandbox engine is reachable as window.__cleaveSandbox.
+      // Sandbox only: it holds demo keys. The Live engine is never exposed.
+      try {
+        if (new URLSearchParams(window.location.search).has('debug')) (window as unknown as { __cleaveSandbox?: unknown }).__cleaveSandbox = e;
+      } catch {
+        /* no window */
+      }
       await e.init();
       return e;
     });
@@ -42,6 +49,7 @@ const idle = (mode: EngineMode): EngineView => ({
   sealedForMe: 0,
   slotsLeft: 8,
   matches: [],
+  pairs: [],
   stats: { members: 0, signals: 0, matches: 0 },
   feed: [],
   block: 0,

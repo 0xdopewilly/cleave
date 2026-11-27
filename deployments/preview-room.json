@@ -3,183 +3,618 @@
   "networkId": "preview",
   "kind": "open-room",
   "adminSecret": {
-    "derivation": "sha256(utf8(\"mutual:open-room:v1\"))",
+    "derivation": "sha256(utf8(\"cleave:open-room:v2\"))",
     "note": "Public on purpose. Anyone can admit themselves to this one demo room. Real rooms keep the operator secret private."
   },
   "members": [
     {
       "handle": "alice",
-      "role": "Staff engineer",
-      "org": "Initech",
+      "profile": {
+        "headline": "Staff engineer, ZK circuits",
+        "about": "Ten years of backend, two writing Compact. Toronto. Want a partner for a payroll app that proves salary bands, not salaries.",
+        "link": "alice.example",
+        "openTo": [
+          "build",
+          "cofound"
+        ]
+      },
       "publicKey": {
         "x": "0x3298097592b2f2f8f3febf8c5da351e2b51fafc5cc3fc967bbfb0798157fbf67",
         "y": "0x5ef05171d778c2898bdce74e2bf3fed3fb5d23fae936b1656fc8e44edd7a9034"
       },
-      "admitTx": "5969558d28e0f9db0ce075711204199131a685ee61d0e165967e3bb1e6d5852f"
+      "admitTx": "68142dd59c00ecf06b34a9e150ac73b7fb7b0c791f687e4dd73a922939b9fec4"
     },
     {
       "handle": "acme",
-      "role": "Hiring · platform team",
-      "org": "Acme Robotics",
+      "profile": {
+        "headline": "Acme Robotics · platform team, hiring",
+        "about": "Fleet telemetry for warehouse robots. Hiring one Compact engineer to own our proofs. Remote, within 3 hours of CET.",
+        "link": "acme.example/jobs",
+        "openTo": [
+          "hire",
+          "build"
+        ]
+      },
       "publicKey": {
         "x": "0x6927ab59117ccbf3cc0b038ae23dabd9d945bb22196647d8de13d6c868e47c1c",
         "y": "0x1968e50755dc015a5c5c154e1d6b4c4316c9fdfeee8fcc28822ddf0ee128d391"
       },
-      "admitTx": "3f8e23aa330a1fedb714a2713657bd756eb1d981c74ab178b5d854cf9e45e4b7"
-    },
-    {
-      "handle": "globex",
-      "role": "Hiring · infrastructure",
-      "org": "Globex",
-      "publicKey": {
-        "x": "0x6f393316a2ece98dd9f5d151caeeddfc185c377687eaae79184c470d67220339",
-        "y": "0x280dc7e6f5c920ef332f1c7b7b2057ddd75eec3340e64a02b6f1bfa659a7ee20"
-      },
-      "admitTx": "f91cb2312a8cb8f11a713f7b2fde577e0d49799a3e8d06e8b5e568aaaf416dca"
-    },
-    {
-      "handle": "umbra",
-      "role": "Founding engineer search",
-      "org": "Umbra Labs",
-      "publicKey": {
-        "x": "0x46d56495837d664e86ae12f9c1e5b4baec186c431c6a755e51ed8d8d27603f8c",
-        "y": "0x4dd99ad0ff02c0a55e1be72699667e3067124ead910dbe1e51ede793a5f69916"
-      },
-      "admitTx": "458135e61386fade8ae4b90f617f6bab09f6fa61ac84e100d5e4ca5d34164c8a"
-    },
-    {
-      "handle": "hooli",
-      "role": "Hiring · payments",
-      "org": "Hooli",
-      "publicKey": {
-        "x": "0xcb6614662f1a7ed07244e0e6859f73ae30c0491e347a38bdd555f25df812bd5",
-        "y": "0x54ec09dc0dff219a687fbd727b0729d749b998c4a2fdddd3c8cd56bec7da55bf"
-      },
-      "admitTx": "b0e325fc7827537c244f0970c8dc620c40f8d150e7a07469918c6416c27977a5"
+      "admitTx": "73383c8994e59cd22066f25d952b7bb814896dde842e0b185d6e6c216e3f0a86"
     },
     {
       "handle": "bob",
-      "role": "Engineering manager",
-      "org": "Pied Piper",
+      "profile": {
+        "headline": "Engineering manager, wallets",
+        "about": "Shipped wallets at two startups in Dublin. Now curious how selective disclosure feels to someone who is not a developer.",
+        "link": "bob.example",
+        "openTo": [
+          "talk",
+          "advise"
+        ]
+      },
       "publicKey": {
         "x": "0x4095514509a378ec6959bdbd269fbe79aa279e7a27179dd0d7a156cd3ca69a35",
         "y": "0x50a0c5333d7070315e41a71c803cd4a0e4f0234c669d971da2376f6bdedb7a5f"
       },
-      "admitTx": "f4650c29de61ba18fce65ccd364be57ac208729a880213db6022102b87e3c963"
+      "admitTx": "b27c3f33953c3816090201d36d732d4fadd50cff9d91a0fca058069a54c1d4d3"
     },
     {
       "handle": "carol",
-      "role": "Product designer",
-      "org": "Initech",
+      "profile": {
+        "headline": "Product designer, privacy UX",
+        "about": "I design consent screens people actually read. Based in Lisbon. Open to a founding design role on a team with real users.",
+        "link": "carol.example",
+        "openTo": [
+          "cofound",
+          "work"
+        ]
+      },
       "publicKey": {
         "x": "0x1a830e825bd98a7cc38a1c8a754040a736901ffd0549bb12fcff9c2d34d01984",
         "y": "0x2e3fd35252804bdff6e6694cca1a88ae7f07ddd82a4f846fd58f45ef24c19d96"
       },
-      "admitTx": "088493d76b48ac342715af24bbc760be7535455c07f8d6e27b8df5439a7a6f11"
+      "admitTx": "1e5ea8172b1d3e517cb35bcb68cd67aeb82e4163cc72946f6efeb389a03f9970"
     },
     {
-      "handle": "probe",
-      "role": "Member",
-      "org": "—",
-      "publicKey": {
-        "x": "0x720dceceb40879ed51d31822971f78005f3a9dbba87afb2400e23d045ad28c28",
-        "y": "0x1df9087aa8936289d29f71ca70b54b715d055ee203bec541fcc6df0d578102f9"
+      "handle": "ifeoma",
+      "profile": {
+        "headline": "Compact engineer, contract work",
+        "about": "Wrote an escrow contract in Compact that a few teams have forked. Lagos, UTC+1. Taking paid work on circuits that will be audited.",
+        "link": "ifeoma.example",
+        "openTo": [
+          "work",
+          "build"
+        ]
       },
-      "admitTx": "211fdb88e1c670e58dda80dfd46f54299d0cce8e11bf429328e5aa5aefd69d2f"
+      "publicKey": {
+        "x": "0x2c98984b356f4964dca90fb72562cce24ef8c2e06998a2e1dbf8a268a5346ffa",
+        "y": "0x12f4c4698beead192bc4ca17222ad1990b35d066d02246ce9d4b7f27ca501d2c"
+      },
+      "admitTx": "e5388ec270be04f734f7d49a94f005bf03ce632b857d0f5a47f9ff25e36ee175"
+    },
+    {
+      "handle": "jun.park",
+      "profile": {
+        "headline": "Principal engineer, proof systems",
+        "about": "Built prover pipelines for a rollup in Seoul. Now working on faster Compact proofs in the browser. Happy to review designs.",
+        "link": "junpark.example",
+        "openTo": [
+          "build",
+          "advise"
+        ]
+      },
+      "publicKey": {
+        "x": "0x1f6cd637e1c8cc85f0329e4d7cf6ea7baaa5e142a5480d49276c1cdc771b408e",
+        "y": "0x55a7b85f7c17c6e7be4b52b5998a1ad1074e77c1d12cebd8bb57a8a202ba0667"
+      },
+      "admitTx": "e7019cfda86fc3cfb5e0c1114191510c52f25ebe40f52eea293087e684d8b662"
+    },
+    {
+      "handle": "noor",
+      "profile": {
+        "headline": "Smart contract engineer, Solidity to Compact",
+        "about": "Four years of Solidity in Cairo. Ported two of my contracts to Compact last month. Looking for a full-time Compact role.",
+        "link": "noor.example",
+        "openTo": [
+          "work"
+        ]
+      },
+      "publicKey": {
+        "x": "0x2b3cab051364a2fd47f1eaa52df3566900657b2ee6650f09f44706f50ddab6ad",
+        "y": "0x4c4542eda827166c686deb6d1841dddca25ad2ce0683a72cb1d1373766cf8610"
+      },
+      "admitTx": "d850bad6ca9f1d048e91ae009ae4757c92fb4ebf4fd33e1c4d9769ae537dc03f"
+    },
+    {
+      "handle": "viktor",
+      "profile": {
+        "headline": "Infrastructure engineer, nodes and provers",
+        "about": "Tallinn. I run two Preview nodes and a proof server for friends. Looking for a team to join full time.",
+        "link": "viktor.example",
+        "openTo": [
+          "work",
+          "build"
+        ]
+      },
+      "publicKey": {
+        "x": "0x42d12543b809676544010ccc7bba3faf8a9b6779f4463b53e1a1e70c5d79e96d",
+        "y": "0x33d8e2e6080027f5144ab62d620b732c27e2ded84988d000962e4a7793e025f1"
+      },
+      "admitTx": "eebad32473c5a4075e36c4bb7fbd5014717751a289903145ce71ccf63f466f35"
+    },
+    {
+      "handle": "beatriz",
+      "profile": {
+        "headline": "Data engineer, indexers",
+        "about": "I build indexers in São Paulo. Want to make Midnight data easy to query without exposing anything that should stay shielded.",
+        "link": "beatriz.example",
+        "openTo": [
+          "build",
+          "work"
+        ]
+      },
+      "publicKey": {
+        "x": "0x53718288440fda9982c9f61717cb493e6d91cb6b1abb856bf3085f98ee3819d6",
+        "y": "0x68a96e9b4371a30c6f50e620b1b912b540f23901814a802afc37208f6b6338d8"
+      },
+      "admitTx": "ffdb4cf78ad6e299b8e3d7ff4fafa79d7b073f0320d49d63e5d1e2f93d591668"
+    },
+    {
+      "handle": "paolo",
+      "profile": {
+        "headline": "Mobile developer, React Native and Swift",
+        "about": "Shipped two wallet apps from Manila. Trying to get proof generation working on a mid-range Android phone.",
+        "link": "paolo.example",
+        "openTo": [
+          "work",
+          "build"
+        ]
+      },
+      "publicKey": {
+        "x": "0x5d1e311f1dcd7daa344ac6bdf2f437fc03609a6709653a93841711b061023acf",
+        "y": "0x3222592d97b8e4070e2b7737989f022b7c0867c2ca1cd8e5d5dcd046e2e02630"
+      },
+      "admitTx": "dc82d111107548314a1e2edcfbd8a84d0ff58d9dada3349dde419aa89b56eac2"
+    },
+    {
+      "handle": "hiro",
+      "profile": {
+        "headline": "Game developer, hidden information games",
+        "about": "Osaka. Building a card game where your hand stays private and the rules are still enforced. Want a Compact pair partner.",
+        "link": "hiro.example",
+        "openTo": [
+          "build",
+          "talk"
+        ]
+      },
+      "publicKey": {
+        "x": "0x25a296d9eee39d20cc68f2ddf774c6532630c0cfc3d07cfbf0cdfda25ed20198",
+        "y": "0x6b9f0dbb11a4952ddbeaabfc4d4cba46f084744432ab9fdb0cd9d457043c03eb"
+      },
+      "admitTx": "094270ea5afcd5f16fac501884e22ed8d78576a5fbd45ec12d7aa21158482e27"
+    },
+    {
+      "handle": "renata",
+      "profile": {
+        "headline": "Cryptography researcher",
+        "about": "PhD on elliptic curve protocols, now in Porto. I will read your protocol notes for free if the problem is interesting.",
+        "link": "renata.example/papers",
+        "openTo": [
+          "advise",
+          "talk"
+        ]
+      },
+      "publicKey": {
+        "x": "0x195ae6ab87e55fad9b9778405797436e7bbd819cec55c9353c4846aaa4590fd",
+        "y": "0x6ad56d4b3b8c64a2d8b0cd0e11087d3d7d899d77645427b37457447c2d9ced81"
+      },
+      "admitTx": "8a89c715b8660805664e81aee59761d358e5cb93bd40670002f3faf1b3a53106"
+    },
+    {
+      "handle": "tomasz.k",
+      "profile": {
+        "headline": "Security auditor, Compact and Solidity",
+        "about": "Six years auditing DeFi from Warsaw. In Compact I look for missing asserts, witness misuse and what disclose() leaks.",
+        "link": "tk-audits.example",
+        "openTo": [
+          "work",
+          "advise"
+        ]
+      },
+      "publicKey": {
+        "x": "0x512f24974a47d685c49f6eba9cb4b9b87e0cfa823f16c244fb0059a10bc58eaf",
+        "y": "0x43ee8c9ac24fb2a5b7abc5c3dbd22ff5f483782b0aed0bf91f2ac2b01980031"
+      },
+      "admitTx": "7d20a85dc9fce4cb030f745ab9ff0730f783b261ba927c3c4bb5e7d728714f7a"
+    },
+    {
+      "handle": "zainab",
+      "profile": {
+        "headline": "Lawyer turned engineer, compliance",
+        "about": "Ten years in financial regulation in London. I can tell you what a regulator will ask about your disclosure rules.",
+        "link": "zainab.example",
+        "openTo": [
+          "advise",
+          "talk"
+        ]
+      },
+      "publicKey": {
+        "x": "0x1d5d4ab5480acc05164aa159fb204488a155b4ee856ba184d62d5193c0d8f0cb",
+        "y": "0x18b4291a89088b9912e411bd557b9db673521d97b4bf4f06e86157ff7d7798d9"
+      },
+      "admitTx": "7ab53a614d2d5bdda81fb3fa458f5a3fb7d93201be79bd75249c6bba784f8405"
+    },
+    {
+      "handle": "lucia",
+      "profile": {
+        "headline": "Junior product designer",
+        "about": "Two years at an agency in Mexico City. Want a mentor and a product with real users to learn privacy UX on.",
+        "link": "lucia.example",
+        "openTo": [
+          "work",
+          "talk"
+        ]
+      },
+      "publicKey": {
+        "x": "0x6ff137296fca3919844e15f85b9b8c474465d7c7f7eb5592ef86d98391ad1571",
+        "y": "0x383818a56773c572b4a6587caa56eb1002f2957521fff6b1e97b9bc575b60e0"
+      },
+      "admitTx": "82188e32c292493eec599e3fa00a8490b79df7b4d87a0ff319e142482b73d469"
+    },
+    {
+      "handle": "anjali",
+      "profile": {
+        "headline": "Product manager, identity",
+        "about": "Four years on KYC flows at a bank in Singapore. Want to build age and residency checks that reveal nothing else.",
+        "link": "anjali.example",
+        "openTo": [
+          "build",
+          "work"
+        ]
+      },
+      "publicKey": {
+        "x": "0x563e9cebc7cd0b43eca602dc77dc6a80b73a5b2519fe61c3a51e872fae8761e5",
+        "y": "0x21279b60f2f1de2ec311e50f6db5321d09dd54437b5f1c11336831358e9c2771"
+      },
+      "admitTx": "57788b10a31556f69af3f72533599f08329326f01712406fd33a3ec2d7797b5a"
+    },
+    {
+      "handle": "fiona",
+      "profile": {
+        "headline": "Technical writer, docs and tutorials",
+        "about": "I turn working code into docs people finish. Writing a Compact tutorial series in Edinburgh and need blunt reviewers.",
+        "link": "fiona.example/writing",
+        "openTo": [
+          "work",
+          "talk"
+        ]
+      },
+      "publicKey": {
+        "x": "0x2054d591d38a2f9222284d9ee116dabf8360403b51f6aa7ca1f302b7d2fc0a4d",
+        "y": "0x47f9fd08ce117875b3ef27eddc97fa68b6428567e55a76e7cb9fc358b3ecf6c"
+      },
+      "admitTx": "552ad37e45216cdd8e673da844f38a2792c01f59028e69d670f8a48a9ca7af4a"
+    },
+    {
+      "handle": "kwame",
+      "profile": {
+        "headline": "DevRel at a Compact tooling startup",
+        "about": "I run Thursday office hours for Compact builders in Accra. Looking for rough demos to walk through on stream.",
+        "link": "kwame.example",
+        "openTo": [
+          "talk",
+          "build"
+        ]
+      },
+      "publicKey": {
+        "x": "0x55bfb3be972642f96aa9ef9644e668810ab69e634740703339fa3dbbfec52ba0",
+        "y": "0x44c8ca4072bb3bdd08e44abf2a6194779abd21fb151f2793f754abdf32f81705"
+      },
+      "admitTx": "6bc24faff37402bef6de050b5e94a9e33b0bdd1224f0fc786aad9419e34c4c27"
+    },
+    {
+      "handle": "arjun",
+      "profile": {
+        "headline": "CS student, first Compact contract",
+        "about": "Final year in Bengaluru. Built a private vote for my hostel council. Looking for an internship or someone to review my code.",
+        "link": "arjun.example",
+        "openTo": [
+          "work",
+          "talk"
+        ]
+      },
+      "publicKey": {
+        "x": "0x4d7cf5be11298b184959b75b02a995adb392715adda95b4728391dbbc2126382",
+        "y": "0x1e111e8b6247275c434a05c5549433342dc768d708931de4eab69adc4ad3ea66"
+      },
+      "admitTx": "4ecee68b2ecb13debd70e109bd84f00dbe74503413821c5cf251ff62d8b373a5"
+    },
+    {
+      "handle": "quietledger",
+      "profile": {
+        "headline": "Quietledger · team of 4, hiring",
+        "about": "Private invoicing for small exporters. Seed funded. Hiring a founding mobile engineer. Nairobi, or remote within 3 hours.",
+        "link": "quietledger.example/jobs",
+        "openTo": [
+          "hire"
+        ]
+      },
+      "publicKey": {
+        "x": "0x5f645ea13a43d612e7e565c61d07d039f90f66444ac3865a9827bb9f5c5e20c",
+        "y": "0x476645141f1578cb94cc1efa21998426075159863eafd93103694a9acce6ed91"
+      },
+      "admitTx": "126429a632c9de16b71aa3d112c0684cece24d534ef253327d4900d97bdd1620"
+    },
+    {
+      "handle": "dara",
+      "profile": {
+        "headline": "Founder, private health records",
+        "about": "Ex-nurse in Melbourne. Building a way to share one test result without the whole file. Need a technical co-founder.",
+        "link": "dara.example",
+        "openTo": [
+          "cofound",
+          "raise"
+        ]
+      },
+      "publicKey": {
+        "x": "0x80c90bcb80336c8e9e3c7cdb8f4361105b0d22aa57e35ce90d4b5043df9c69a",
+        "y": "0x3469aeb3b0e1216ac00729fde9b98fb48bb0ac985e0ffde8797a9a59286a9a35"
+      },
+      "admitTx": "424115719e7a30fc238be58bcc75b4eec63cc905fdc5ccf3cb20f024625c38c4"
+    },
+    {
+      "handle": "mateo",
+      "profile": {
+        "headline": "Second-time founder, B2B payments",
+        "about": "Sold my first company, a payroll tool in Buenos Aires. Now building private supplier payments. Raising a small pre-seed.",
+        "link": "mateo.example",
+        "openTo": [
+          "raise",
+          "cofound"
+        ]
+      },
+      "publicKey": {
+        "x": "0x6f107e2ff762c7db02d17f221da71f0ab949fc3ce01ac87dd4b52ac139a36cb0",
+        "y": "0x392db693e40ecc3647c1ce6599d449d3ba2976371f4c0b5f45dc8ed6189a2e8e"
+      },
+      "admitTx": "0521c76cb1a97ad9504e41707be42a96ddfbfcad4aa431abc4713542c6ace3e9"
+    },
+    {
+      "handle": "helena",
+      "profile": {
+        "headline": "Angel investor, privacy infrastructure",
+        "about": "Ran payments ops for 12 years in Zurich. I write first checks of 25k to 100k. Show me a working demo before a deck.",
+        "link": "helena.example",
+        "openTo": [
+          "invest",
+          "advise"
+        ]
+      },
+      "publicKey": {
+        "x": "0x20d1166837066a813fede2f09eaf9cec280276140001f89df825a7732755b7b6",
+        "y": "0x6123878d176e6630b5ffa71bf0fd6a6876ca3f06ba6ea432875c902465c4caa3"
+      },
+      "admitTx": "a36193de8edf9853fc317143f9c70cdfb53bc1f2d0ae5eeb8956e71cce29edf4"
+    },
+    {
+      "handle": "sami",
+      "profile": {
+        "headline": "Grants lead, small ecosystem fund",
+        "about": "We fund open-source Compact libraries, 5k to 40k. Berlin. Tell me what you would build if rent were covered for 6 months.",
+        "link": "sami.example/grants",
+        "openTo": [
+          "invest",
+          "talk"
+        ]
+      },
+      "publicKey": {
+        "x": "0x4443b3f48c04fd45c566bbbe910079f08da0131ea782456b8fdaeb13285f001e",
+        "y": "0x703550665e8cba866b835a559103c7ef62539520d2073fe9b34a7eb59dce9bad"
+      },
+      "admitTx": "7ee1360638b06a34210e4e0af0f56d39447c6e2f7b1082b759e61793038b8cc5"
     }
   ],
   "seeds": [
     {
       "circuit": "signal",
-      "as": "globex",
-      "txId": "00ec9adfb373f358c99ee11d977755799e6db557c2528f33376b2c63fd1360b951",
-      "txHash": "e2be84ce41a29dafd0240119f72b9810ea9323f4cc6af79a8de066cdbb577d9e",
-      "blockHeight": 277633,
-      "provingMs": 5698,
-      "totalMs": 24656,
-      "note": "seed: globex seals for alice"
-    },
-    {
-      "circuit": "signal",
       "as": "acme",
-      "txId": "0079ae258ba9c60eb8a7ea4f1f2e846bff10e5d08b4cb5e08432838176c7938aaa",
-      "txHash": "3fb9599c80de13d47b81de00583098d71258d77be5e13a44332bf1c207fd8463",
-      "blockHeight": 277637,
-      "provingMs": 5524,
-      "totalMs": 24037,
+      "txId": "0034dfbf50279222132ce684e84ad4af966a53f7c56d99fac1e9c20b2329d1dac6",
+      "txHash": "f29c35298958964132a1988e53c342312a6affced36a9ebd5c13de00e7d4dd47",
+      "blockHeight": 287112,
+      "provingMs": 6087,
+      "totalMs": 23953,
       "note": "seed: acme seals for alice"
     },
     {
       "circuit": "signal",
+      "as": "dara",
+      "txId": "00e8e0b6b32b06799a0a5c3244701c4080c9c15daecb7764dcfebb8bd0ebaecb66",
+      "txHash": "814c09c119b6ce21d3987c620ce2c09d1a450bd22c8a5c0b651b24b4269ebe4b",
+      "blockHeight": 287116,
+      "provingMs": 5371,
+      "totalMs": 23963,
+      "note": "seed: dara seals for alice"
+    },
+    {
+      "circuit": "signal",
       "as": "bob",
-      "txId": "0031249d2173b9a1b499e041d9dbb06b754823f9c1d9d722dec866902bc8d540cd",
-      "txHash": "ac8bbd7082c727b9c91f01e3f00cde5e3295759521a46b5783cfbdc51ac198e4",
-      "blockHeight": 277641,
-      "provingMs": 5532,
-      "totalMs": 23930,
+      "txId": "002f8c23bf0823a46b77e97ccbcbdac67fda241ad7220bc215172e5f6e43a5cef2",
+      "txHash": "d764066de03bd87cce3a0ca3cd7e981f65e5398f13e3a31d721b60b3bca38aa9",
+      "blockHeight": 287120,
+      "provingMs": 5420,
+      "totalMs": 23949,
       "note": "seed: bob seals for carol"
     },
     {
       "circuit": "signal",
       "as": "carol",
-      "txId": "009be34084d844c12d0405645415fb4cb4be491d0452e42ffda91710e3a5f38d69",
-      "txHash": "d84e486d0201462a8f994e85db6032131fb21d7788462653bcd32bcfe5a0d44c",
-      "blockHeight": 277645,
-      "provingMs": 5583,
-      "totalMs": 23954,
+      "txId": "008888863c8be6ad379799c1cccf1dc339a660a17c9ce247d64ce0fa44e1b97d5e",
+      "txHash": "c0870863627e26be8768215f37b25dbe69980d4d05aae65afa4929a8137371e8",
+      "blockHeight": 287124,
+      "provingMs": 5318,
+      "totalMs": 23965,
       "note": "seed: carol seals for bob"
+    },
+    {
+      "circuit": "signal",
+      "as": "noor",
+      "txId": "006c9333e3e1d28943d5b9ee8b8878d3dc8581dd6549c23282d1aad01cffafccc4",
+      "txHash": "9aa3f57fdfe53109d2a3b80983effc047a52606e3a087397d71d465e0fb7e131",
+      "blockHeight": 287128,
+      "provingMs": 5315,
+      "totalMs": 24089,
+      "note": "seed: noor seals for acme"
+    },
+    {
+      "circuit": "signal",
+      "as": "arjun",
+      "txId": "00bec5e7ff05b300b41e6e0516a783b5354d6a01e24dafa9d09c0d66db078cc7eb",
+      "txHash": "e3aa819a3efe24accec590cc17e026a89de176b43bea5ec2125bd60f5a239092",
+      "blockHeight": 287132,
+      "provingMs": 5399,
+      "totalMs": 23763,
+      "note": "seed: arjun seals for ifeoma"
+    },
+    {
+      "circuit": "signal",
+      "as": "lucia",
+      "txId": "00553ba1ae36d80c7d2f105c736eb3e6a4186f86fb078e0c911c01e876526e1292",
+      "txHash": "c3c5ef25366b89b9e5e90aa1f392e2c4f9fbe6fe58aca34e6dc341e045a4d0d2",
+      "blockHeight": 287136,
+      "provingMs": 5382,
+      "totalMs": 24122,
+      "note": "seed: lucia seals for carol"
+    },
+    {
+      "circuit": "signal",
+      "as": "mateo",
+      "txId": "000777f906c0f481f15dfcad4b68baa0e29a419639ad7a1595de4bddc2e8ecbea1",
+      "txHash": "fd8aac631e34844aa6c3312f3a5e8eb9de3104c320377d507c0c9f841d0cb9eb",
+      "blockHeight": 287140,
+      "provingMs": 5375,
+      "totalMs": 23728,
+      "note": "seed: mateo seals for helena"
+    },
+    {
+      "circuit": "signal",
+      "as": "tomasz.k",
+      "txId": "003981435244bca8b50fd2802f60b3cb3c823af50c59887d2c04280de740aa8601",
+      "txHash": "da1ec07884833f94c86fe79a908b53e7d591b809bbf3a0eb8f7fd94c37cbc3c6",
+      "blockHeight": 287144,
+      "provingMs": 5602,
+      "totalMs": 23885,
+      "note": "seed: tomasz.k seals for renata"
+    },
+    {
+      "circuit": "signal",
+      "as": "sami",
+      "txId": "00e83beb122bfaba9310b658cbfc3261ba32742f3acbb73c62aecaf532b6a1ce65",
+      "txHash": "2054a617035503773de47c65aa0abd40fd4a380906aa04dbc6e9f35ac991101c",
+      "blockHeight": 287148,
+      "provingMs": 5336,
+      "totalMs": 23944,
+      "note": "seed: sami seals for hiro"
+    },
+    {
+      "circuit": "signal",
+      "as": "quietledger",
+      "txId": "00577d40e55a0d5bf7c8aeb2b484925d45e5b25a3933873e473f172a3c69327960",
+      "txHash": "560851896dacecbd925ab3d54fd29deef2635ee55be96e706a0b501edaa2712f",
+      "blockHeight": 287152,
+      "provingMs": 5384,
+      "totalMs": 24001,
+      "note": "seed: quietledger seals for paolo"
+    },
+    {
+      "circuit": "signal",
+      "as": "paolo",
+      "txId": "0056310fa2076ce74990933e92f0d035a0aa25e8115449450c12f2bb143021cf87",
+      "txHash": "5c5ef0d35707a0664cc40175870ed4cd93385478cee21fc2d5988d439f61e33b",
+      "blockHeight": 287156,
+      "provingMs": 5379,
+      "totalMs": 23803,
+      "note": "seed: paolo seals for quietledger"
+    },
+    {
+      "circuit": "respond",
+      "as": "acme",
+      "txId": "00d951f2ccac0d4f5bb6f53154cc2412a0f2debcd1a0ab621d30eac337e76f7e00",
+      "txHash": "23a2dd5f839355a1c8c81c26315c8df54fe945acee550ecdbd1811a209b089ad",
+      "blockHeight": 287160,
+      "provingMs": 1556,
+      "totalMs": 23888,
+      "note": "seed sync: acme answers 1 entry"
     },
     {
       "circuit": "confirm",
       "as": "bob",
-      "txId": "00b54a024f8aea58cfbe16e361ac2a13a5762f9f192f87d76411c8301df1418260",
-      "txHash": "a36c4f3a97fa27b029307be6988de9d78d377ec6d076a3741a9e9aeb76e921b8",
-      "blockHeight": 277649,
-      "provingMs": 2834,
-      "totalMs": 23977,
+      "txId": "00f963c2c6d8e84773ddedd3b3e39dd48f69988725aa6b1de904d07bcad27db9ae",
+      "txHash": "ce323b3d082ad713301bebc91e3e062e23ce79ab0041c337ae83595272d46551",
+      "blockHeight": 287164,
+      "provingMs": 1374,
+      "totalMs": 23764,
       "note": "seed sync: bob confirms"
     },
     {
-      "circuit": "signal",
-      "as": "hooli",
-      "txId": "000fc1ba61b703f91b241f3a0edf98e713456fb2a2c77e206a705658b122c410e7",
-      "txHash": "1b15dbae186afa23c34e4b9f0137f7f3c047beb33c4d90344360baf98a68ae45",
-      "blockHeight": 277653,
-      "provingMs": 5540,
-      "totalMs": 23901,
-      "note": "seed: hooli seals for carol"
-    }
-  ],
-  "acts": [
-    {
-      "circuit": "admit",
-      "as": "admin",
-      "txId": "001e46bb66b8cfed47666242b224269529bf0c6c31440ea3811b631a41a689ee50",
-      "txHash": "211fdb88e1c670e58dda80dfd46f54299d0cce8e11bf429328e5aa5aefd69d2f",
-      "blockHeight": 277672,
-      "provingMs": 2850,
-      "totalMs": 22436,
-      "note": "act: admit @probe"
+      "circuit": "confirm",
+      "as": "quietledger",
+      "txId": "00cb8b6b2f6d79961aea5b5f4c623cddc6011619e9983adfaac2dfb3ad91ff6fb6",
+      "txHash": "cbdf91e9454583a220de82cd5bea7f1262e2157ea4b428be10cc61f85ed33c9b",
+      "blockHeight": 287168,
+      "provingMs": 1285,
+      "totalMs": 22013,
+      "note": "seed sync: quietledger confirms"
     },
     {
-      "circuit": "signal",
-      "as": "acme",
-      "txId": "00191e9b1ca50937afca171690622b9cedfed186af7bb135ff28f68bcaefd32390",
-      "txHash": "03c81665d3bfd1f98420fb85ee8a9499224619db0dabbc751bb01caed848232a",
-      "blockHeight": 277676,
-      "provingMs": 5636,
-      "totalMs": 23925,
-      "note": "act: @acme seals for @probe"
+      "circuit": "leaveNote",
+      "as": "bob",
+      "txId": "00e20d0ce4cead6223acce377ffedb442ecfff8f78276f22a467df50eac665800a",
+      "txHash": "51f4d65c32a2317d0910c5a57af84fd632dc168ce197ec5fe7f0b080f31feade",
+      "blockHeight": 287171,
+      "provingMs": 804,
+      "totalMs": 17723,
+      "note": "seed: bob leaves a note for carol"
+    },
+    {
+      "circuit": "leaveNote",
+      "as": "carol",
+      "txId": "00189b1679f25324ce18c6173cd49ba96c0b78355f70f288f8b0a3f04f6488275f",
+      "txHash": "fa253775bfa1aed08451b27d881b776932279f904b6fca28247cfa4c1122e1d8",
+      "blockHeight": 287174,
+      "provingMs": 801,
+      "totalMs": 18670,
+      "note": "seed: carol leaves a note for bob"
+    },
+    {
+      "circuit": "leaveNote",
+      "as": "quietledger",
+      "txId": "00630c7eb7acaf0b374e49eb1d4133e9dfdccb75bdcae81f3d6c5210881170eb0f",
+      "txHash": "fc84f9a4938b53da84fb530648fa2e71494a1129f45e52289cb10f25c26e6817",
+      "blockHeight": 287177,
+      "provingMs": 839,
+      "totalMs": 17216,
+      "note": "seed: quietledger leaves a note for paolo"
+    },
+    {
+      "circuit": "leaveNote",
+      "as": "paolo",
+      "txId": "0009f9862c7ecdb3d327409c9ac0792854c633ad34009ab23f0e8fd262057f97e5",
+      "txHash": "11b4f5a792722dec3ca481874f0bd2ab4216fcabbfc8caf024f5d75b85cf4999",
+      "blockHeight": 287180,
+      "provingMs": 760,
+      "totalMs": 17241,
+      "note": "seed: paolo leaves a note for quietledger"
     }
   ],
+  "acts": [],
   "contract": {
-    "address": "55560cdca7997139987bb31067066cefc9eea6dde3bf2b9adbefb512df4b8a90",
-    "txId": "00c083b5e78c45fa580e33778e36e92b1e38a3992aed24790d8980e292c6b92dec",
-    "txHash": "a6550ad86d6eac05eea6901550a129b44ad552dd0e0709a0358c05dfff85f932",
-    "blockHeight": 277601,
-    "blockHash": "ebc908a0c817a23e24509adc9ec6bab87be6902d452164bd987370a0ebda4724",
+    "address": "7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a",
+    "txId": "00d0c4d5f4af930cd6dca1bf44d2c5a34ce8b6946b462de17e8ff1ae5d22e4d171",
+    "txHash": "9462185d4e320649b855134b3af4aa64a49bda4fbc8bc41f7a41fa4a6a13fd29",
+    "blockHeight": 287005,
+    "blockHash": "bf0b2d0f92ea5c4a09544f8af121bb55095e6783fb077f6c529a0b3a405448f5",
     "deployer": "mn_addr_preview18fw0dt5742kxx2wxz8k6c5t7a6f0a0p0jx0styyfuyzsn5c5h7hsxr5a2p",
-    "deployedAt": "2026-11-26T08:36:20.233Z",
-    "deployMs": 19370
+    "deployedAt": "2026-11-27T00:17:03.054Z",
+    "deployMs": 18634
   }
 }

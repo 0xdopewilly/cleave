@@ -1,11 +1,26 @@
-// What every Mutual engine (in-browser Sandbox, or Live on Preview through Lace) exposes to the UI.
+// What every Cleave engine (in-browser Sandbox, or Live on Preview through Lace) exposes to the UI.
+import type { Profile } from '../../../../src/profile';
+import type { Note } from '../../../../src/note';
+export type { Profile, Note };
 
-export type CircuitName = 'admit' | 'signal' | 'respond' | 'confirm';
+export type CircuitName = 'admit' | 'signal' | 'respond' | 'confirm' | 'leaveNote' | 'setProfile';
 
 export interface Person {
   handle: string;
+  /** Legacy one-liners, derived from the profile (role = headline). Prefer `profile`. */
   role: string;
   org: string;
+  /** The member's public profile from the chain (empty fields when none is stored). */
+  profile: Profile;
+}
+
+/** A recorded match, as only this device can see it. */
+export interface PairInfo {
+  handle: string;
+  /** This seat has posted its note for the pair. */
+  mineSent: boolean;
+  /** The other side has posted theirs (it may still need decrypting with notes()). */
+  theirsIn: boolean;
 }
 
 export interface DirectoryRow extends Person {
@@ -69,6 +84,10 @@ export interface EngineView {
   sealedForMe: number;
   slotsLeft: number;
   matches: string[];
+  /** One entry per match in `matches`, same order. */
+  pairs: PairInfo[];
+  /** This seat's own public profile, once joined. */
+  myProfile?: Profile;
   stats: { members: number; signals: number; matches: number };
   feed: FeedItem[];
   block: number;
@@ -85,8 +104,18 @@ export interface Engine {
   reset(): Promise<void>;
   /** Live only: connect Lace. Call it straight from a click handler: the wallet popup needs the user gesture. */
   connect?(): Promise<void>;
-  /** Admit this device's new key to the room under `handle`. Sandbox: instant. Live: one Lace transaction. */
-  join?(handle: string, profile?: { role?: string; org?: string }): Promise<void>;
+  /** Admit this device's new key to the room under `handle`, with a public profile. Sandbox: instant. Live: one Lace transaction. */
+  join?(handle: string, profile: Profile): Promise<void>;
+  /** Rewrite this seat's public profile. Sandbox: instant. Live: one Lace transaction. */
+  setProfile(profile: Profile): Promise<void>;
+  /** The note this seat wrote for `handle`. It stays on this device, unsent, unless it becomes mutual. */
+  draftNote(handle: string): Note | undefined;
+  /** Save (or clear, with undefined) the on-device note for `handle`. Never leaves the device by itself. */
+  setDraftNote(handle: string, note: Note | undefined): void;
+  /** After a match: post this seat's note for `handle`, encrypted for the pair. Uses the draft when `note` is omitted. Live: one Lace transaction. */
+  leaveNote(handle: string, note?: Note): Promise<void>;
+  /** After a match: both notes for the pair, decrypted on this device. */
+  notes(handle: string): Promise<{ mine?: Note; theirs?: Note }>;
   /** Live only: run the respond/confirm transactions this device owes (one Lace approval each). */
   sync?(): Promise<{ mutualWith?: string }>;
   /** Live only: a JSON backup of this browser's member key and outgoing signals. Losing it loses the ability to confirm. */
