@@ -18,7 +18,7 @@ env:
   # The `compact` command-line tool, and the compiler toolchain it installs.
   COMPACT_CLI_VERSION: 0.5.3
   COMPACT_TOOLCHAIN: 0.36.1
-  NODE_VERSION: 22
+  NODE_VERSION: 24
 
 jobs:
   compile:
