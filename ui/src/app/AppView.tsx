@@ -22,15 +22,16 @@ import { RoomInfo } from './RoomInfo';
 import { ShareCard, ShareSheet } from './ShareProfile';
 import { n, NO_FILTER, type DirFilter } from './DirSearch';
 import { Directory } from './Directory';
+import { CheatPage } from './Cheat';
 import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 import './app.css';
 import './shell.css';
 import './chat.css';
 import './room.css';
 
-// The app has its own shell, apart from the website: a sidebar with five places
-// (Room, Matches, Messages, Ledger, Your seat) on desktop, a bottom tab bar on phones.
-// Each place does one job.
+// The app has its own shell, apart from the website: a sidebar with six places
+// (Room, Matches, Messages, Ledger, Try to cheat, Your seat) on desktop, a bottom tab bar on phones.
+// Each place does one job. Phones keep five tabs: Try to cheat opens from the Ledger page and belongs to its tab.
 
 const SPRING = { type: 'spring', stiffness: 520, damping: 40 } as const;
 const ROOM = `Room ${ROOM_NUMBER} · ${ROOM_NAME}`;
@@ -45,7 +46,7 @@ function Slots({ left }: { left: number }) {
   );
 }
 
-type Page = 'room' | 'matches' | 'messages' | 'ledger' | 'seat';
+type Page = 'room' | 'matches' | 'messages' | 'ledger' | 'cheat' | 'seat';
 /** Pages that open one pair with ?pair=. */
 const hasPair = (p: Page) => p === 'matches' || p === 'messages';
 const ICO = { width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': true } as const;
@@ -100,6 +101,18 @@ const PAGES: { k: Page; label: string; title: string; sub: string; icon: React.R
     ),
   },
   {
+    k: 'cheat',
+    label: 'Cheat',
+    title: 'Try to cheat',
+    sub: 'Play the dishonest client. Each attack runs against the compiled contract in a throwaway room, and you read exactly what the contract says back.',
+    icon: (
+      <svg {...ICO}>
+        <path d="M10 2.9 4.2 5v4.4c0 3.5 2.4 6.2 5.8 7.5 3.4-1.3 5.8-4 5.8-7.5V5z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="m8 8.2 4 4M12 8.2l-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
     k: 'seat',
     label: 'Seat',
     title: 'Your seat',
@@ -122,7 +135,7 @@ const PANEL = {
 
 function readPage(): Page {
   const p = new URLSearchParams(window.location.search).get('page');
-  return p === 'matches' || p === 'messages' || p === 'ledger' || p === 'seat' ? p : 'room';
+  return p === 'matches' || p === 'messages' || p === 'ledger' || p === 'cheat' || p === 'seat' ? p : 'room';
 }
 
 function readPair(): string | null {
@@ -744,66 +757,82 @@ export default function AppView() {
   // ---------- Ledger ----------
 
   const ledgerPage = (
-    <section className="feed card">
-      <div className="feed-head">
-        <div className="feed-stats">
-          <span className="chip">
-            <Roll value={view.stats.members} /> members
-          </span>
-          <span className="chip">
-            <Roll value={view.stats.signals} /> halves
-          </span>
-          <span className="chip is-mutual">
-            <Roll value={view.stats.matches} /> mutuals
-          </span>
+    <>
+      <button className="card cheat-entry" onClick={() => go('cheat')}>
+        <span className="cheat-entry-ico" aria-hidden>
+          {PAGES.find((x) => x.k === 'cheat')!.icon}
+        </span>
+        <span className="cheat-entry-t">
+          <b>Try to cheat</b>
+          <span>Run the classic attacks against this contract and read its exact refusals.</span>
+        </span>
+        <Arrow />
+      </button>
+      <section className="feed card">
+        <div className="feed-head">
+          <div className="feed-stats">
+            <span className="chip">
+              <Roll value={view.stats.members} /> members
+            </span>
+            <span className="chip">
+              <Roll value={view.stats.signals} /> halves
+            </span>
+            <span className="chip is-mutual">
+              <Roll value={view.stats.matches} /> mutuals
+            </span>
+          </div>
         </div>
-      </div>
-      <div className="feed-cols label">
-        <span>{isLive ? 'Block' : 'Block · sim'}</span>
-        <span>Circuit</span>
-        <span>Public values</span>
-      </div>
-      <ol className="feed-list">
-        <AnimatePresence initial={false}>
-          {view.feed.slice(0, 30).map((f) => (
-            <motion.li
-              key={f.id}
-              className={`feed-item${f.mine ? ' is-mine' : ''}`}
-              layout="position"
-              initial={{ opacity: 0, clipPath: 'inset(0 100% 0 0)' }}
-              animate={{ opacity: 1, clipPath: 'inset(0 0% 0 0)' }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.6, ease: EASE_OUT }}
-            >
-              <span className="mono feed-block">#{f.block.toLocaleString()}</span>
-              <span className={`feed-circuit is-${f.circuit}`} title={CIRCUIT_INFO[f.circuit]}>
-                {f.circuit}
-              </span>
-              <span className="feed-bits mono">
-                {f.bits.length === 0
-                  ? 'state update'
-                  : f.bits.map((b, i) => (
-                      <span key={i} className="feed-bit">
-                        <span className="dim">{b.label}</span> {b.hex}
-                      </span>
-                    ))}
-              </span>
-              {f.mine && (
-                <span className="feed-mine" title="Only you can tell this one is yours">
-                  {mobile ? 'yours' : 'yours · only you can tell'}
+        <div className="feed-cols label">
+          <span>{isLive ? 'Block' : 'Block · sim'}</span>
+          <span>Circuit</span>
+          <span>Public values</span>
+        </div>
+        <ol className="feed-list">
+          <AnimatePresence initial={false}>
+            {view.feed.slice(0, 30).map((f) => (
+              <motion.li
+                key={f.id}
+                className={`feed-item${f.mine ? ' is-mine' : ''}`}
+                layout="position"
+                initial={{ opacity: 0, clipPath: 'inset(0 100% 0 0)' }}
+                animate={{ opacity: 1, clipPath: 'inset(0 0% 0 0)' }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.6, ease: EASE_OUT }}
+              >
+                <span className="mono feed-block">#{f.block.toLocaleString()}</span>
+                <span className={`feed-circuit is-${f.circuit}`} title={CIRCUIT_INFO[f.circuit]}>
+                  {f.circuit}
                 </span>
-              )}
-            </motion.li>
-          ))}
-        </AnimatePresence>
-      </ol>
-      <p className="feed-note">
-        {isLive
-          ? 'Cleave’s open room on Midnight Preview, read from the public indexer every few seconds. Each move is a real zero-knowledge proof and a real transaction.'
-          : 'The compiled Cleave contract running in this tab through compact-runtime. Same circuits, same checks. No proofs, no chain, no wallet, and the block numbers are simulated.'}
-      </p>
-    </section>
+                <span className="feed-bits mono">
+                  {f.bits.length === 0
+                    ? 'state update'
+                    : f.bits.map((b, i) => (
+                        <span key={i} className="feed-bit">
+                          <span className="dim">{b.label}</span> {b.hex}
+                        </span>
+                      ))}
+                </span>
+                {f.mine && (
+                  <span className="feed-mine" title="Only you can tell this one is yours">
+                    {mobile ? 'yours' : 'yours · only you can tell'}
+                  </span>
+                )}
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ol>
+        <p className="feed-note">
+          {isLive
+            ? 'Cleave’s open room on Midnight Preview, read from the public indexer every few seconds. Each move is a real zero-knowledge proof and a real transaction.'
+            : 'The compiled Cleave contract running in this tab through compact-runtime. Same circuits, same checks. No proofs, no chain, no wallet, and the block numbers are simulated.'}
+        </p>
+      </section>
+    </>
   );
+
+  // ---------- Try to cheat ----------
+
+  const cheatPage = <CheatPage live={isLive} onSandbox={() => setMode('sandbox')} />;
 
   // ---------- Your seat ----------
 
@@ -979,7 +1008,7 @@ export default function AppView() {
   // A phone shows one conversation full height, without the tab bar, so the composer always has the bottom of the screen.
   const chatOpen = isMessages && !!pair && !!view.chats?.some((c) => c.handle === pair);
   const phoneThread = mobile && chatOpen;
-  const body = page === 'room' ? roomPage : page === 'matches' ? matchesPage : page === 'ledger' ? ledgerPage : seatPage;
+  const body = page === 'room' ? roomPage : page === 'matches' ? matchesPage : page === 'ledger' ? ledgerPage : page === 'cheat' ? cheatPage : seatPage;
 
   const pageEl = (
     <AnimatePresence mode="popLayout" initial={false} custom={dir}>
@@ -1009,6 +1038,15 @@ export default function AppView() {
         ) : (
           <>
             <header className="page-head">
+              {/* On a phone, Try to cheat sits under the Ledger tab, so it has a way back to it. */}
+              {mobile && page === 'cheat' && (
+                <button className="pair-back" onClick={() => go('ledger')}>
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden>
+                    <path d="M10 3.5 5.5 8l4.5 4.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  Ledger
+                </button>
+              )}
               {page === 'room' ? (
                 <div className="page-title-row">
                   <h1 className="page-title">{cur.title}</h1>
@@ -1082,6 +1120,9 @@ export default function AppView() {
 
   // ---------- phone ----------
 
+  /** The phone tab a page belongs to: Try to cheat lives under Ledger. */
+  const tabOn = (k: Page) => page === k || (k === 'ledger' && page === 'cheat');
+
   if (mobile) {
     return (
       <div className={`app shell is-mobile${phoneThread ? ' is-thread' : ''}`}>
@@ -1114,12 +1155,12 @@ export default function AppView() {
         </main>
         {toastEl}
         <nav className="tabbar" aria-label="App" hidden={phoneThread}>
-          {PAGES.map((t) => (
+          {PAGES.filter((t) => t.k !== 'cheat').map((t) => (
             <button
               key={t.k}
-              className={`tab${page === t.k ? ' is-on' : ''}`}
+              className={`tab${tabOn(t.k) ? ' is-on' : ''}`}
               onClick={() => go(t.k, null)}
-              aria-current={page === t.k ? 'page' : undefined}
+              aria-current={page === t.k ? 'page' : tabOn(t.k) ? 'true' : undefined}
               aria-label={
                 t.k === 'messages' && unread > 0
                   ? `Messages, ${unread} unread`
@@ -1128,7 +1169,7 @@ export default function AppView() {
                     : undefined
               }
             >
-              {page === t.k && <motion.span layoutId="tab-pill" className="tab-pill" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
+              {tabOn(t.k) && <motion.span layoutId="tab-pill" className="tab-pill" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
               <span className="tab-ico">{t.icon}</span>
               <span className="tab-t">{t.label}</span>
               {t.k === 'matches' && (notesWaiting > 0 || view.matches.length > 0) && <span className={`tab-dot${notesWaiting ? ' is-hot' : ''}`} aria-hidden />}

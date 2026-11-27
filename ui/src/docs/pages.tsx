@@ -35,7 +35,7 @@ const REPO = 'https://github.com/0xdopewilly/cleave';
 const THREATS = `${REPO}/blob/main/THREAT-MODEL.md`;
 const EVIDENCE = `${REPO}/blob/main/EVIDENCE.md`;
 /** Filled in by the maintainer from the final `npm test` run. */
-const TEST_COUNT = '246';
+const TEST_COUNT = '261';
 
 const seedKey = (a: string, b: string) => `${a}>${b}`;
 const SEEDS = new Set(ROOM_SEEDS.map(([a, b]) => seedKey(a, b)));
@@ -1058,6 +1058,7 @@ const contract: DocPage = {
           ['Already stamped', 'stamp', 'The caller already stamped this file for this pair.'],
         ]}
       />
+      <p>To watch the contract refuse the classic attacks with these messages, open <L to="/app?page=cheat">Try to cheat</L> in the Sandbox.</p>
 
       <H2>The signal circuit</H2>
       <Code
@@ -1543,6 +1544,7 @@ npm test               # ${TEST_COUNT} passing`}
             'Stamps: only for a recorded match, only under the caller’s own key, once per file and author; every byte of the digest matters; a stamp never disturbs notes, counters or other pairs; the public transcript holds exactly the match id, the stamp index and the fixed marker',
           ],
           ['stamp-engine.sim.test.ts', 'The app’s stamp flow through the real circuit: who stamped a file, from either seat; refusals; the feed shows a stamp as a stamp, never as a note'],
+          ['cheat.sim.test.ts', 'The Try to cheat page: every attack runs through the page’s own code and must end with the exact refusal, with the ledger unchanged; each cited assert must sit at its linked line'],
         ]}
       />
       <p>

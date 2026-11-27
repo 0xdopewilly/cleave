@@ -18,7 +18,7 @@ export function Rooms() {
         <div className="sec-head sec-head-row">
           <div>
             <span className="eyebrow">
-              <span className="n">03</span> Rooms
+              <span className="n">04</span> Rooms
             </span>
             <h2 className="h2">
               Anywhere asking first <span className="dim">costs you something.</span>
@@ -51,6 +51,15 @@ export function Rooms() {
             </motion.li>
           ))}
         </ul>
+        <div className="room-find">
+          <span className="label">Finding people</span>
+          <ul>
+            <li>Search a room by handle, role or what someone is open to. It runs on your device and sends nothing.</li>
+            <li>
+              Or share your link, <code>cleave-midnight.vercel.app/u/handle</code>, with a QR code for events. Opening it seals nothing.
+            </li>
+          </ul>
+        </div>
       </div>
     </section>
   );

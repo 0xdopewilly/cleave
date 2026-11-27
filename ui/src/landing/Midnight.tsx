@@ -135,7 +135,7 @@ const CIRCUITS = [
   { c: 'stamp', key: '2.1 MB', t: '0.8 s', fee: '0.26' },
 ];
 /** Test count, kept in step with README.md and the docs. */
-const TESTS = '246';
+const TESTS = '261';
 
 // The v2 room's human match, then the first stamp: EVIDENCE.md, "A human match on v2" and "Stamps".
 const TXS = [
@@ -154,15 +154,15 @@ export function Midnight() {
         <div className="sec-head sec-head-row">
           <div>
             <span className="eyebrow">
-              <span className="n">04</span> Built on Midnight
+              <span className="n">05</span> Built on Midnight
             </span>
             <h2 className="h2">
               Proven, <span className="dim">not promised.</span>
             </h2>
           </div>
           <p className="lead">
-            Every move is a zero-knowledge proof checked by a Compact contract on Midnight. Secrets stay on your device as witnesses. Only tags, nullifiers and
-            match ids reach the ledger.
+            Every move is a zero-knowledge proof checked by a Compact contract on Midnight. Secrets stay on your device as witnesses. Only tags, nullifiers,
+            match ids, public profiles and sealed notes reach the ledger.
           </p>
         </div>
 
@@ -173,7 +173,7 @@ export function Midnight() {
             <TreeViz />
             <h3 className="bc-title">Anonymous membership</h3>
             <p className="bc-text">
-              Members are leaves in a <code>MerkleTree&lt;10, JubjubPoint&gt;</code>. Each move proves a path to the root, so the chain learns “some member”,
+              Members are leaves in a <code>HistoricMerkleTree&lt;10, JubjubPoint&gt;</code>. Each move proves a path to the root, so the chain learns “some member”,
               never which.
             </p>
           </div>

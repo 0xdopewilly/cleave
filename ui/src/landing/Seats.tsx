@@ -29,6 +29,10 @@ const ROWS: { q: string; v: Record<SeatId, string | null>; key?: boolean }[] = [
     v: { you: 'It’s mutual: @acme', them: 'It’s mutual: you', chain: 'One match id', all: 'A match happened' },
   },
   {
+    q: 'What you write after a match',
+    v: { you: 'Every word', them: 'Every word', chain: 'Sealed notes, all one size', all: NEVER },
+  },
+  {
     q: 'Which member acted',
     v: { you: 'You', them: NEVER, chain: 'A valid membership proof', all: NEVER },
   },
@@ -45,7 +49,7 @@ export function Seats() {
       <div className="wrap">
         <div className="sec-head">
           <span className="eyebrow">
-            <span className="n">02</span> Privacy
+            <span className="n">03</span> Privacy
           </span>
           <h2 className="h2">
             Same room. <span className="dim">Four very different views.</span>
@@ -101,6 +105,7 @@ export function Seats() {
             <li>Which circuit ran, and when.</li>
             <li>Directory handles. They’re public so members have someone to pick.</li>
             <li>How many envelopes are addressed to you, and only you can count them.</li>
+            <li>When a pair writes: note and stamp times on chain, message times on the relays.</li>
           </ul>
         </div>
       </div>

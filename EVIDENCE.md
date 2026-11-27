@@ -2,7 +2,7 @@
 
 Everything here is either a public transaction you can look up, or a command you can run. Nothing on this page needs our keys, our servers or our word.
 
-- **Contract v2** ([`contract/cleave.compact`](contract/cleave.compact)) is the submission. It is **not deployed yet**. Its Preview record goes in [v2 on Preview](#v2-on-preview-pending) after the redeploy.
+- **Contract v2** ([`contract/cleave.compact`](contract/cleave.compact)) is the submission. It is deployed on Preview as room `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`: its seed run, a human match with sealed files both ways, and the in-place upgrade that added `stamp` are in [v2 on Preview](#v2-on-preview).
 - **Contract v1** is the earlier version, already on Preview. Its transactions below show that the whole loop works with real proofs: a person in a browser, Lace, the proof server, the chain and the indexer. v1 has a forged-match bug that v2 fixes ([THREAT-MODEL.md](THREAT-MODEL.md#what-we-found-in-our-own-v1-and-fixed-in-v2)). Read the v1 tables as "this works end to end", not as evidence for v2's fixes.
 
 ---
@@ -23,7 +23,7 @@ compact update 0.36.1
 git clone https://github.com/0xdopewilly/cleave && cd cleave
 npm ci                  # Node 22.12 or later
 npm run compile:fast    # compiles contract/cleave.compact, without proving keys
-npm test                # expected: 246 passing, in 12 files
+npm test                # expected: 261 passing, in 13 files
 ```
 
 To watch the contract refuse attacks, run only the attack files. Each test calls the compiled contract and checks the exact assert message:

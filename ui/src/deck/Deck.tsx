@@ -13,8 +13,8 @@ const short = (h: string, tail = 6) => `${h.slice(0, 8)}…${h.slice(-tail)}`;
 /** The v2 open room on Preview. */
 const ROOM = '7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a';
 /** Test count, kept in step with the landing page (ui/src/landing/Midnight.tsx). */
-const TESTS = '246';
-const TEST_FILES = '12';
+const TESTS = '261';
+const TEST_FILES = '13';
 
 // The v2 room's human match, then the in-place upgrade and the first stamp:
 // EVIDENCE.md, "A human match on v2" and "Stamps". Fees are the indexer's paidFees, in DUST.

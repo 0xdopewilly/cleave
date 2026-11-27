@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Hero } from './Hero';
 import { Story } from './Story';
+import { After } from './After';
 import { Seats } from './Seats';
 import { Rooms } from './Rooms';
 import { Midnight } from './Midnight';
@@ -20,6 +21,7 @@ export default function Landing() {
       <main>
         <Hero />
         <Story />
+        <After />
         <Seats />
         <Rooms />
         <Midnight />

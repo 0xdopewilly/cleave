@@ -12,9 +12,10 @@
 >
 > - **Contract on Midnight Preview:** `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a` (the v2 room: 7 circuits, 26 members, 3 matches; every transaction we cite is in [EVIDENCE.md](EVIDENCE.md#v2-on-preview)).
 > - **App:** https://cleave-midnight.vercel.app/app. The Sandbox runs the compiled v2 contract in your browser, with no wallet. Live connects a Midnight wallet through `window.midnight` (Lace, or any DApp connector v4 wallet), calls the contract and reads the ledger back.
-> - **Video:** [[VIDEO LINK — to be added]]
+> - **In the app:** find people by search and Open to filters, or by a profile link (`/u/<handle>`, with a QR code for events). Seal with press-and-hold. After a match: a sealed note with an optional PDF or Word file, free end-to-end encrypted messages, and an optional on-chain stamp. **Show chain** re-renders any screen as the ledger sees it, and **What is a room?** explains the room in one sheet.
+> - **Video:** [[VIDEO LINK]]
 > - **Verify in 5 minutes** ([EVIDENCE.md](EVIDENCE.md) has every command):
->   1. `npm ci && npm run compile:fast && npm test` runs 246 tests against the compiled contract and the client code. You need no chain or wallet, only the Compact toolchain 0.36.1.
+>   1. `npm ci && npm run compile:fast && npm test` runs 261 tests against the compiled contract and the client code. You need no chain or wallet, only the Compact toolchain 0.36.1.
 >   2. Paste one `curl` to look up our human match on the v2 room: a new member joins in the browser (block 290,758), seals, is sealed back, the match is confirmed, and both sides leave a note carrying a sealed file (block 292,098). Then the in-place upgrade that added `stamp` (block 293,463) and the first stamp (block 293,509).
 >   3. Open the app, seal for someone, switch seats, and seal back. Then open Messages.
 >
@@ -29,10 +30,18 @@
 > | Handles and profiles | Everyone in the room. | Public on purpose: you need someone to pick. |
 >
 > **No wallet where none is needed.** Browsing the room, the Sandbox (the whole contract in your browser), conversations, and checking a stamp need no wallet and no DUST. A wallet is needed only to write to the chain: join, seal, leave a note, stamp. Your member key is not your wallet; the wallet only proves and pays the fee. So a room that pays its members' fees is the next step, not a redesign ([BUSINESS.md](BUSINESS.md)).
-> - **Read next:**
->   - [EVIDENCE.md](EVIDENCE.md): transactions, fees and the commands to re-run them.
->   - [THREAT-MODEL.md](THREAT-MODEL.md): 8 attackers, what each can and can't do and why, and the limits we don't defend.
->   - [BUSINESS.md](BUSINESS.md): who pays and why.
+>
+> **Where to look**
+>
+> | | |
+> |---|---|
+> | The contract, compiled in CI with Compact 0.36.1 | [`contract/cleave.compact`](contract/cleave.compact): 7 circuits. Tags, nullifiers and match ids are hashes with domain tags 1–8. |
+> | Witnesses, the private inputs | [`contract/witnesses.ts`](contract/witnesses.ts) |
+> | Tests that drive the compiled contract through the simulator | [`src/test/`](src/test): 261 tests in 13 files |
+> | The wallet through `window.midnight`, contract calls, the ledger read back | [`ui/src/app/engine/live.ts`](ui/src/app/engine/live.ts), [`ui/src/app/ledger.ts`](ui/src/app/ledger.ts) |
+> | Transactions, fees and the commands to re-run them | [EVIDENCE.md](EVIDENCE.md) |
+> | 8 attackers, what each can and can't do, and the limits we don't defend | [THREAT-MODEL.md](THREAT-MODEL.md) |
+> | Who pays, who buys, and the pilots | [BUSINESS.md](BUSINESS.md) |
 >
 > **What changed in Wave 3: v1 → v2**
 >
@@ -41,14 +50,15 @@
 > | Circuits | 4 | 7: adds `setProfile` and `leaveNote`, and `stamp`, added to the live room in place with one maintenance transaction |
 > | Bugs found in our own code | — | 1 critical in v1: a forged one-sided match. Then 5 more in v2 before deploying (1 critical, 2 high, 1 medium, 1 low), found by 3 separate attack reviews. All are fixed, each with a regression test. |
 > | Limits we can't fix yet, written down | a short list | 11, in [THREAT-MODEL.md](THREAT-MODEL.md#deliberately-not-defended-and-limits) |
-> | Tests | 10, in 1 file | 246, in 12 files (simulator, property, privacy, attacks, v2 fixes, SDK, codec, attachments, conversations, the app's conversation book, stamps, the app's stamp flow), plus CI on every push |
+> | Tests | 10, in 1 file | 261, in 13 files (simulator, property, privacy, attacks, v2 fixes, SDK, codec, attachments, conversations, the app's conversation book, stamps, the app's stamp flow, the Try to cheat attacks), plus CI on every push |
 > | Membership proofs | current root only, so any join broke proofs in flight | past roots stay valid |
-> | Product | handles only | public profiles, a sealed note after a match (with an optional PDF or Word file, such as a resume), end-to-end encrypted conversations between matches, optional on-chain stamps for files, a 24-person demo cast |
+> | Product | handles only | public profiles; member search with Open to filters; profile links (`/u/<handle>`) with a QR code; a sealed note after a match (with an optional PDF or Word file, such as a resume); end-to-end encrypted conversations between matches; optional on-chain stamps for files; a 24-person demo cast |
 >
 > **v2 on Preview:** room `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`, seeded with 24 members, 12 seals, 2 matches and 4 encrypted notes in 43 transactions, then a human match with sealed files both ways, and the first stamp ([EVIDENCE.md](EVIDENCE.md#v2-on-preview)).
 >
 > **Pending:**
 > - The video.
+> - The AKINDO submission.
 
 Cleave is double-blind interest matching on [Midnight](https://midnight.network). You seal half of a signal for someone. It goes on a public chain, but nobody can read it, including the person it's for. If they never seal theirs, nothing ever happens. If they do, the two halves fit, and only the two of you can tell who it was between.
 
@@ -143,20 +153,22 @@ The contract is [`contract/cleave.compact`](contract/cleave.compact): Compact la
 | `confirm` | 4.2 MB | 1.3–1.4 s | ~22–24 s | 0.31 DUST |
 | `leaveNote` | 2.1 MB | 0.8 s | ~17–19 s | 0.65 DUST |
 | `setProfile` | 2.1 MB | not yet run on Preview | | |
+| `stamp` | 2.1 MB | 0.8 s | 129 s end to end, mostly the wallet balancing the fee | 0.26 DUST |
 
-Measured by `npm run room:preview` on 2026-11-27 (codespace proof server); every row's transaction is in [EVIDENCE.md](EVIDENCE.md#v2-on-preview). v1's answer and confirm proofs used 12.3 MB keys; v2's are 4.2 MB, about 3× faster to prove. The prover keys for all six v2 circuits add up to about 62 MB; `stamp`, added later, is 2.1 MB and proves in under a second.
+Measured by `npm run room:preview` and `npm run stamp` on 2026-11-27 (codespace proof server); every row's transaction is in [EVIDENCE.md](EVIDENCE.md#v2-on-preview). v1's answer and confirm proofs used 12.3 MB keys; v2's are 4.2 MB, about 3× faster to prove. The prover keys for the six circuits deployed with v2 add up to about 62 MB.
 
 ## Proof on Preview
 
-[EVIDENCE.md](EVIDENCE.md) has the full tables, fees and the commands to check them. In short, on **v1**:
-- **A human-in-the-loop match in the open room.** A person joined and sealed from a browser through Lace. A cast member sealed back. The browser recorded the match: `admit` 282,684 → `signal` 282,701 → `signal` 282,739 → `respond` 282,743 and 282,747 → `confirm` 282,844 (0.397 DUST).
-- **A scripted real-proof match on the first contract** (`npm run e2e:preview`): blocks 277,509, 277,513 and 277,517. All 11 checks passed, including that a bystander saw nothing and that a forged `confirm` was refused.
+[EVIDENCE.md](EVIDENCE.md) has the full tables, fees and the commands to check them. In short, on **v2**, the room `7e1651b9…393a`:
+- **Deployed and seeded.** Deployed at block 287,005, then 43 real transactions, ending with two matches and four encrypted notes (blocks 287,164–287,180).
+- **A human match, with sealed files both ways.** A person joined and sealed from a browser through Lace. @acme, a cast member, sealed back from our script. The browser recorded the match, and both sides left a note carrying a sealed file: `admit` 290,758 → `signal` 291,528 → `signal` 292,010 → `respond` 292,014 → `confirm` 292,040 → `leaveNote` 292,051 and 292,098. The other side opened the résumé and checked it against the ref in the note.
+- **A seventh circuit, added in place.** One maintenance transaction added `stamp` (block 293,463). The address, members, matches and notes stayed, and the six existing verifier keys are unchanged. @acme stamped its file at block 293,509.
 
-On **v2**: the open room `7e1651b9…393a` was deployed at block 287,005 and seeded with 43 real transactions, ending with two matches and four encrypted notes (blocks 287,164–287,180). See [EVIDENCE.md](EVIDENCE.md#v2-on-preview).
+On **v1** (superseded): a human-in-the-loop match in the open room (blocks 282,684–282,844), and a scripted real-proof match on the first contract (`npm run e2e:preview`, blocks 277,509–277,517), where all 11 checks passed, including a forged `confirm` refused.
 
 ## Tests
 
-246 tests in [`src/test/`](src/test). They run the compiled contract with `compact-runtime`, with no proof server, node or indexer. The conversation tests use a scripted relay, so they need no network either.
+261 tests in [`src/test/`](src/test). They run the compiled contract with `compact-runtime`, with no proof server, node or indexer. The conversation tests use a scripted relay, so they need no network either.
 
 | File | Covers |
 |---|---|
@@ -171,10 +183,11 @@ On **v2**: the open room `7e1651b9…393a` was deployed at block 287,005 and see
 | `chatbook.test.ts` | The app's conversation book (`ui/src/app/engine/chatbook.ts`) on the in-memory relay: a late message counts as unread, one subscription per pair, a message removed from the relays counts as missing after a reload, pausing the relays |
 | `stamp.sim.test.ts` | Stamps: only for a recorded match, only under the caller's own key, once per file and author; every byte of the digest matters; a stamp never disturbs notes, counters or other pairs; the transaction's public transcript holds exactly the match id, the stamp index and the fixed marker |
 | `stamp-engine.sim.test.ts` | The app's stamp flow on the Sandbox engine, through the real circuit: who stamped a file, from either seat; a one-byte-different file is not stamped; refusals; the feed labels a stamp as a stamp and never as a note |
+| `cheat.sim.test.ts` | The in-app Try to cheat page: each attack runs through the same code the page uses and must end with the exact refusal (or, for the known limit L1, the exact result), with the ledger unchanged; each cited assert must sit at its linked line in the contract |
 
 ```
 npm run compile        # or compile:fast (no ZK keys) for the simulator only
-npm test               # 246 passing
+npm test               # 261 passing
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) compiles with Compact 0.36.1, then type-checks, runs the tests and type-checks the UI on every push.
@@ -227,6 +240,7 @@ scripts/                    deployer wallet, funding, deploy, real-proof e2e, op
 src/test/                   simulator harness and tests
 deployments/preview.json         v1 first contract: deployment and real-proof e2e record (no secrets)
 deployments/preview-room-v1.json v1 open room: deployment, cast, seeds and acts (no secrets)
+ui/src/app/                 the app: room directory and search, profiles and share links, seal, Messages, stamps
 ui/src/app/engine/          Sandbox engine (compact-runtime) and Live engine (Lace DApp connector, Midnight.js 5)
 ui/                         landing page, app, docs and deck (Vite + React + Motion)
 ui/api/file.ts              the file host at /api/file: stores sealed files by hash (private Vercel Blob, 90 days)
@@ -237,7 +251,9 @@ THREAT-MODEL.md, EVIDENCE.md, BUSINESS.md
 
 The UI is set in Funnel Display, Funnel Sans and Geist Mono, with Day and Night themes and one accent colour, vermilion.
 - **The hero:** the wordmark is cut along its middle. The halves lock together as you scroll, and a vermilion seam runs along the cut.
-- **"Show chain":** re-renders any screen as the ledger sees it.
+- **"Show chain":** re-renders any screen as the ledger sees it. A legend says what the view is, and sealed values are hatched, like a redaction.
+- **Room page:** search by handle, headline, about line or what someone is open to (press `/`), narrow with the Open to chips, or show only the people you sealed for. Search runs on your device and sends nothing. **What is a room?** opens a short sheet that explains it.
+- **Profile links:** `cleave-midnight.vercel.app/u/<handle>` opens a member's live profile, and a visitor without a seat can join from there. Your seat › Share my profile has the link and a QR code to show at an event. A link shared with only one person makes their seal easy to guess, and the app says so.
 - **Hold to seal:** sealing is press-and-hold, because it can't be undone.
 - **Ledger feed:** shows exactly what the chain recorded, one transaction at a time, with its circuit and block. That is honest, but it also makes timing easy to read in a quiet room ([L4](THREAT-MODEL.md#l4-small-rooms-and-timing)).
 - **Messages:** every match is a conversation. The two notes from the chain open it, and the messages follow. Your latest message shows how many relays took it, and a gap in the other side's messages is shown, not hidden.
@@ -259,4 +275,4 @@ The full list, with the reason for each, is in [THREAT-MODEL.md](THREAT-MODEL.md
 
 ## Licence
 
-Apache-2.0. Built on Midnight.
+Apache-2.0 ([LICENSE](LICENSE)). Built on [Midnight](https://midnight.network) for the Midnight Buildathon on AKINDO.

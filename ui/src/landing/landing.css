@@ -1324,3 +1324,201 @@
     font-size: 0.86rem;
   }
 }
+
+/* =============================================================== after the match */
+
+.after .after-grid {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.after .after-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 24px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.after .after-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.after .after-k {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--fg-3);
+}
+.after .after-where {
+  font-size: 0.68rem;
+  padding: 4px 9px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-2);
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+.after .after-title {
+  padding-top: 12px;
+  font-family: var(--display);
+  font-size: 1.4rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.after .after-text {
+  font-size: 0.97rem;
+  color: var(--fg-2);
+}
+
+/* The small pieces of the app, drawn above each card's words. */
+.after .av {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 168px;
+  padding: 18px;
+  border-radius: var(--r-md);
+  background: var(--bg-sunken);
+}
+.after .av-meta {
+  font-size: 0.72rem;
+  color: var(--fg-3);
+}
+.after .av-text {
+  font-size: 0.95rem;
+}
+.after .av-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+}
+.after .av-kind {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 40px;
+  border-radius: 6px;
+  font-size: 0.62rem;
+  color: var(--fg-2);
+  border: 1px solid var(--line-3);
+}
+.after .av-file-t {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.after .av-file-t b {
+  font-weight: 500;
+  font-size: 0.92rem;
+}
+.after .av-file-t span {
+  font-size: 0.7rem;
+  color: var(--fg-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.after .av-bubble {
+  max-width: 82%;
+  padding: 9px 13px;
+  border-radius: 16px;
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+.after .av-bubble.is-them {
+  align-self: flex-start;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-bottom-left-radius: 5px;
+}
+.after .av-bubble.is-you {
+  align-self: flex-end;
+  background: var(--fg);
+  color: var(--bg);
+  border-bottom-right-radius: 5px;
+}
+.after .av-sent {
+  align-self: flex-end;
+  margin-top: auto;
+}
+.after .av-stamp .av-file {
+  margin-top: 0;
+}
+.after .av-stamped {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  font-size: 0.74rem;
+  color: var(--fg);
+}
+.after .av-stamped i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+@media (max-width: 999px) {
+  .after .after-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .after .after-card:last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 640px) {
+  .after .after-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .after .after-card {
+    padding: 20px;
+  }
+  .after .av {
+    min-height: 0;
+    padding: 14px;
+  }
+}
+
+/* Finding people in a room: a quiet strip under the room cards. */
+.rooms .room-find {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 36px;
+  padding: 0 26px;
+}
+.rooms .room-find ul {
+  display: grid;
+  gap: 6px;
+  padding-left: 18px;
+  color: var(--fg-2);
+}
+.rooms .room-find code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-sunken);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .rooms .room-find {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 0 6px;
+  }
+}

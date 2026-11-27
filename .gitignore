@@ -9,3 +9,9 @@ contract/managed/
 .wallet-state/
 .mutual-state/
 midnight-level-db/
+# Vercel CLI link, and screen recordings or renders that should never be committed.
+.vercel/
+*.mp4
+*.mov
+*.mkv
+*.webm

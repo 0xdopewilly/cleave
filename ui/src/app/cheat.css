@@ -1,0 +1,493 @@
+/* Try to cheat: attack cards, each with what ran and what the contract said.
+   Neutral by default: a refusal is the system working, so it reads in ink, not colour. Vermilion appears only where
+   an attack gets something: the one known limit, and a "went through" that would be a bug. */
+
+.cheat {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* ---------- intro ---------- */
+
+.cheat-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px 32px;
+  padding: 20px 22px;
+}
+.cheat-intro-t {
+  display: grid;
+  gap: 8px;
+}
+.cheat-intro-t p:not(.label) {
+  max-width: 68ch;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+.cheat-intro-r {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+}
+.cheat-tally {
+  font-size: 0.72rem;
+  color: var(--fg-3);
+  text-align: right;
+}
+
+/* ---------- cards ---------- */
+
+.cheat-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cheat-card {
+  padding: 20px 22px;
+  min-width: 0;
+}
+.cheat-head {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 16px;
+}
+.cheat-n {
+  padding-top: 5px;
+  font-size: 0.78rem;
+  color: var(--fg-3);
+}
+.cheat-head-t {
+  min-width: 0;
+}
+.cheat-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-family: var(--display);
+  font-size: 1.3rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.cheat-tries {
+  max-width: 70ch;
+  margin-top: 6px;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+.cheat-go {
+  min-width: 96px;
+}
+.cheat-go .spin {
+  border-color: color-mix(in oklab, currentColor 30%, transparent);
+  border-top-color: currentColor;
+}
+
+/* The known limit: marked, not hidden. */
+.cheat-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 450;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+  border: 1px dashed var(--accent);
+  border-radius: var(--r-pill);
+}
+.cheat-limit {
+  max-width: 70ch;
+  margin-top: 10px;
+  padding-left: 12px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--fg);
+  border-left: 2px solid var(--accent);
+}
+
+/* What the attack meets, before a run. */
+.cheat-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 16px 0 0 50px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.cheat-target code {
+  font-size: 0.8rem;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.cheat-target-t {
+  font-size: 0.86rem;
+  color: var(--fg-2);
+}
+.cheat-src {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 0.72rem;
+  color: var(--fg-3);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+  transition:
+    color 0.2s,
+    text-decoration-color 0.2s;
+}
+.cheat-src:hover {
+  color: var(--fg);
+  text-decoration-color: currentColor;
+}
+.cheat-ext {
+  flex: none;
+}
+
+.cheat-circuit {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 0.72rem;
+  color: var(--fg);
+  white-space: nowrap;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.cheat-circuit.is-local {
+  color: var(--fg-2);
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--line-3);
+}
+
+/* ---------- result ---------- */
+
+.cheat-running {
+  margin: 16px 0 0 50px;
+  font-size: 0.8rem;
+  color: var(--fg-3);
+}
+.cheat-err {
+  margin: 16px 0 0 50px;
+  font-size: 0.9rem;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.cheat-res {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0 0 50px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-2);
+  animation: cheat-in 0.45s var(--ease-out);
+}
+.cheat-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.cheat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 12px 0 10px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  border-radius: var(--r-pill);
+  color: var(--bg);
+  background: var(--fg);
+}
+.cheat-badge::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.cheat-badge.is-unreadable,
+.cheat-badge.is-blind {
+  color: var(--fg);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-3);
+}
+.cheat-badge.is-works,
+.cheat-badge.is-went-through {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.cheat-badge.is-works::before,
+.cheat-badge.is-went-through::before {
+  border-radius: 50%;
+}
+.cheat-meta {
+  font-size: 0.72rem;
+  color: var(--fg-3);
+}
+.cheat-says,
+.cheat-why {
+  display: grid;
+  gap: 6px;
+}
+.cheat-msg {
+  padding: 11px 14px;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--fg);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  overflow-wrap: anywhere;
+}
+.cheat-why > span:last-child {
+  max-width: 72ch;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+
+/* ---------- what ran ---------- */
+
+.cheat-trace {
+  margin: 16px 0 0 50px;
+}
+.cheat-trace-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.cheat-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.cheat-step {
+  display: grid;
+  grid-template-columns: 16px 86px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 9px 0;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--line);
+  animation: cheat-in 0.35s var(--ease-out);
+}
+.cheat-step-n {
+  font-size: 0.72rem;
+  color: var(--fg-3);
+}
+.cheat-step > .cheat-circuit {
+  justify-self: start;
+}
+.cheat-step-t {
+  min-width: 0;
+  color: var(--fg);
+}
+.cheat-step-who {
+  font-size: 0.78rem;
+  color: var(--fg-3);
+}
+.cheat-step-r {
+  font-size: 0.72rem;
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+.cheat-step-r.is-refused,
+.cheat-step-r.is-failed {
+  font-weight: 600;
+  color: var(--fg);
+}
+.cheat-card.is-limit .cheat-step-r.is-found {
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+.cheat-step-d {
+  grid-column: 3 / -1;
+  font-size: 0.82rem;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.cheat-step-d.mono {
+  font-size: 0.78rem;
+  color: var(--fg);
+}
+.cheat-step.is-pending .spin {
+  justify-self: start;
+}
+
+@keyframes cheat-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cheat-res,
+  .cheat-step {
+    animation: none;
+  }
+}
+
+/* ---------- the way in, from the Ledger page ---------- */
+
+.cheat-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 16px 14px 18px;
+  text-align: left;
+  font: inherit;
+  color: var(--fg);
+  cursor: pointer;
+  transition: box-shadow 0.3s var(--ease-out);
+}
+.cheat-entry:hover {
+  box-shadow: var(--shadow-1), 0 0 0 1px var(--line-2);
+}
+.cheat-entry-ico {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: var(--fg-2);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+}
+.cheat-entry-t {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.cheat-entry-t b {
+  font-weight: 600;
+}
+.cheat-entry-t span {
+  font-size: 0.88rem;
+  color: var(--fg-2);
+}
+.cheat-entry .arr {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 50%;
+  color: var(--fg-2);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  transition: color 0.2s;
+}
+.cheat-entry .arr svg {
+  grid-area: 1 / 1;
+  width: 12px;
+  height: 12px;
+  transition: transform 0.55s var(--ease-out);
+}
+.cheat-entry .arr svg + svg {
+  transform: translateX(-160%);
+}
+.cheat-entry:hover .arr {
+  color: var(--fg);
+}
+.cheat-entry:hover .arr svg:first-child {
+  transform: translateX(160%);
+}
+.cheat-entry:hover .arr svg + svg {
+  transform: translateX(0);
+}
+
+/* ---------- phones ---------- */
+
+@media (max-width: 640px) {
+  .cheat-intro {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+  .cheat-intro-r {
+    justify-items: start;
+  }
+  .cheat-tally {
+    text-align: left;
+  }
+  .cheat-card {
+    padding: 16px;
+  }
+  .cheat-head {
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 4px 10px;
+  }
+  .cheat-n {
+    padding-top: 4px;
+  }
+  .cheat-title {
+    font-size: 1.16rem;
+  }
+  .cheat-tries {
+    font-size: 0.92rem;
+  }
+  .cheat-go {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 10px;
+  }
+  .cheat-target,
+  .cheat-running,
+  .cheat-err,
+  .cheat-res,
+  .cheat-trace {
+    margin-left: 0;
+  }
+  .cheat-src {
+    margin-left: 0;
+  }
+  .cheat-step {
+    grid-template-columns: 14px auto minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+  .cheat-step-t {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+  .cheat-step-r {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .cheat-step-d {
+    grid-column: 2 / -1;
+  }
+  .cheat-entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 14px 14px 14px 16px;
+  }
+  .cheat-entry-ico {
+    display: none;
+  }
+}
