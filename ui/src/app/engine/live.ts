@@ -228,6 +228,10 @@ async function loadDraftFiles(): Promise<Map<string, Attachment>> {
   return out;
 }
 
+/** Deletes every draft file this room has in this browser (sign-out, or a different key restored). */
+const clearDraftFiles = () =>
+  fileStore('readwrite', (s) => s.delete(IDBKeyRange.bound(fileKey(''), `${fileKey('')}\uffff`)));
+
 const saveDraftFile = (handle: string, a: Attachment) =>
   fileStore('readwrite', (s) => s.put({ name: a.name, kind: a.kind, bytes: a.bytes }, fileKey(handle)));
 const dropDraftFile = (handle: string) => fileStore('readwrite', (s) => s.delete(fileKey(handle)));
@@ -431,16 +435,75 @@ export class LiveEngine implements Engine {
     return JSON.stringify({ room: ROOM_ADDRESS, ...toSaved(this.sk, this.handle, this.outgoing, this.drafts) }, null, 2);
   }
 
-  importIdentity(json: string): void {
-    const s = JSON.parse(json) as Saved & { room?: string };
-    if (s.room && s.room !== ROOM_ADDRESS) throw new Error('This backup is for a different room.');
-    const id = fromSaved(s);
+  /** Restores a seat from a backup made by exportIdentity(). Resolves with whether that key is in the room. */
+  async importIdentity(json: string): Promise<{ joined: boolean; handle?: string }> {
+    const bad = 'That file isn’t a Cleave key backup.';
+    let s: Saved & { room?: string };
+    try {
+      s = JSON.parse(json) as Saved & { room?: string };
+    } catch {
+      throw new Error(bad);
+    }
+    if (!s || s.v !== 1 || typeof s.sk !== 'string' || !Array.isArray(s.outgoing)) throw new Error(bad);
+    if (s.room && s.room !== ROOM_ADDRESS) throw new Error('This backup is for a different room. Seats don’t carry over between rooms.');
+    let id: ReturnType<typeof fromSaved>;
+    try {
+      id = fromSaved(s);
+    } catch {
+      throw new Error(bad);
+    }
+    if (this.status.txInFlight) throw new Error('Wait for the current transaction to finish.');
+    // Draft files belong to the seat that wrote them: a different key starts without them.
+    if (id.sk !== this.sk) {
+      this.draftFiles.clear();
+      void clearDraftFiles();
+    }
+    this.useIdentity(id);
+    this.save();
+    await this.refresh().catch(() => {});
+    return { joined: this.status.joined, handle: this.status.handle ?? id.handle };
+  }
+
+  /** Stop using Lace in this tab. Lace still lists the site as allowed until it is removed in Lace's settings. */
+  disconnect(): void {
+    this.connectAttempt++;
+    window.clearTimeout(this.connectTimer);
+    this.dropWallet(undefined);
+  }
+
+  /**
+   * Removes this browser's seat: the key, the seals it made, note drafts and draft files. The public
+   * directory entry stays on chain; restoring the key backup brings the seat back. The caller should
+   * have offered the backup first.
+   */
+  async signOut(): Promise<void> {
+    if (this.status.txInFlight) throw new Error('Wait for the current transaction to finish, then sign out.');
+    this.disconnect();
+    try {
+      localStorage.removeItem(STORE_KEY);
+    } catch {
+      /* storage blocked: nothing was saved */
+    }
+    this.draftFiles.clear();
+    await clearDraftFiles();
+    this.useIdentity({ sk: M.randomScalar(), handle: undefined, outgoing: [], drafts: {} });
+    this.save();
+    await this.refresh().catch(() => {});
+  }
+
+  /** Switches the engine to another identity and forgets everything tied to the old one. */
+  private useIdentity(id: { sk: bigint; handle?: string; outgoing: OutgoingSignal[]; drafts: Record<string, Note> }) {
     this.sk = id.sk;
     this.handle = id.handle;
     this.outgoing = id.outgoing;
     this.drafts = id.drafts;
-    this.save();
-    void this.refresh();
+    this.touchedFiles.clear();
+    this.pkMemo = null;
+    this.keys = new KeyCache();
+    this.own.clear();
+    this.ownRespond = false;
+    this.feed = this.feed.map((f) => ({ ...f, mine: false }));
+    this.patch({ joined: false, handle: id.handle, pending: { respond: 0, confirm: 0 } });
   }
 
   /** This browser's key with its public point, recomputed only when the key changes (import). */
@@ -679,11 +742,11 @@ export class LiveEngine implements Engine {
   }
 
   /** Forget a connection Lace has dropped, so the next click connects afresh. */
-  private dropWallet(error: string) {
+  private dropWallet(error: string | undefined) {
     window.clearInterval(this.beat);
     this.api = null;
     this.providers = null;
-    this.patch({ wallet: 'disconnected', error });
+    this.patch({ wallet: 'disconnected', error, address: undefined });
   }
 
   private async heartbeat() {

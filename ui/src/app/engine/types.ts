@@ -131,7 +131,12 @@ export interface Engine {
   sync?(): Promise<{ mutualWith?: string }>;
   /** Live only: a JSON backup of this browser's member key and outgoing signals. Losing it loses the ability to confirm. */
   exportIdentity?(): string;
-  importIdentity?(json: string): void;
+  /** Live only: restore a seat from exportIdentity()'s backup. Resolves with whether that key is in the room. */
+  importIdentity?(json: string): Promise<{ joined: boolean; handle?: string }>;
+  /** Live only: stop using Lace in this tab (Lace keeps the site allowed until it is removed in Lace). */
+  disconnect?(): void;
+  /** Live only: remove this browser's seat (key, seals, note drafts, draft files) and start over as a visitor. Offer the backup first. */
+  signOut?(): Promise<void>;
 }
 
 export const SLOTS = 8;

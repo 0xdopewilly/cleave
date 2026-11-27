@@ -13,7 +13,8 @@ import { Arrow, Mark, ThemeToggle } from '../components/Brand';
 import { EASE_OUT } from '../lib/motion';
 import { Avatar, HalfGlyph, OpenToChips, Roll } from './bits';
 import { useMedia } from '../lib/media';
-import { Onboard } from './Onboard';
+import { Onboard, forgetOnboardDraft } from './Onboard';
+import { RestoreKey, SignOut } from './SeatKey';
 import { NextStep } from './FirstSteps';
 import { isHidden, profileOf } from './profileKit';
 import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
@@ -654,8 +655,12 @@ export default function AppView() {
           </div>
         )}
         <p className="seat-note">
-          Your seat is a key made on this device. Cleave never sees it, and there is no account to log in to.
-          {isLive ? ' Back it up: it is the only way back into your seat.' : ''}
+          Your seat is a key made on this device. Cleave never sees it, and there is no account or password.
+          {isLive
+            ? joined
+              ? ' Back it up: the backup is the only way back into your seat, here or on another computer. Signing out removes the key from this browser.'
+              : ' Already have a seat? Restore it from your key backup.'
+            : ''}
         </p>
         <div className="seat-actions">
           {isLive && joined && engine?.exportIdentity && (
@@ -663,6 +668,18 @@ export default function AppView() {
               Back up my key
             </button>
           )}
+          {isLive && joined && (
+            <SignOut
+              engine={engine}
+              handle={live?.handle}
+              onSignedOut={() => {
+                forgetOnboardDraft();
+                setSpectate(false);
+                go('room');
+              }}
+            />
+          )}
+          {isLive && !joined && <RestoreKey engine={engine} />}
           {!isLive && joined && (
             <button
               className="btn sm"
@@ -710,6 +727,27 @@ export default function AppView() {
             </>
           )}
         </dl>
+        {isLive && live && live.wallet !== 'no-wallet' && (
+          <div className="seat-actions">
+            {live.wallet === 'connected' ? (
+              <button className="btn sm" onClick={() => engine?.disconnect?.()} disabled={live.txInFlight}>
+                Disconnect Lace
+              </button>
+            ) : (
+              <button className="btn sm" onClick={() => engine?.connect?.()} disabled={live.wallet === 'connecting'}>
+                {live.wallet === 'connecting' ? (
+                  <>
+                    <span className="spin" /> Waiting for Lace…
+                  </>
+                ) : (
+                  <>
+                    Connect Lace <Arrow />
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        )}
         <div className="seat-mode">
           <p>
             {isLive

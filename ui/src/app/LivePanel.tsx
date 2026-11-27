@@ -81,6 +81,16 @@ export function LivePanel({ engine, view, onMutual, bar = true }: { engine: Engi
         </a>
       </>
     );
+  } else if ((live.wallet === 'disconnected' || live.wallet === 'error') && live.joined) {
+    body = (
+      <>
+        <p className="live-title">Welcome back, @{live.handle}.</p>
+        <p className="live-note">You’re in the room. Connect Lace to seal, check new seals and send notes. Your key stayed in this browser.</p>
+        <button className="btn solid" onClick={() => engine?.connect?.()}>
+          Connect Lace <Arrow />
+        </button>
+      </>
+    );
   } else if (live.wallet === 'disconnected' || live.wallet === 'error') {
     body = (
       <>

@@ -8,6 +8,7 @@ import { EASE_OUT } from '../lib/motion';
 import { TxStage } from './Since';
 import { ProfileForm, ProfilePreview, profileBlockers } from './ProfileForm';
 import { Avatar } from './bits';
+import { RestoreKey } from './SeatKey';
 import { emptyProfile, type Profile } from './profileKit';
 import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 
@@ -17,6 +18,16 @@ import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 const HANDLE = /^[a-z0-9_.-]{2,24}$/;
 const LAST = 'cleave-last-handle';
 const LAST_PROFILE = 'cleave-last-profile';
+
+/** Forgets the handle and profile the front door remembers for prefilling (on sign-out). */
+export function forgetOnboardDraft() {
+  try {
+    localStorage.removeItem(LAST);
+    localStorage.removeItem(LAST_PROFILE);
+  } catch {
+    /* storage blocked: nothing was kept */
+  }
+}
 
 const MODES: { k: EngineMode; t: string; d: string; meta: string }[] = [
   { k: 'sandbox', t: 'Try it now', d: 'No wallet. The real Cleave contract runs in this tab, and the other members are simulated.', meta: 'Sandbox · about 30 s' },
@@ -389,6 +400,12 @@ export function Onboard({
           Watch the live room <Arrow />
         </button>
       </div>
+      {engine?.importIdentity && (
+        <div className="ob-alt ob-restore">
+          <span>Already have a seat?</span>
+          <RestoreKey engine={engine} />
+        </div>
+      )}
     </div>
   );
 

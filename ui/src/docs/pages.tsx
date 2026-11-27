@@ -155,7 +155,7 @@ const quickstart: DocPage = {
   group: 'Getting started',
   summary: 'Seal a half in the Sandbox in under a minute, then do it for real on Midnight Preview with Lace.',
   sections: ['Sandbox', 'Live on Preview', 'Get a counterpart to seal back', 'Back up your key'],
-  keywords: 'lace wallet faucet tnight tdust dust proof server docker localhost 6300 join handle profile seal hold record confirm note backup key room:act',
+  keywords: 'lace wallet faucet tnight tdust dust proof server docker localhost 6300 join handle profile seal hold record confirm note backup key restore sign out log out disconnect room:act',
   Body: () => (
     <>
       <H2>Sandbox</H2>
@@ -236,6 +236,14 @@ curl -s localhost:6300/version   # 9.0.2`}
         Treat the backup like a password. It is plain text. Anyone with it can act as you and can see everyone you sealed for, including seals that were
         never returned.
       </Callout>
+
+      <H2>Sign out, and back in</H2>
+      <p>
+        There is no account or password: your seat is the key in this browser. On <strong>Your seat</strong>, <strong>Sign out</strong> downloads your
+        backup and then removes the key, your seals and your note drafts (and any attached files) from this browser. Your profile stays in the room. To
+        come back, here or on another computer, choose <strong>Restore from a backup</strong> on the front door or on Your seat, and pick the file.{' '}
+        <strong>Disconnect Lace</strong> only stops this tab using the wallet; Lace keeps the site allowed until you remove it in Lace’s settings.
+      </p>
     </>
   ),
 };

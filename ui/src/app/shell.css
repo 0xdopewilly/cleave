@@ -1095,3 +1095,72 @@
   letter-spacing: -0.03em;
   line-height: 1.1;
 }
+
+/* ---------- Signing out of, and back into, a Live seat (SeatKey.tsx) ---------- */
+.restore {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.restore-msg {
+  font-size: 0.86rem;
+  color: var(--fg-2);
+}
+.restore-msg.is-bad {
+  color: #dc2626;
+}
+.ob-restore {
+  border-top: 0;
+  padding-top: 4px;
+}
+.signout {
+  flex-basis: 100%;
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-sunken);
+}
+.signout-t {
+  margin: 0;
+  font-weight: 600;
+}
+.signout-d {
+  margin: 0;
+  color: var(--fg-2);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.signout-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.signout-skip {
+  justify-self: start;
+  padding: 2px 0;
+  text-align: left;
+  border: 0;
+  background: none;
+  color: var(--fg-3);
+  font: inherit;
+  font-size: 0.84rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.signout-skip:hover:not(:disabled) {
+  color: var(--fg);
+}
+.signout-skip:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.signout-err {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #dc2626;
+}
