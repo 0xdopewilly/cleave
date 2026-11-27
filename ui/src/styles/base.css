@@ -357,13 +357,99 @@ html[data-chain='on'] {
 }
 html[data-chain='on'] [data-seal] {
   color: transparent !important;
-  background: var(--fg) !important;
+  /* Hatched, not solid: it should read as "masked", not as a rendering fault. */
+  background:
+    repeating-linear-gradient(-45deg, color-mix(in oklab, var(--fg) 42%, transparent) 0 1.5px, transparent 1.5px 5px),
+    color-mix(in oklab, var(--fg) 10%, transparent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 26%, transparent);
   border-radius: 3px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
   transition:
     color 0.3s,
     background-color 0.3s;
+}
+
+/* The legend that says what chain view is, while it is on. */
+.chain-legend {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  z-index: 60;
+  transform: translateX(-50%);
+  width: min(640px, calc(100vw - 32px));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 12px 12px 16px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line-2, var(--line));
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  animation: chain-legend-in 0.35s var(--ease-out, ease-out) both;
+}
+.chain-legend p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--fg-2);
+}
+.chain-legend strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.chain-legend-swatch {
+  width: 34px;
+  height: 14px;
+  border-radius: 3px;
+  background:
+    repeating-linear-gradient(-45deg, color-mix(in oklab, var(--fg) 42%, transparent) 0 1.5px, transparent 1.5px 5px),
+    color-mix(in oklab, var(--fg) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 26%, transparent);
+}
+.chain-legend-off {
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid var(--line-2, var(--line));
+  border-radius: 999px;
+  padding: 7px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chain-legend-off:hover {
+  background: var(--bg-sunken);
+}
+.chain-legend-off:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+/* Phones: sit above the bottom tab bar, and drop the swatch to save width. */
+@media (max-width: 760px) {
+  .chain-legend {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 10px 10px 10px 14px;
+  }
+  .chain-legend-swatch {
+    display: none;
+  }
+  .chain-legend p {
+    font-size: 0.78rem;
+  }
+}
+@keyframes chain-legend-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chain-legend {
+    animation: none;
+  }
 }
 
 /* ---------- theme switch ---------- */

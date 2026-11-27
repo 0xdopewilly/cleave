@@ -7,7 +7,7 @@ import { usePath } from './lib/router';
 import { isFinePointer, prefersReducedMotion } from './lib/motion';
 import Landing from './landing/Landing';
 
-// The app talks to Midnight (WASM ledger, proof provider, Lace), so it loads only when /app opens.
+// The app talks to Midnight (WASM ledger, proof provider, Lace), so it loads only when /app (or a /u/ profile link) opens.
 const AppView = lazy(() => import('./app/AppView'));
 const Deck = lazy(() => import('./deck/Deck'));
 const Docs = lazy(() => import('./docs/Docs'));
@@ -32,8 +32,11 @@ function useSmoothScroll() {
   }, []);
 }
 
+/** The app's own pages, and a member's profile link (/u/<handle>), which opens in the app. */
+const isApp = (path: string) => path.startsWith('/app') || path.startsWith('/u/');
+
 function Page({ path }: { path: string }) {
-  if (path.startsWith('/app')) return <AppView />;
+  if (isApp(path)) return <AppView />;
   if (path.startsWith('/docs')) return <Docs />;
   return <Landing />;
 }
@@ -53,7 +56,7 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <ChainViewProvider>
         {/* The app has its own shell; the site's nav belongs to the website and the docs. */}
-        {!path.startsWith('/app') && <Nav />}
+        {!isApp(path) && <Nav />}
         <Suspense fallback={<div className="route-loading" aria-busy="true" />}>
           <Page path={path} />
         </Suspense>

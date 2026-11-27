@@ -5,7 +5,9 @@ import { Arrow } from '../components/Brand';
 import { HalfGlyph, ProfileCard } from './bits';
 import { Sheet, SheetHead } from './Sheet';
 import { NOTE_PRIVACY, NoteComposer, NoteView } from './NoteComposer';
-import { emptyNote, noteProblems, profileOf, type Note } from './profileKit';
+import { emptyNote, isCast, noteProblems, profileOf, type Note } from './profileKit';
+import { CopyProfileLink, SendToComputer } from './ShareProfile';
+import { RoomInfo } from './RoomInfo';
 import type { Attachment, DirectoryRow, Engine } from './engine/types';
 
 // A member's public profile, opened from their row. It shows what they chose to publish and
@@ -18,6 +20,11 @@ export function ProfileSheet({
   joined,
   slotsLeft,
   busy,
+  onJoin,
+  sendHere = false,
+  room,
+  isLive,
+  address,
   onClose,
   onSeal,
   onOpenPair,
@@ -28,6 +35,14 @@ export function ProfileSheet({
   joined: boolean;
   slotsLeft: number;
   busy: boolean;
+  /** A visitor without a seat (Live): join first, then come back to seal. */
+  onJoin?: (handle: string) => void;
+  /** This device can't take a Live seat (a phone): the join path sends the link to a computer instead. */
+  sendHere?: boolean;
+  room: string;
+  isLive: boolean;
+  /** The live contract's address, for "What is a room?". */
+  address?: string;
   onClose: () => void;
   onSeal: (r: DirectoryRow) => void;
   onOpenPair: (handle: string) => void;
@@ -42,8 +57,38 @@ export function ProfileSheet({
 
   return (
     <Sheet open={!!row} onClose={onClose} label={r ? `@${r.handle}’s profile` : 'Profile'} variant="drawer" className="psheet">
-      {r && <Body key={r.handle} r={r} engine={engine} joined={joined} slotsLeft={slotsLeft} busy={busy} onClose={onClose} onSeal={onSeal} onOpenPair={onOpenPair} onEditMe={onEditMe} />}
+      {r && (
+        <Body
+          key={r.handle}
+          r={r}
+          engine={engine}
+          joined={joined}
+          slotsLeft={slotsLeft}
+          busy={busy}
+          onJoin={onJoin}
+          sendHere={sendHere}
+          room={room}
+          isLive={isLive}
+          address={address}
+          onClose={onClose}
+          onSeal={onSeal}
+          onOpenPair={onOpenPair}
+          onEditMe={onEditMe}
+        />
+      )}
     </Sheet>
+  );
+}
+
+/** "Room 01 · Midnight Builders"; on the narrowest phones, "Room 01", so the top line keeps to one line. */
+function RoomLabel({ room }: { room: string }) {
+  const at = room.indexOf(' · ');
+  if (at < 0) return <>{room}</>;
+  return (
+    <>
+      {room.slice(0, at)}
+      <span className="psheet-room-n">{room.slice(at)}</span>
+    </>
   );
 }
 
@@ -53,6 +98,11 @@ function Body({
   joined,
   slotsLeft,
   busy,
+  onJoin,
+  sendHere,
+  room,
+  isLive,
+  address,
   onClose,
   onSeal,
   onOpenPair,
@@ -63,6 +113,11 @@ function Body({
   joined: boolean;
   slotsLeft: number;
   busy: boolean;
+  onJoin?: (handle: string) => void;
+  sendHere: boolean;
+  room: string;
+  isLive: boolean;
+  address?: string;
   onClose: () => void;
   onSeal: (r: DirectoryRow) => void;
   onOpenPair: (handle: string) => void;
@@ -104,7 +159,13 @@ function Body({
 
   return (
     <>
-      <SheetHead label={r.isYou ? 'Your profile' : 'Member'} onClose={onClose} />
+      {/* A visitor from a link sees which room this is. A Sandbox seat of your own has no live link to copy; the
+          cast's handles do (the open room is seeded with the same cast). */}
+      <SheetHead
+        label={!joined ? <RoomLabel room={room} /> : r.isYou ? 'Your profile' : 'Member'}
+        onClose={onClose}
+        actions={isLive || isCast(r.handle) ? <CopyProfileLink handle={r.handle} /> : undefined}
+      />
 
       <ProfileCard handle={r.handle} profile={profile} fp={r.fp} you={r.isYou} mutual={r.mutual} />
 
@@ -179,6 +240,31 @@ function Body({
             </button>
             <span className="psheet-left mono">{slotsLeft === 0 ? 'No halves left' : `${slotsLeft} of 8 left`}</span>
           </>
+        ) : !joined && onJoin ? (
+          <div className="psheet-join">
+            {sendHere ? (
+              <SendToComputer handle={r.handle}>
+                Send <span data-seal>@{r.handle}</span> to my computer
+              </SendToComputer>
+            ) : (
+              <button className="btn solid" onClick={() => onJoin(r.handle)}>
+                <span>
+                  Join the room to seal for <span data-seal>@{r.handle}</span>
+                </span>
+                <Arrow />
+              </button>
+            )}
+            <p className="psheet-what">
+              Sealing tells <span data-seal>@{r.handle}</span> that someone in the room would like to talk. They only find out it was you if they seal for
+              you too.
+            </p>
+            <p className="psheet-fine">
+              {sendHere
+                ? 'Taking a seat needs the Lace wallet, which runs in desktop Chrome or Edge. Open this link there. '
+                : 'Taking a seat needs Lace and about two minutes. '}
+              <RoomInfo variant="inline" room={room} isLive={isLive} address={address} onJoin={sendHere ? undefined : () => onJoin(r.handle)} />
+            </p>
+          </div>
         ) : null}
       </div>
 

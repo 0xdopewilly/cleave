@@ -106,3 +106,73 @@ export const profileOf = (p?: Partial<Profile> | null): Profile => ({
 });
 
 export const sameNote = (a?: Note, b?: Note): boolean => (a?.text ?? '').trim() === (b?.text ?? '').trim() && (a?.contact ?? '').trim() === (b?.contact ?? '').trim();
+
+// ---------- profile links ----------
+
+/** The handle rule the front door enforces (Onboard.tsx), and the only thing a profile link may carry. */
+export const HANDLE = /^[a-z0-9_.-]{2,24}$/;
+
+/** Where shared links point: the deployed site, whose open room is the one people share. */
+export const SITE = 'https://cleave-midnight.vercel.app';
+
+/**
+ * The path of a member's profile: /u/<handle>. A handle made only of dots ("..") would be a dot segment, which
+ * every browser and scanner resolves away, so it uses the query form instead, which readProfileLink also reads.
+ */
+export const profilePath = (handle: string): string => (/^\.+$/.test(handle) ? `/app?u=${handle}` : `/u/${handle}`);
+
+/** A member's profile link. It carries the public handle and nothing else. */
+export const profileUrl = (handle: string): string => `${SITE}${profilePath(handle)}`;
+
+/** The link as people read it: no scheme. */
+export const profileUrlText = (handle: string): string => profileUrl(handle).replace(/^https:\/\//, '');
+
+/** What "Share" sends. The promise is the protocol's: one-sided interest stays hidden, a match shows both sides. */
+export const shareText = (handle: string, room: string): string =>
+  `I'm @${handle} on Cleave, in ${room}. If you'd want to talk, seal a half for me. I only find out it was you if I seal for you too.`;
+
+export type ProfileLink = { handle: string } | { bad: true } | null;
+
+/**
+ * The profile a link asks for: /u/<handle>, or /app?u=<handle>. Lowercased, then held to the handle rule.
+ * `{ bad }` when a link is there but names no possible handle, so the app can say so without echoing it.
+ */
+export function readProfileLink(loc: { pathname: string; search: string } = window.location): ProfileLink {
+  const m = /^\/u\/([^/]*)\/?$/.exec(loc.pathname);
+  let raw: string | null = null;
+  if (m) {
+    try {
+      raw = decodeURIComponent(m[1] ?? '');
+    } catch {
+      return { bad: true };
+    }
+  } else if (loc.pathname.startsWith('/u/')) return { bad: true };
+  else raw = new URLSearchParams(loc.search).get('u');
+  if (raw === null) return null;
+  const h = raw.trim().replace(/^@/, '').toLowerCase();
+  return HANDLE.test(h) ? { handle: h } : { bad: true };
+}
+
+// ---------- finding people ----------
+
+/** Lowercase, with accents taken off, so "sao paulo" finds "São Paulo". */
+export const fold = (s: string): string => s.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
+
+/**
+ * A query as words to find. A word written with @ ("@jun") is a handle: it matches the start of one, and only
+ * handles. A lone "@" is no word at all.
+ */
+export const queryWords = (q: string): string[] =>
+  fold(q)
+    .split(/\s+/)
+    .map((w) => w.replace(/^@+/, '@'))
+    .filter((w) => w && w !== '@');
+
+/** Everything a search looks at: handle, headline, about, and what they are open to (key and label). */
+export function searchText(handle: string, p: Profile): string {
+  return fold([handle, p.headline, p.about, ...p.openTo, ...p.openTo.map((k) => openToLabel(k))].join('\n'));
+}
+
+/** True when every word is somewhere in the member's searchable text (an @word: at the start of the handle). */
+export const matchesWords = (handle: string, text: string, words: readonly string[]): boolean =>
+  words.every((w) => (w.startsWith('@') ? handle.startsWith(w.slice(1)) : text.includes(w)));

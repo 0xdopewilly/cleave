@@ -39,7 +39,15 @@ export function follow(href: string) {
 export function ChainSwitch({ compact = false }: { compact?: boolean }) {
   const { on, toggle } = useChainView();
   return (
-    <button type="button" role="switch" aria-checked={on} className={`chain-switch${on ? ' is-on' : ''}`} onClick={toggle}>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      className={`chain-switch${on ? ' is-on' : ''}`}
+      onClick={toggle}
+      title="See this screen the way Midnight’s public ledger sees it"
+      aria-label={compact ? 'Show chain: see this screen the way the public ledger sees it' : undefined}
+    >
       {!compact && <span>Show chain</span>}
       <span className="chain-switch-track" aria-hidden>
         <motion.span className="chain-switch-knob" layout transition={{ type: 'spring', stiffness: 700, damping: 38 }} />

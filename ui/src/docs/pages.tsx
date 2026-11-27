@@ -1622,10 +1622,38 @@ const faq: DocPage = {
   summary: 'Short answers to the questions people ask first, plus the known limits.',
   sections: ['Questions', 'Limits and next steps'],
   keywords:
-    'questions limits next steps lose key take back undo how many operator fake match forge three transactions wallet helper attach file resume pdf docx reply conversation messages chat relay stamp record on chain proof deployer maintenance key',
+    'questions limits next steps lose key take back undo how many operator fake match forge three transactions wallet helper attach file resume pdf docx reply conversation messages chat relay stamp record on chain proof deployer maintenance key room what is a room join admit find search filter share profile link qr code event',
   Body: () => (
     <>
       <H2>Questions</H2>
+      <H3>What is a room?</H3>
+      <p>
+        One Cleave contract deployed on Midnight. It holds a directory of up to 1,024 members, each a key, a handle and a public profile, and
+        everything they do in it: seals, matches, notes and stamps. The room’s operator decides who joins. Nobody acting alone, the operator included, can see
+        who sealed for whom (see <L to={`${THREATS}#l1-a-second-key-or-a-helper-can-test-a-seal`}>a second key or a helper</L> for what two
+        together can test). The app’s open room, {ROOM_NAME}, is one room on Preview; see <L to="/docs/live-room">The open room</L>.
+      </p>
+      <H3>How do people join a room?</H3>
+      <p>
+        In the open room, anyone can: open the app, choose Live, connect Lace, pick a handle, write a short profile and press Join. That is one Lace
+        transaction, and the browser admits its own key, because the open room’s operator key is public. In a closed room the operator checks each
+        person and admits their key. An operator console for that, and credential-based joining (such as proof of an email domain), are not built yet.
+        In the Sandbox you join at once, inside your own tab.
+      </p>
+      <H3>How do I find someone?</H3>
+      <p>
+        On the Room page, search by handle, headline, about line or what they’re open to. Press <Kbd>/</Kbd> to jump to the search, and{' '}
+        <C>@jun</C> looks at handles only. The Open to chips narrow the list; pick two and you get people open to either. Searching happens on your
+        device and sends nothing. Or open their profile link, <C>cleave-midnight.vercel.app/u/&lt;handle&gt;</C>, which lands on their profile in the
+        live room.
+      </p>
+      <H3>How do I share my profile?</H3>
+      <p>
+        Your seat › Share my profile has your link, a Copy button, Share where your device has one, and a QR code to show at an event, which Show
+        full screen makes big enough to scan across a table. A Sandbox seat shows a preview only, because its link works once you have a seat in the
+        live room. The link holds only your public handle, and opening it seals nothing. Share it widely: if only one person has your link, the next seal you get is easy to trace
+        to them (see <L to={`${THREATS}#l4-small-rooms-and-timing`}>small rooms and timing</L>).
+      </p>
       <H3>Can the person I sealed for find out it was me?</H3>
       <p>
         Not on their own. They can count the envelopes addressed to them. Each envelope uses a one-time key, and the pair nullifier is keyed by your

@@ -23,6 +23,10 @@ const OUT = [0.65, 0, 0.35, 1] as const;
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+// Sheets can stack ("What is a room?" opened from a profile). Only the top one answers Escape and keeps Tab inside it.
+const stack: number[] = [];
+let nextId = 1;
+
 export function Sheet({
   open,
   onClose,
@@ -53,11 +57,14 @@ export function Sheet({
   useEffect(() => {
     if (!open) return;
     const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const id = nextId++;
+    stack.push(id);
     const raf = requestAnimationFrame(() => {
       const el = box.current;
       if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
     });
     const onKey = (e: KeyboardEvent) => {
+      if (stack[stack.length - 1] !== id) return;
       if (e.key === 'Escape') {
         if (!latest.current.locked) latest.current.onClose();
         return;
@@ -88,6 +95,8 @@ export function Sheet({
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', onKey);
+      const at = stack.indexOf(id);
+      if (at >= 0) stack.splice(at, 1);
       if (back?.isConnected && (!document.activeElement || document.activeElement === document.body || box.current?.contains(document.activeElement)))
         back.focus({ preventScroll: true });
     };
@@ -153,11 +162,12 @@ export function Sheet({
   );
 }
 
-/** The sheet's top line: a small label and the close button. */
-export function SheetHead({ label, onClose, locked = false }: { label: React.ReactNode; onClose: () => void; locked?: boolean }) {
+/** The sheet's top line: a small label, any small actions, and the close button. */
+export function SheetHead({ label, onClose, locked = false, actions }: { label: React.ReactNode; onClose: () => void; locked?: boolean; actions?: React.ReactNode }) {
   return (
     <div className="sheet-head">
       <span className="label">{label}</span>
+      {actions && <span className="sheet-head-acts">{actions}</span>}
       <button className="sheet-x" onClick={onClose} disabled={locked} aria-label="Close">
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
           <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

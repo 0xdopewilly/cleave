@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { useEngine, type EngineMode } from './engine/useEngine';
 import { LivePanel, download, short } from './LivePanel';
@@ -7,21 +7,26 @@ import { SealSheet } from './SealSheet';
 import { Reveal } from './Reveal';
 import { ProfileSheet } from './ProfileSheet';
 import { PairView } from './PairView';
-import { RowWho, SeatProfile } from './ProfileForm';
+import { SeatProfile } from './ProfileForm';
 import { ChainSwitch, follow } from '../components/Nav';
 import { Arrow, Mark, ThemeToggle } from '../components/Brand';
 import { EASE_OUT } from '../lib/motion';
-import { Avatar, HalfGlyph, OpenToChips, Roll } from './bits';
-import { useMedia } from '../lib/media';
+import { Avatar, HalfGlyph, Roll } from './bits';
+import { touchFirst, useMedia } from '../lib/media';
 import { Onboard, forgetOnboardDraft } from './Onboard';
 import { RestoreKey, SignOut } from './SeatKey';
 import { NextStep } from './FirstSteps';
-import { isHidden, profileOf } from './profileKit';
+import { fold, isHidden, profileOf, readProfileLink } from './profileKit';
 import { MESSAGES_SUB, MessagesPage, unreadTotal } from './Messages';
+import { RoomInfo } from './RoomInfo';
+import { ShareCard, ShareSheet } from './ShareProfile';
+import { n, NO_FILTER, type DirFilter } from './DirSearch';
+import { Directory } from './Directory';
 import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 import './app.css';
 import './shell.css';
 import './chat.css';
+import './room.css';
 
 // The app has its own shell, apart from the website: a sidebar with five places
 // (Room, Matches, Messages, Ledger, Your seat) on desktop, a bottom tab bar on phones.
@@ -127,6 +132,73 @@ function readPair(): string | null {
   return (p === 'matches' || p === 'messages') && h && /^[a-z0-9_.-]{2,24}$/.test(h) ? h : null;
 }
 
+// A profile link (/u/<handle>) opens that member's profile. A visitor without a seat who presses
+// "Join the room to seal for @x" is remembered for this tab, so a reload in the middle of joining
+// (after installing Lace, say) goes back to joining, not back to the profile.
+const JOIN_FOR = 'cleave-join-for';
+function readJoinFor(): string | null {
+  try {
+    return sessionStorage.getItem(JOIN_FOR);
+  } catch {
+    return null;
+  }
+}
+function writeJoinFor(h: string | null) {
+  try {
+    if (h) sessionStorage.setItem(JOIN_FOR, h);
+    else sessionStorage.removeItem(JOIN_FOR);
+  } catch {
+    /* storage blocked: a reload just shows the profile again */
+  }
+}
+
+/** What the app opens with, from the URL. */
+function readBoot() {
+  const q = new URLSearchParams(window.location.search);
+  const link = readProfileLink();
+  const want = link && 'handle' in link ? link.handle : null;
+  const m = q.get('mode');
+  // A profile link opens the live room, the one people share, unless it asks for the Sandbox.
+  const mode: EngineMode = link ? (m === 'sandbox' ? 'sandbox' : 'live') : m === 'live' ? 'live' : 'sandbox';
+  return {
+    mode,
+    want,
+    note: link && 'bad' in link ? ({ bad: true } as LinkNote) : null,
+    // Someone without a seat lands in the live room as a watcher, so the profile opens straight away. A watcher's own
+    // URL says so too (watch=1), so a reload, or Back from the docs, returns to the room and not to the front door.
+    spectate: mode === 'live' && ((!!link && (!want || readJoinFor() !== want)) || (q.get('watch') === '1' && !readJoinFor())),
+    query: (q.get('q') ?? '').slice(0, 80),
+  };
+}
+
+/** Why a profile link didn't open a profile, or (here) that the member it named has since joined. */
+type LinkNote = { handle: string; here?: boolean } | { bad: true };
+
+/**
+ * The URL says what is on screen: /app?mode=…&watch=1&page=…&pair=…&u=…&q=… (watch: watching the live room without
+ * a seat, u: an open profile, q: a room search). A /u/<handle> link becomes /app?mode=live&u=<handle>, and closing the
+ * profile drops u, so a reload shows what you see.
+ */
+function urlFor(s: { mode: EngineMode; watch: boolean; page: Page; pair: string | null; u: string | null; q: string }): string {
+  const u = new URL(window.location.href);
+  if (u.pathname.startsWith('/u/')) u.pathname = '/app';
+  // A profile in the URL opens the live room unless told otherwise, so the Sandbox says so.
+  if (s.mode === 'live') u.searchParams.set('mode', 'live');
+  else if (s.u) u.searchParams.set('mode', 'sandbox');
+  else u.searchParams.delete('mode');
+  if (s.watch) u.searchParams.set('watch', '1');
+  else u.searchParams.delete('watch');
+  if (s.page === 'room') u.searchParams.delete('page');
+  else u.searchParams.set('page', s.page);
+  if (hasPair(s.page) && s.pair) u.searchParams.set('pair', s.pair);
+  else u.searchParams.delete('pair');
+  if (s.u) u.searchParams.set('u', s.u);
+  else u.searchParams.delete('u');
+  if (s.page === 'room' && s.q.trim()) u.searchParams.set('q', s.q.trim());
+  else u.searchParams.delete('q');
+  return u.pathname + u.search;
+}
+
 /** What the Matches list says about a pair's notes. */
 function noteState(p?: PairInfo): { t: string; hot: boolean } {
   if (!p) return { t: 'Open to read and send notes', hot: false };
@@ -137,24 +209,23 @@ function noteState(p?: PairInfo): { t: string; hot: boolean } {
 }
 
 export default function AppView() {
-  const [mode, setModeState] = useState<EngineMode>(() => (new URLSearchParams(window.location.search).get('mode') === 'live' ? 'live' : 'sandbox'));
+  const [boot] = useState(readBoot);
+  const [mode, setModeState] = useState<EngineMode>(boot.mode);
   const [page, setPageState] = useState<Page>(readPage);
   const [pair, setPairState] = useState<string | null>(readPair);
   const [dir, setDir] = useState(1);
-  const writeUrl = (m: EngineMode, p: Page, h: string | null) => {
-    const u = new URL(window.location.href);
-    if (m === 'live') u.searchParams.set('mode', 'live');
-    else u.searchParams.delete('mode');
-    if (p === 'room') u.searchParams.delete('page');
-    else u.searchParams.set('page', p);
-    if (hasPair(p) && h) u.searchParams.set('pair', h);
-    else u.searchParams.delete('pair');
-    window.history.replaceState({}, '', u.pathname + u.search);
-  };
+  // A profile someone asked for (a link, or "Join the room to seal for @x") that isn't on screen yet.
+  const [want, setWant] = useState<string | null>(boot.want);
+  const [linkNote, setLinkNote] = useState<LinkNote | null>(boot.note);
+  // The member search lives in <Directory>, so typing re-renders the list and nothing else. It reports here once it
+  // settles: for ?q= in the URL, and to start from when you come back to the Room page.
+  const [filter, setFilter] = useState<DirFilter>(() => ({ ...NO_FILTER, query: boot.query }));
   const setMode = (m: EngineMode) => {
     setModeState(m);
     setPairState(null);
-    writeUrl(m, page, null);
+    // A profile the other room didn't have is looked for again in this one.
+    if (linkNote && 'handle' in linkNote) setWant(linkNote.handle);
+    setLinkNote(null);
   };
   const go = (p: Page, h: string | null = null) => {
     if (p === page && h === pair) {
@@ -166,7 +237,6 @@ export default function AppView() {
     setDir(to > from ? 1 : -1);
     setPageState(p);
     setPairState(hasPair(p) ? h : null);
-    writeUrl(mode, p, hasPair(p) ? h : null);
     window.scrollTo({ top: 0 });
   };
   const openPair = (h: string) => go('matches', h);
@@ -180,10 +250,57 @@ export default function AppView() {
   const isLive = mode === 'live';
   const live = view.live;
   const joined = isLive ? !!live?.joined : !!view.joined;
-  const [spectate, setSpectate] = useState(false);
+  const [spectate, setSpectate] = useState(boot.spectate);
   const [guide, setGuide] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const mobile = useMedia('(max-width: 760px)');
+  const shellShown = joined || (isLive && spectate);
+
+  // Test seats admitted from the command line stay out of the room's list.
+  const people = useMemo(() => view.directory.filter((d) => d.isYou || !isHidden(d.handle)), [view.directory]);
+
+  // The URL follows the screen (replaceState: no history entries). The search reaches it once it settles.
+  const watching = isLive && spectate && !joined;
+  useEffect(() => {
+    const next = urlFor({ mode, watch: watching, page, pair, u: profileFor ?? want, q: filter.query });
+    if (next !== window.location.pathname + window.location.search) window.history.replaceState({}, '', next);
+  }, [mode, watching, page, pair, profileFor, want, filter.query]);
+
+  // A profile that was asked for opens once the room is read and on screen: at once for a member or a watcher,
+  // after joining for someone who pressed "Join the room to seal". A handle the room doesn't have gets a calm note.
+  useEffect(() => {
+    if (!want || !view.ready || !shellShown) return;
+    if (view.directory.some((d) => d.handle === want && (d.isYou || !isHidden(d.handle)))) {
+      setProfileFor(want);
+      setLinkNote(null);
+    } else setLinkNote({ handle: want });
+    setWant(null);
+    writeJoinFor(null);
+  }, [want, view.ready, view.directory, shellShown]);
+
+  // A handle the room didn't have yet is looked for again as the room changes: the note never goes stale. If it was
+  // you who joined with it, the note just goes; if someone else did, it says they're here, with their profile a tap away.
+  useEffect(() => {
+    if (!linkNote || !('handle' in linkNote) || linkNote.here) return;
+    const d = view.directory.find((x) => x.handle === linkNote.handle && (x.isYou || !isHidden(x.handle)));
+    if (d) setLinkNote(d.isYou ? null : { handle: d.handle, here: true });
+  }, [linkNote, view.directory]);
+
+  /** A visitor without a seat wants to seal for `h`: join first, then come back to their profile. */
+  const joinFor = (h: string) => {
+    setProfileFor(null);
+    setWant(h);
+    writeJoinFor(h);
+    setSpectate(false);
+    window.scrollTo({ top: 0 });
+  };
+
+  /** The Sandbox didn't have a linked handle: look in the live room, as a watcher, so the profile can open there. */
+  const lookInLive = () => {
+    setSpectate(true);
+    setMode('live');
+  };
 
   // Joining from a long profile form leaves the window scrolled down. Start the room at the top.
   useEffect(() => {
@@ -255,12 +372,16 @@ export default function AppView() {
     [engine],
   );
 
+  // The list only re-renders when its inputs change, so it gets callbacks that never change.
+  const openPairRef = useRef<(h: string) => void>(() => {});
+  const openPairStable = useCallback((h: string) => openPairRef.current(h), []);
+
   const sealFromProfile = (r: DirectoryRow) => {
     setProfileFor(null);
     window.setTimeout(() => setTarget(r), 180);
   };
 
-  if (!joined && !(isLive && spectate)) {
+  if (!shellShown) {
     return (
       <Onboard
         mode={mode}
@@ -268,7 +389,10 @@ export default function AppView() {
         engine={engine}
         view={view}
         error={error}
+        want={want}
         onWatch={() => {
+          // Watching shows the profile you came for again, without the seal.
+          writeJoinFor(null);
           setSpectate(true);
           window.scrollTo({ top: 0 });
         }}
@@ -276,8 +400,6 @@ export default function AppView() {
     );
   }
 
-  // Test seats admitted from the command line stay out of the room's list.
-  const people = view.directory.filter((d) => d.isYou || !isHidden(d.handle));
   const me = view.directory.find((d) => d.isYou);
   // Everyone you sealed for, including the ones it became mutual with.
   const sealedFor = people.filter((d) => d.youSealed || d.mutual);
@@ -288,6 +410,9 @@ export default function AppView() {
   const unread = unreadTotal(view);
   const cur = PAGES.find((p) => p.k === page)!;
   const takeSeat = () => setSpectate(false);
+  openPairRef.current = openPair;
+  // A phone can't take a Live seat: Lace is a desktop extension. It gets "send this to my computer" instead.
+  const noLaceHere = isLive && touchFirst() && (live?.wallet ?? 'no-wallet') === 'no-wallet';
   const profileRow = profileFor ? (people.find((d) => d.handle === profileFor) ?? null) : null;
 
   // ---------- shared pieces ----------
@@ -388,90 +513,101 @@ export default function AppView() {
   // ---------- Room ----------
 
   const directory = (
-    <section className="card dir" aria-label="Members">
-      <div className="card-head dir-top">
-        <h2 className="h3">Members</h2>
-        <span className="label">{view.ready ? `${people.length} verified` : readError ? 'unavailable' : 'loading'}</span>
-      </div>
-      <div className="dir-head label">
-        <span>Member</span>
-        <span className="dir-ot-h">Open to</span>
-        <span className="dir-key">Key</span>
-        <span />
-      </div>
-      {!view.ready && (
-        <div className="dir-loading">
-          {Array.from({ length: 6 }, (_, i) => (
-            <div key={i} className="dir-skel" style={{ animationDelay: `${i * 90}ms` }}>
-              <i />
-              <b />
-              <b />
-            </div>
-          ))}
-          <p className="mono dir-loading-t">
-            {readError ? (
-              'Couldn’t read the room'
+    <Directory
+      people={people}
+      ready={view.ready}
+      readError={readError}
+      isLive={isLive}
+      joined={joined}
+      busy={view.busy}
+      noSlots={view.slotsLeft === 0}
+      keyHint={!mobile}
+      initial={filter}
+      onSettle={setFilter}
+      onOpen={setProfileFor}
+      onSeal={setTarget}
+      onOpenPair={openPairStable}
+    />
+  );
+
+  // Live: handles close to the one a link asked for, for a typo ("jun" finds @jun.park and @arjun).
+  const near =
+    linkNote && 'handle' in linkNote && !linkNote.here && isLive
+      ? people.filter((p) => !p.isYou && fold(p.handle).includes(linkNote.handle.slice(0, 3))).slice(0, 3)
+      : [];
+  const openFromNote = (h: string) => {
+    setLinkNote(null);
+    setProfileFor(h);
+  };
+  const linkNoteEl = linkNote && (
+    <div className={`link-note${'here' in linkNote && linkNote.here ? ' is-here' : ''}`} role="status">
+      <span className="link-note-ico" aria-hidden>
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none">
+          <circle cx="7" cy="7" r="4.6" stroke="currentColor" strokeWidth="1.5" />
+          <path d="m10.6 10.6 3.2 3.2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      </span>
+      <p className="link-note-t">
+        {'bad' in linkNote ? (
+          <>
+            <b>That link doesn’t name a member.</b> Handles are 2 to 24 letters, numbers, dots, dashes or underscores.
+          </>
+        ) : linkNote.here ? (
+          <>
+            <b>
+              <span data-seal>@{linkNote.handle}</span> is in the room now.
+            </b>{' '}
+            <button type="button" className="link-note-act" onClick={() => openFromNote(linkNote.handle)}>
+              Open their profile
+            </button>
+          </>
+        ) : (
+          <>
+            <b>
+              No member called <span data-seal>@{linkNote.handle}</span> in this room yet.
+            </b>{' '}
+            {isLive ? (
+              <>
+                They may not have joined, or the link has a typo.
+                {near.length > 0 && (
+                  <>
+                    {' '}
+                    Did you mean{' '}
+                    {near.map((p, i) => (
+                      <span key={p.handle}>
+                        {i > 0 && (i === near.length - 1 ? ' or ' : ', ')}
+                        <button type="button" className="link-note-act" onClick={() => openFromNote(p.handle)}>
+                          <span data-seal>@{p.handle}</span>
+                        </button>
+                      </span>
+                    ))}
+                    ?
+                  </>
+                )}
+              </>
             ) : (
               <>
-                <span className="spin" /> {isLive ? 'Reading the room from Midnight Preview…' : 'Deploying the contract in this tab…'}
+                The Sandbox has only its simulated cast.{' '}
+                <button type="button" className="link-note-act" onClick={lookInLive}>
+                  Look in the live room
+                </button>
               </>
             )}
-          </p>
-        </div>
-      )}
-      {people.map((r, i) => {
-        const prof = profileOf(r.profile);
-        return (
-          <motion.div
-            key={r.handle}
-            className={`dir-row${r.isYou ? ' is-you' : ''}${r.mutual ? ' is-mutual' : ''}`}
-            initial={{ opacity: 0, clipPath: 'inset(0 0 100% 0)' }}
-            animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0)' }}
-            transition={{ delay: Math.min(i, 10) * 0.035, duration: 0.5, ease: EASE_OUT }}
-            onClick={() => setProfileFor(r.handle)}
-          >
-            <button type="button" className="dir-open" aria-label={`Open @${r.handle}’s profile`} onClick={(e) => (e.stopPropagation(), setProfileFor(r.handle))}>
-              <RowWho handle={r.handle} headline={prof.headline} you={r.isYou} mutual={r.mutual} />
-            </button>
-            <span className="dir-ot">
-              <OpenToChips keys={prof.openTo} max={2} />
-            </span>
-            <span className="mono dir-key">{r.fp}</span>
-            <span className="dir-act" onClick={(e) => e.stopPropagation()}>
-              <AnimatePresence mode="popLayout" initial={false}>
-                {r.isYou ? null : r.mutual ? (
-                  <motion.button key="m" className="status-pill is-mutual" onClick={() => openPair(r.handle)} initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 24 }}>
-                    <HalfGlyph state="mutual" /> Mutual
-                  </motion.button>
-                ) : r.youSealed ? (
-                  <motion.button key="s" className="status-pill" title="You sealed a half. Only this device can see it." onClick={() => setProfileFor(r.handle)} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} transition={{ type: 'spring', stiffness: 520, damping: 30 }}>
-                    <HalfGlyph state="half" /> Sealed
-                  </motion.button>
-                ) : !joined ? null : (
-                  <motion.button key="b" className="btn sm dir-seal" onClick={() => setTarget(r)} disabled={view.busy || view.slotsLeft === 0} exit={{ scale: 0.8, opacity: 0 }}>
-                    Seal <Arrow />
-                  </motion.button>
-                )}
-              </AnimatePresence>
-            </span>
-          </motion.div>
-        );
-      })}
-      <p className="dir-legend">
-        <span>
-          <HalfGlyph state="half" /> you sealed a half · only this device knows
-        </span>
-        <span>
-          <HalfGlyph state="mutual" /> mutual
-        </span>
-        <span className="dir-legend-r">Profiles are public. Your seals are not.</span>
+          </>
+        )}
       </p>
-    </section>
+      <button type="button" className="next-x" onClick={() => setLinkNote(null)} aria-label="Dismiss">
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
+          <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      </button>
+    </div>
   );
 
   const roomPage = (
     <>
-      {joined && guide && view.ready && <NextStep view={view} isLive={isLive} onDismiss={() => setGuide(false)} onOpenPair={openPair} />}
+      {linkNoteEl}
+      {joined && guide && view.ready && <NextStep view={view} isLive={isLive} onDismiss={() => setGuide(false)} onOpenPair={openPair} onShare={() => setShareOpen(true)} />}
       {directory}
     </>
   );
@@ -549,7 +685,8 @@ export default function AppView() {
                       <Avatar handle={r.handle} mutual={r.mutual} size={36} />
                       <span className="plist-t">
                         <b data-seal>@{r.handle}</b>
-                        <span>{hasNote ? 'Note ready' : profileOf(r.profile).headline || 'No headline yet'}</span>
+                        {/* Sealed in chain view too: a public headline would name whom you sealed for, which the chain never links to you. */}
+                        <span data-seal={hasNote ? undefined : ''}>{hasNote ? 'Note ready' : profileOf(r.profile).headline || 'No headline yet'}</span>
                       </span>
                       {r.mutual ? (
                         <span className="status-pill is-mutual">
@@ -644,9 +781,13 @@ export default function AppView() {
 
   // ---------- Your seat ----------
 
+  const shareCard = joined && view.ready && <ShareCard handle={view.me} room={ROOM} isLive={isLive} />;
+
   const seatPage = (
     <div className="cols2">
+      {mobile && isLive && shareCard}
       {joined && <SeatProfile engine={engine} view={view} fp={me?.fp} openEdit={editMe} onEditOpened={() => setEditMe(false)} />}
+      {!(mobile && isLive) && shareCard}
       <section className="card seat-id">
         <div className="card-head">
           <span className="label">{joined ? 'Your key' : 'You'}</span>
@@ -842,7 +983,14 @@ export default function AppView() {
         ) : (
           <>
             <header className="page-head">
-              <h1 className="page-title">{cur.title}</h1>
+              {page === 'room' ? (
+                <div className="page-title-row">
+                  <h1 className="page-title">{cur.title}</h1>
+                  <RoomInfo room={ROOM} isLive={isLive} address={live?.room} onJoin={isLive && !joined ? takeSeat : undefined} />
+                </div>
+              ) : (
+                <h1 className="page-title">{cur.title}</h1>
+              )}
               <p className="page-sub">{cur.sub}</p>
             </header>
             {body}
@@ -873,6 +1021,11 @@ export default function AppView() {
         joined={joined}
         slotsLeft={view.slotsLeft}
         busy={view.busy}
+        onJoin={isLive && !joined ? joinFor : undefined}
+        sendHere={noLaceHere}
+        room={ROOM}
+        isLive={isLive}
+        address={live?.room}
         onClose={() => setProfileFor(null)}
         onSeal={sealFromProfile}
         onOpenPair={(h) => {
@@ -886,6 +1039,7 @@ export default function AppView() {
         }}
       />
       <SealSheet target={target} engine={engine} slotsLeft={view.slotsLeft} onClose={() => setTarget(null)} onSeal={onSeal} live={isLive ? { stage: live?.txStage, since: live?.txSince } : undefined} />
+      {joined && <ShareSheet open={shareOpen} handle={view.me} room={ROOM} isLive={isLive} onClose={() => setShareOpen(false)} />}
       <Reveal
         me={view.me}
         them={reveal}
@@ -989,7 +1143,7 @@ export default function AppView() {
         <nav className="side-nav" aria-label="App">
           <LayoutGroup id="side">
             {PAGES.map((t) => {
-              const n = badge(t.k);
+              const c = badge(t.k);
               return (
                 <button key={t.k} className={`side-item${page === t.k ? ' is-on' : ''}`} onClick={() => go(t.k, null)} aria-current={page === t.k ? 'page' : undefined}>
                   {page === t.k && <motion.span layoutId="side-pill" className="side-pill" transition={SPRING} />}
@@ -997,9 +1151,9 @@ export default function AppView() {
                   <span>{t.title}</span>
                   {t.k === 'matches' && notesWaiting > 0 && <i className="hot-dot side-hot" title="A note is waiting for you" />}
                   {/* Accent only for something new (unread messages). The Matches count is a total, so it stays neutral. */}
-                  {n !== null && (
-                    <span className={`side-n mono${t.k === 'messages' ? ' is-mutual' : ''}`} aria-label={t.k === 'messages' ? `${n} unread` : undefined}>
-                      {n}
+                  {c !== null && (
+                    <span className={`side-n mono${t.k === 'messages' ? ' is-mutual' : ''}`} aria-label={t.k === 'messages' ? `${c} unread` : undefined}>
+                      {n(c)}
                     </span>
                   )}
                 </button>

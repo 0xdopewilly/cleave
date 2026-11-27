@@ -1,15 +1,25 @@
-import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { EngineView } from './engine/types';
 import { EASE_OUT } from '../lib/motion';
 import { HalfGlyph } from './bits';
-import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 
 // "Your first match", as one line: where you are of four steps, and the one thing to do next.
 // It ticks itself off from the room's real state.
 
-export function NextStep({ view, isLive, onDismiss, onOpenPair }: { view: EngineView; isLive: boolean; onDismiss: () => void; onOpenPair: (h: string) => void }) {
-  const [copied, setCopied] = useState(false);
+export function NextStep({
+  view,
+  isLive,
+  onDismiss,
+  onOpenPair,
+  onShare,
+}: {
+  view: EngineView;
+  isLive: boolean;
+  onDismiss: () => void;
+  onOpenPair: (h: string) => void;
+  /** Opens "Share my profile": the link, a QR code, and what sharing it narrowly gives away. */
+  onShare: () => void;
+}) {
   const noticed = view.sealedForMe > 0;
   const sealed = view.directory.some((d) => d.youSealed) || view.matches.length > 0;
   const matched = view.matches.length > 0;
@@ -18,29 +28,15 @@ export function NextStep({ view, isLive, onDismiss, onOpenPair }: { view: Engine
   // The next thing to do: sealing is up to you, so it comes before waiting to be noticed.
   const step = matched ? 3 : !sealed ? 2 : !noticed ? 1 : 3;
 
-  const share = async () => {
-    const text = `I'm @${view.me} in Room ${ROOM_NUMBER} · ${ROOM_NAME} on Cleave. Seal a half for me if you'd want to talk. Neither of us finds out unless it's mutual: ${window.location.origin}/app${isLive ? '?mode=live' : ''}`;
-    try {
-      if (navigator.share) await navigator.share({ text });
-      else {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1800);
-      }
-    } catch {
-      /* dismissed */
-    }
-  };
-
   const copy: Record<number, { t: string; d: string; cta?: React.ReactNode }> = {
     1: {
       t: noticed ? `${view.sealedForMe} sealed for you` : 'Get noticed',
       d: isLive
-        ? 'Share your handle. When someone seals for you, your count goes up. Never their name.'
+        ? 'Share your profile link. When someone seals for you, your count goes up. Never their name.'
         : 'Give the room a moment. When someone seals for you, your count goes up. Never their name.',
       cta: isLive ? (
-        <button className="btn sm" onClick={share}>
-          {copied ? 'Copied' : 'Share my handle'}
+        <button className="btn sm" onClick={onShare}>
+          Share my profile
         </button>
       ) : undefined,
     },

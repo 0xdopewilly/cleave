@@ -15,7 +15,23 @@ export function ChainViewProvider({ children }: { children: ReactNode }) {
   }, [on]);
   const toggle = useCallback(() => setOn((v) => !v), []);
   const value = useMemo(() => ({ on, toggle, set: setOn }), [on, toggle]);
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      {on && (
+        <div className="chain-legend" role="status">
+          <span className="chain-legend-swatch" aria-hidden />
+          <p>
+            <strong>Chain view.</strong> This is what Midnight’s public ledger holds. Hatched bars hide what never reaches it: names, who sealed for
+            whom, notes in the clear.
+          </p>
+          <button type="button" className="chain-legend-off" onClick={() => setOn(false)}>
+            Turn off
+          </button>
+        </div>
+      )}
+    </Ctx.Provider>
+  );
 }
 
 export const useChainView = () => useContext(Ctx);

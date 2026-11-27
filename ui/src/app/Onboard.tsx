@@ -9,13 +9,15 @@ import { TxStage } from './Since';
 import { ProfileForm, ProfilePreview, profileBlockers } from './ProfileForm';
 import { Avatar } from './bits';
 import { RestoreKey } from './SeatKey';
-import { emptyProfile, type Profile } from './profileKit';
+import { RoomInfo } from './RoomInfo';
+import { SendToComputer } from './ShareProfile';
+import { touchFirst } from '../lib/media';
+import { emptyProfile, HANDLE, type Profile } from './profileKit';
 import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 
 // The front door. One decision (try it here, or go live), a handle, a short public profile, one button.
 // No accounts, no email, no password: your seat is a key made on this device and admitted to the room.
 
-const HANDLE = /^[a-z0-9_.-]{2,24}$/;
 const LAST = 'cleave-last-handle';
 const LAST_PROFILE = 'cleave-last-profile';
 
@@ -164,6 +166,7 @@ export function Onboard({
   engine,
   view,
   error,
+  want,
   onWatch,
 }: {
   mode: EngineMode;
@@ -171,6 +174,8 @@ export function Onboard({
   engine: Engine | null;
   view: EngineView;
   error: string | null;
+  /** The member whose profile brought you here: it opens again once you have a seat. */
+  want?: string | null;
   onWatch: () => void;
 }) {
   const [handle, setHandle] = useState(readLast);
@@ -187,7 +192,7 @@ export function Onboard({
   // Say what's wrong only once there's something to be wrong about.
   const shownBlockers = profile.headline.trim() ? blockers : [];
   const live = view.live;
-  const onPhone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+  const onPhone = touchFirst();
 
   useEffect(() => setErr(''), [mode]);
 
@@ -281,7 +286,10 @@ export function Onboard({
   );
 
   // Live: three steps that tick themselves off as the wallet connects and the join lands.
-  const wallet = live?.wallet ?? 'disconnected';
+  // Until the live engine has read the room, its wallet state is unknown. Lace is a desktop extension, so a phone
+  // starts from "no wallet" rather than a moment of desktop steps.
+  const wallet = live?.wallet ?? (onPhone ? 'no-wallet' : 'disconnected');
+  const phoneNoLace = onPhone && mode === 'live' && wallet === 'no-wallet';
   const s1: StepState = wallet === 'no-wallet' ? 'now' : 'done';
   const s2: StepState = wallet === 'connected' ? 'done' : wallet === 'connecting' ? 'doing' : s1 === 'done' ? 'now' : 'todo';
   const working = !!live?.txInFlight || busy;
@@ -299,21 +307,12 @@ export function Onboard({
             <button className="btn solid" type="button" onClick={onWatch}>
               Watch the room <Arrow />
             </button>
-            <button
-              className="btn"
-              type="button"
-              onClick={async () => {
-                const link = `${window.location.origin}/app?mode=live`;
-                try {
-                  if (navigator.share) await navigator.share({ title: 'Cleave · live room', url: link });
-                  else await navigator.clipboard.writeText(link);
-                } catch {
-                  /* dismissed */
-                }
-              }}
-            >
-              Send to my computer
-            </button>
+            {/* With a profile link, the banner above already has this button. */}
+            {!want && (
+              <SendToComputer className="btn">
+                Send to my computer
+              </SendToComputer>
+            )}
           </div>
         </div>
       ) : (
@@ -442,15 +441,48 @@ export function Onboard({
       </header>
       <div className="wrap ob">
         <motion.div className="ob-head" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE_OUT }}>
-          <span className="eyebrow">
-            Room {ROOM_NUMBER} <span className="n">· {ROOM_NAME}</span>
-          </span>
+          <div className="ob-eyebrow-row">
+            <span className="eyebrow">
+              Room {ROOM_NUMBER} <span className="n">· {ROOM_NAME}</span>
+            </span>
+            <RoomInfo room={`Room ${ROOM_NUMBER} · ${ROOM_NAME}`} isLive={mode === 'live'} address={live?.room} />
+          </div>
           <h1 className="ob-title">Get your seat.</h1>
           <p className="lead">
             Take a seat with a short public profile, then seal a half for anyone in the room. They only find out if they seal one for you too. No account,
             no email, no password.
           </p>
         </motion.div>
+
+        {want && (
+          <motion.div className="ob-want" role="status" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE_OUT, delay: 0.04 }}>
+            <Avatar handle={want} size={36} />
+            <p className="ob-want-t">
+              <b>
+                You followed a link to <span data-seal>@{want}</span>.
+              </b>{' '}
+              {phoneNoLace
+                ? 'Lace runs on a computer, so send yourself this link and take a seat there.'
+                : mode === 'live'
+                  ? 'Take a seat and their profile opens again, ready to seal.'
+                  : 'Take a seat and their profile opens next, if the Sandbox cast has them.'}
+            </p>
+            {mode === 'live' && (
+              <div className="ob-want-acts">
+                {phoneNoLace && (
+                  <SendToComputer handle={want} className="btn solid sm">
+                    Send to my computer
+                  </SendToComputer>
+                )}
+                <button type="button" className="btn sm ghost" onClick={onWatch}>
+                  <span>
+                    Back to <span data-seal>@{want}</span>
+                  </span>
+                </button>
+              </div>
+            )}
+          </motion.div>
+        )}
 
         <motion.div className="ob-card" initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.08 }}>
           <div className="ob-modes" role="radiogroup" aria-label="How do you want to start?">

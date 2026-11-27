@@ -246,7 +246,26 @@ export function SeatProfile({
 }
 
 /** The directory row's identity cell, also used by the Matches lists. */
-export function RowWho({ handle, headline, you, mutual, size = 34 }: { handle: string; headline: string; you?: boolean; mutual?: boolean; size?: number }) {
+export function RowWho({
+  handle,
+  headline,
+  you,
+  mutual,
+  size = 34,
+  hint,
+  sealed = false,
+}: {
+  handle: string;
+  headline: string;
+  you?: boolean;
+  mutual?: boolean;
+  size?: number;
+  /** A line under the headline: why a search found this member. */
+  hint?: React.ReactNode;
+  /** Seal the public lines too (chain view): when the list is "who you sealed for", a headline names them. */
+  sealed?: boolean;
+}) {
+  const seal = sealed ? '' : undefined;
   return (
     <span className="dir-who">
       <Avatar handle={handle} mutual={mutual} size={size} />
@@ -256,7 +275,14 @@ export function RowWho({ handle, headline, you, mutual, size = 34 }: { handle: s
           {you && <YouTag />}
           <DemoTag handle={handle} />
         </span>
-        <span className={`dir-line${headline.trim() ? '' : ' is-empty'}`}>{headline.trim() || 'No headline yet'}</span>
+        <span className={`dir-line${headline.trim() ? '' : ' is-empty'}`} data-seal={seal}>
+          {headline.trim() || 'No headline yet'}
+        </span>
+        {hint && (
+          <span className="dir-hit" data-seal={seal}>
+            {hint}
+          </span>
+        )}
       </span>
     </span>
   );
