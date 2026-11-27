@@ -176,6 +176,29 @@ Paste any of these hashes into the step 2 loop to check them. Refused calls neve
 
 The seed record names who sealed for whom ("seed: acme seals for alice"). That is on purpose: the cast is fictional, one operator holds all cast keys, and the story is published so judges can check it. A real member's seals are never written anywhere but their own device.
 
+### A human match on v2, with sealed files both ways
+
+On 27 Nov 2026 a person joined the v2 room from a browser through Lace. They sealed for @acme and attached a résumé, which waited on their device. @acme sealed back from our script (`npm run room:act`). The browser recorded the match and sent its note with the résumé, and @acme replied with a note and a role brief. We checked every row on the indexer with the query in [step 2](#2-look-up-our-transactions-on-the-preview-indexer-1-minute): all seven show `SUCCESS` and the circuit below.
+
+| Block | Time (UTC) | Circuit | Tx hash | Who | Fee (specks) | ≈ DUST | Proving |
+|---|---|---|---|---|---|---|---|
+| 290,758 | 06:32 | `admit` | `28708c7b3a2b93c4747051d0d70ab742e834fad6e8689a9e1058088f05ada670` | A person joins through Lace. The handle is public in the transaction. | 488,735,085,714,286 | 0.49 | not recorded |
+| 291,528 | 07:49 | `signal` | `2ea51bd2a7349e5087eed327d61028079a630a451f6799dd22843bf246b8742a` | A seal from the browser. The chain doesn't say whose it is or who it's for. | 291,775,533,534,741 | 0.29 | not recorded |
+| 292,010 | 08:37 | `signal` | `cb8201175b195be56859b89a7ad657b9c2a30219bc0eccc77ac25389abdd98be` | @acme seals back | 291,906,285,714,286 | 0.29 | 5.7 s |
+| 292,014 | 08:38 | `respond` | `2b46214d869d88a1ebfe11c11a57eaf06b0a3e66ca8b2ffcd79f56958172fc16` | @acme's client answers the waiting envelope | 255,642,434,412,010 | 0.26 | 1.4 s |
+| 292,040 | 08:40 | `confirm` | `6ac88f02edeeaa5298c31c9962cd0897505352ae595bc4a2d4d783c4857c9098` | The browser records the match. The room now has 3. | 333,913,758,355,500 | 0.33 | not recorded |
+| 292,051 | 08:42 | `leaveNote` | `f31cdb2bf823225f5d44ff08715539546006d17b4ff9c005d992f3e6bb4c6184` | The browser's note for @acme, carrying the ref of its sealed résumé | 259,069,485,714,286 | 0.26 | not recorded |
+| 292,098 | 08:46 | `leaveNote` | `9b6c91c567207a1caf7c29364372c71f601395c223710ab9ca09c02948994e4f` | @acme's note back, carrying the ref of its sealed role brief | 259,069,485,714,286 | 0.26 | 0.8 s |
+
+What we checked:
+- **The résumé opened on the other side.** @acme's client (`npm run room:act -- --as acme --read <handle>`) read the note from the chain and decrypted it. It then fetched the file from the live host, checked the blob against the ref inside the note, decrypted it with the pair's key and ran the type and macro checks again. The result was a 52,074-byte PDF, accepted. We don't publish the note, the file or the handle's contact.
+- **The host held only ciphertext.** @acme's 3 KB role brief is stored at ref `98af0b6fb05dfd088dd9af467e8990a2`. `GET /api/file?ref=…` returns 131,100 bytes: the IV and tag around one 128 KiB step. The first 16 bytes of its SHA-256 equal the ref, and there is no `%PDF` header to read.
+- **Both notes paid the same fee, to the speck.** A note is a fixed 256 bytes on chain, whatever it says.
+
+Two honest notes:
+- **Four of these hashes are not in our own records**: the browser's `admit`, seal, `confirm` and note. We found them by scanning Preview blocks 290,200 to 292,110 for calls on the room. Block 291,400 also holds an `admit` (`5efb2824002c91d10655ed5670de1abcf61d62024d6b189bc0c7a40b0d6c82d9`). That one is a hidden test seat we used to check sign-out and restore against a real member key, so the room has 26 members, not 25.
+- **Timing gives this match away again.** A new member joined a quiet room, and a match and two notes followed within about two hours. The file host also saw when each file was uploaded, and from which address, a moment before each `leaveNote`. Both are limits we already state: [L4](THREAT-MODEL.md#l4-small-rooms-and-timing) and [Attachments](THREAT-MODEL.md#attachments) in the threat model.
+
 
 ---
 
