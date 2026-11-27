@@ -1,5 +1,7 @@
 # Cleave
 
+[![CI](https://github.com/0xdopewilly/cleave/actions/workflows/ci.yml/badge.svg)](https://github.com/0xdopewilly/cleave/actions/workflows/ci.yml)
+
 *cleave (v.): to split apart; to cling together.*
 
 **Shoot your shot. If it isn't mutual, nobody ever knows.**
