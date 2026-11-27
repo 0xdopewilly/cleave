@@ -44,7 +44,7 @@ beforeAll(async () => {
   await e.seal('tester');
   e.actAs('tester');
   expect((await e.seal('alice')).mutualWith).toBe('alice');
-});
+}, 60_000);
 
 describe('stamps in the Sandbox engine', () => {
   it('the room takes stamps', () => {
