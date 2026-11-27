@@ -390,6 +390,25 @@ export function explain(e: unknown, circuit?: CircuitName): string {
   if (/proveTx rejected|ZKArtifactNotFound|not a contract key location/i.test(msg))
     return 'Your proof server could not prove this transaction. Reload the page and try again. If it fails again, check that Lace › Settings › Midnight › Proof server points to a running proof server (9.x).';
   if (/insufficient|not enough|dust|fee/i.test(msg)) return 'Your Lace wallet has no tDUST to pay fees yet. Generate tDUST in Lace, then try again.';
+  // The SDK wraps the wallet's failure as "<method> rejected the transaction" and keeps Lace's own words, redacted of
+  // payloads, on `cause`. Say which step failed in plain words, and quote Lace.
+  const step = /\b(balanceTx|submitTx)\b rejected/i.exec(msg)?.[1]?.toLowerCase();
+  if (step) {
+    let lace = '';
+    let laceCode = '';
+    for (let c: unknown = err?.cause, i = 0; c && i < 5; c = (c as { cause?: unknown }).cause, i++) {
+      const x = c as { code?: unknown; message?: unknown };
+      if (typeof x.code === 'string' && !laceCode) laceCode = x.code;
+      const m = typeof x.message === 'string' ? x.message.replace(/^[\w.]*(Error|Exception)\w*:\s*/, '').trim() : '';
+      if (m) lace = m;
+    }
+    const said = lace ? ` Lace said: “${lace.length > 160 ? `${lace.slice(0, 157)}…` : lace}”` : laceCode ? ` (Lace: ${laceCode})` : '';
+    if (laceCode === 'Rejected' || /reject|declin|cancel/i.test(lace))
+      return `You declined in Lace, or its window closed. Nothing was sent.${said}`;
+    if (step === 'balancetx')
+      return `Lace couldn’t add the fee, so nothing was sent. Open Lace, wait until it has finished syncing and shows tDUST, then try again.${said}`;
+    return `The network didn’t take the transaction, so nothing was recorded. Try again in a minute.${said}`;
+  }
   if (err?.code === 'Rejected') return `Lace rejected the transaction: ${raw || 'no reason given'}. Nothing was sent.`;
   return `${err?.code ? err.code + ': ' : ''}${raw}`;
 }

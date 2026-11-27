@@ -262,7 +262,7 @@ export function SealSheet({
             )}
             {phase === 'error' && (
               <motion.div key="err" className="sheet-done" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                <p className="sheet-done-big">The contract said no.</p>
+                <p className="sheet-done-big">Not sealed.</p>
                 <p className="mono sheet-err">{err}</p>
                 <button className="btn" onClick={onClose}>
                   Close
