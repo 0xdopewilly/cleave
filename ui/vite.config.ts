@@ -132,6 +132,9 @@ export default defineConfig({
     alias: {
       '@midnight-ntwrk/compact-runtime': nm('@midnight-ntwrk/compact-runtime'),
       '@midnightntwrk/onchain-runtime-v4': nm('@midnightntwrk/onchain-runtime-v4'),
+      // ../src/chat.ts and ../src/relay.ts sign and hash with these.
+      '@noble/curves': nm('@noble/curves'),
+      '@noble/hashes': nm('@noble/hashes'),
     },
   },
   build: {

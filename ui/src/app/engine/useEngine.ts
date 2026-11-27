@@ -72,6 +72,13 @@ export function useEngine(mode: EngineMode = 'sandbox'): { engine: Engine | null
       alive = false;
     };
   }, [mode]);
+  // Only the mode on screen keeps its network work going: Live's ledger polling and relay sockets stop in the Sandbox.
+  useEffect(() => {
+    for (const m of ['sandbox', 'live'] as const) {
+      const e = engines[m];
+      if (e) m === mode ? e.resume?.() : e.pause?.();
+    }
+  }, [mode, engines]);
   const engine = engines[mode] ?? null;
   const view = useSyncExternalStore(engine ? engine.subscribe : noopSub, engine ? engine.getView : () => idleViews[mode]);
   return { engine, view, error };

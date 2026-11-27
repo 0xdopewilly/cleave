@@ -2,15 +2,33 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react';
 import { EASE_OUT } from '../lib/motion';
 import { navigate } from '../lib/router';
-import deployment from '../../../deployments/preview.json';
 import './deck.css';
 
 // The pitch deck, in the site's Night palette and type. Arrow keys, swipe or
 // click to move between slides. `?print` lays every slide out as a 16:9 page
 // for the PDF export.
 
-const E2E = deployment.e2e?.steps ?? [];
-const short = (h: string) => `${h.slice(0, 8)}…${h.slice(-6)}`;
+const short = (h: string, tail = 6) => `${h.slice(0, 8)}…${h.slice(-tail)}`;
+
+/** The v2 open room on Preview. */
+const ROOM = '7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a';
+/** Test count, kept in step with the landing page (ui/src/landing/Midnight.tsx). */
+const TESTS = '246';
+const TEST_FILES = '12';
+
+// The v2 room's human match, then the in-place upgrade and the first stamp:
+// EVIDENCE.md, "A human match on v2" and "Stamps". Fees are the indexer's paidFees, in DUST.
+const RUN = [
+  { b: 290758, c: 'admit', what: 'A new member joins from a browser, through Lace', fee: '0.49', h: '28708c7b3a2b93c4747051d0d70ab742e834fad6e8689a9e1058088f05ada670' },
+  { b: 291528, c: 'signal', what: 'They seal for @acme. A résumé waits on their device.', fee: '0.29', h: '2ea51bd2a7349e5087eed327d61028079a630a451f6799dd22843bf246b8742a' },
+  { b: 292010, c: 'signal', what: '@acme seals back', fee: '0.29', h: 'cb8201175b195be56859b89a7ad657b9c2a30219bc0eccc77ac25389abdd98be' },
+  { b: 292014, c: 'respond', what: '@acme’s client answers the waiting envelope', fee: '0.26', h: '2b46214d869d88a1ebfe11c11a57eaf06b0a3e66ca8b2ffcd79f56958172fc16' },
+  { b: 292040, c: 'confirm', what: 'The browser records the match', fee: '0.33', h: '6ac88f02edeeaa5298c31c9962cd0897505352ae595bc4a2d4d783c4857c9098', m: true },
+  { b: 292051, c: 'leaveNote', what: 'The browser’s note, carrying its sealed résumé', fee: '0.26', h: 'f31cdb2bf823225f5d44ff08715539546006d17b4ff9c005d992f3e6bb4c6184' },
+  { b: 292098, c: 'leaveNote', what: '@acme’s note back, carrying a sealed role brief', fee: '0.26', h: '9b6c91c567207a1caf7c29364372c71f601395c223710ab9ca09c02948994e4f' },
+  { b: 293463, c: 'ContractUpdate', what: 'Maintenance update adds stamp. Same address.', fee: '0.92', h: '8b00268b30060a987a0ec2d4135be60e0c28a4e84c6503a35d0074a9e6af84f0' },
+  { b: 293509, c: 'stamp', what: '@acme stamps its role brief', fee: '0.26', h: '000a5ff01aa9cc4d446d41924454f0e08ecacbd7d6105c9e1a7a906d0dbd00ba', m: true },
+];
 
 /** The mark, large: a disc cut in half. Apart on the cover, closed and vermilion once it's mutual. */
 function Disc({ step }: { step: 'apart' | 'mutual' }) {
@@ -28,10 +46,11 @@ function Disc({ step }: { step: 'apart' | 'mutual' }) {
   );
 }
 
-function Slide({ n, kicker, children, night = false }: { n: number; kicker: string; children: ReactNode; night?: boolean }) {
+function Slide({ n, kicker, children, night = false, dense = false }: { n: number; kicker: string; children: ReactNode; night?: boolean; dense?: boolean }) {
   // `night` keeps its old name but now flips a slide to the Day palette, for rhythm against the dark deck.
+  // `dense` tightens the vertical rhythm for the slides that carry a table.
   return (
-    <section className={`dk-slide${night ? ' is-light' : ''}`}>
+    <section className={`dk-slide${night ? ' is-light' : ''}${dense ? ' is-dense' : ''}`}>
       <header className="dk-top">
         <span className="dk-brand">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
@@ -98,8 +117,8 @@ const SLIDES: ((n: number) => ReactNode)[] = [
         <em>One-sided interest must be unprovable.</em>
       </h2>
       <p className="dk-lead">
-        The only fair way to ask is in a way that can’t be heard unless the other person is already asking back. Cleave makes
-        unreturned interest invisible to everyone: the target, the operator, the chain and us.
+        The only fair way to ask is in a way that can’t be heard unless the other person is already asking back. In Cleave, a
+        one-sided ask leaves no trace for its target, the operator or us, each acting alone.
       </p>
     </Slide>
   ),
@@ -141,7 +160,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
         <li>
           <span className="mono">03</span>
           <strong>Match</strong>
-          <p>The second sealer answers H(2, sk·X, s) for each envelope X addressed to them. The first sealer’s client confirms, and H(5, s) is recorded.</p>
+          <p>The second sealer answers H(2, X, sk·X, s) for each envelope X addressed to them. The first sealer’s client confirms, and H(5, s) is recorded.</p>
         </li>
       </ol>
     </Slide>
@@ -186,63 +205,149 @@ const SLIDES: ((n: number) => ReactNode)[] = [
           <tr>
             <td>Never returned</td>
             <td>only you</td>
-            <td>never</td>
-            <td>never</td>
-            <td>never</td>
+            <td>not alone *</td>
+            <td>not readable</td>
+            <td>not readable</td>
+          </tr>
+          <tr>
+            <td>Which member acted</td>
+            <td>you</td>
+            <td>unknown</td>
+            <td className="mono">membership proof</td>
+            <td>unknown, except by timing</td>
           </tr>
         </tbody>
       </table>
-      <p className="label dk-note">Public by design: directory handles, which circuit ran, and when.</p>
+      <p className="label dk-note">
+        * A target acting alone learns a count, never who. With a second key or a helper, they can test a seal (L1 in the threat model). Timing is L4.
+      </p>
+    </Slide>
+  ),
+  (n) => (
+    <Slide n={n} kicker="What needs privacy" night dense>
+      <h2 className="dk-h is-sm">
+        Four things are private.
+        <br />
+        <em>The rest is public on purpose.</em>
+      </h2>
+      <table className="dk-table dk-why">
+        <colgroup>
+          <col style={{ width: '25%' }} />
+          <col style={{ width: '37.5%' }} />
+          <col style={{ width: '37.5%' }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th />
+            <th>Who can see it</th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Who you sealed for</td>
+            <td>Only you. The other person learns it only by sealing for you too.</td>
+            <td>Asking first is the risk. A one-sided ask must leave no trace, even for the person it was about.</td>
+          </tr>
+          <tr>
+            <td>Who matched with whom</td>
+            <td>Only the two of them. Anyone can see that a match happened.</td>
+            <td>A room can show it is alive without showing who is talking.</td>
+          </tr>
+          <tr>
+            <td>Notes, files and messages after a match</td>
+            <td>Only the pair. Outsiders see fixed-size ciphertext.</td>
+            <td>What comes next is between the two people.</td>
+          </tr>
+          <tr>
+            <td>A stamp of a file</td>
+            <td>Only the pair can tell who stamped which file. Anyone can see that someone in a match stamped something.</td>
+            <td>A record you choose to make, when deniable chat isn’t enough.</td>
+          </tr>
+          <tr className="is-public">
+            <td>Handles and profiles</td>
+            <td>Everyone in the room.</td>
+            <td>Public on purpose: you need someone to pick.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="label dk-note">
+        Also public: counts of members, seals and matches, and which circuit ran and when. No server holds a table of who sealed for whom.
+      </p>
     </Slide>
   ),
   (n) => (
     <Slide n={n} kicker="Built on Midnight">
-      <h2 className="dk-h">
-        Every rule, <em>in zero knowledge.</em>
+      <h2 className="dk-h is-sm">
+        Seven circuits.
+        <br />
+        <em>Every rule in zero knowledge.</em>
       </h2>
-      <div className="dk-grid">
+      <div className="dk-grid is-4">
         {[
           ['Jubjub in-circuit', 'ecMulGenerator / ecMul: authorship and answers are proven, not trusted'],
-          ['MerkleTree<10>', 'anonymous membership for sender and target'],
+          ['HistoricMerkleTree<10>', 'anonymous membership for sender and target; past roots stay valid'],
           ['Set nullifiers', '8 slots per member, one seal per pair'],
-          ['Map inbox · Set responses', 'stealth envelopes, pair-keyed answers'],
           ['Witnesses + disclose', 'keys, targets and one-time keys never leave the device'],
+          ['Map · Set', <>stealth envelopes, answers that name their envelope, match ids, notes and stamps at <span className="dk-nw">pair-only</span> indexes</>],
+          ['Domain tags 1–8', 'transientHash over field coordinates: inbox, answer, slot, pair, match, note, profile, stamp'],
+          ['Maintenance authority', <>stamp added to the live room in place: one ContractUpdate, same address, six keys <span className="dk-nw">byte-identical</span></>],
           ['Preview · Lace · indexer', 'real proofs on chain, ledger decoded in the browser'],
         ].map(([a, b]) => (
-          <div key={a} className="dk-cell">
+          <div key={a as string} className={`dk-cell${a === 'Maintenance authority' ? ' is-new' : ''}`}>
             <strong className="mono">{a}</strong>
             <p>{b}</p>
           </div>
         ))}
       </div>
+      <div className="dk-k mono">
+        {['admit', 'signal', 'respond', 'confirm', 'leaveNote', 'setProfile', 'stamp'].map((c) => (
+          <span key={c} className={c === 'stamp' ? 'is-m' : undefined}>
+            {c}
+          </span>
+        ))}
+        <span className="is-plain">
+          Compact 0.28 · proof server 9.0.2 · {TESTS} tests in {TEST_FILES} files
+        </span>
+      </div>
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="Proof on Preview" night>
-      <h2 className="dk-h">
-        A real match. <em>11 of 11 checks.</em>
+    <Slide n={n} kicker="Proof on Preview" night dense>
+      <h2 className="dk-h is-sm is-wide">
+        A human match on v2. <em>Then the first stamp.</em>
       </h2>
       <table className="dk-table dk-proof">
+        <thead>
+          <tr>
+            <th>Block</th>
+            <th>Call</th>
+            <th>What happened</th>
+            <th>Tx</th>
+            <th>DUST</th>
+          </tr>
+        </thead>
         <tbody>
-          {E2E.map((s) => (
-            <tr key={s.txHash}>
-              <td>{s.note}</td>
-              <td className="mono">{short(s.txHash)}</td>
-              <td className="mono">#{s.blockHeight.toLocaleString()}</td>
-              <td className="mono">{(s.provingMs / 1000).toFixed(1)} s proof</td>
+          {RUN.map((t) => (
+            <tr key={t.h}>
+              <td className="mono">#{t.b.toLocaleString('en-US')}</td>
+              <td className={`mono${t.m ? ' is-m' : ''}`}>{t.c}</td>
+              <td>{t.what}</td>
+              <td className="mono">{short(t.h)}</td>
+              <td className="mono">{t.fee}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="dk-lead dk-small">
-        One-sided gave no match. The target’s count went 0 → 1 and a bystander saw nothing. No new ledger value contains a member key.
-        A forged confirm was rejected: <span className="mono">“No such signal”</span>. Contract{' '}
-        <span className="mono">{short(deployment.contract.address)}</span>.
+        The human was the founder, @dappest, in a browser through Lace. @acme is a cast member run by our script. Nobody outside the project has
+        matched yet. All nine show SUCCESS on the Preview indexer; one command in EVIDENCE.md checks them.
       </p>
       <div className="dk-k mono">
-        <span>signal k14 · 24.7 MB</span>
-        <span>admit / respond / confirm k13 · 12.3 MB</span>
-        <span>~24 s to inclusion</span>
+        <span>room {short(ROOM, 4)}</span>
+        <span>admit · signal 24.6–24.7 MB</span>
+        <span>respond · confirm 4.2 MB</span>
+        <span>leaveNote · setProfile · stamp 2.1 MB</span>
       </div>
     </Slide>
   ),
@@ -254,7 +359,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
       <div className="dk-cols3">
         <div>
           <span className="label">Directory</span>
-          <p>A list of verified members. A half-disc marks who you sealed for, and only your device can see it.</p>
+          <p>Verified members with public profiles. A <span className="dk-nw">half-disc</span> marks who you sealed for, and only your device can see it.</p>
         </div>
         <div>
           <span className="label">Hold to seal</span>
@@ -265,8 +370,59 @@ const SLIDES: ((n: number) => ReactNode)[] = [
           <p>The two halves of the mark close on a spring and a vermilion seam floods the disc. Only the two of you see it.</p>
         </div>
       </div>
-      <p className="dk-kicker">
-        Sandbox: the compiled contract runs in your browser with no wallet. Live: Lace on Preview.
+      <div className="dk-band">
+        <span className="label">No wallet where none is needed</span>
+        <div className="dk-band-cols">
+          <p>
+            <strong>No wallet, no DUST:</strong> browsing a room, the Sandbox (the whole contract in your browser), conversations, and checking a
+            stamp.
+          </p>
+          <p>
+            <strong>A wallet only writes:</strong> join, seal, leave a note, stamp. Your member key is not your wallet; Lace only proves and pays the
+            fee.
+          </p>
+          <p>
+            <strong>Next:</strong> the room pays its members’ fees, so they need no NIGHT or DUST. Then proofs in the browser.
+          </p>
+        </div>
+      </div>
+    </Slide>
+  ),
+  (n) => (
+    <Slide n={n} kicker="After a match">
+      <h2 className="dk-h">
+        What comes next
+        <br />
+        <em>is between the two of you.</em>
+      </h2>
+      <ol className="dk-steps">
+        <li>
+          <span className="mono">04 · 05 · on chain</span>
+          <strong>Note</strong>
+          <p>
+            One sealed note each, at an index only the pair can compute. It can carry one PDF or Word file up to 2{'\u00a0'}MB, such as a résumé,
+            sealed for the pair.
+          </p>
+        </li>
+        <li>
+          <span className="mono">06 · off chain</span>
+          <strong>Talk</strong>
+          <p>
+            End-to-end encrypted conversations, as long as you like, carried by public Nostr relays. Free: no wallet, no DUST, no Lace approval.
+            Deniable on purpose.
+          </p>
+        </li>
+        <li>
+          <span className="mono">07 · on chain · opt-in</span>
+          <strong>Stamp</strong>
+          <p>
+            Stamp on chain, for when deniable isn’t enough: an offer letter, a signed agreement. Not deniable. Only the pair can check who stamped
+            which file.
+          </p>
+        </li>
+      </ol>
+      <p className="label dk-note">
+        Outsiders see fixed-size ciphertext, and that someone in a match stamped something. Not who, and not which file.
       </p>
     </Slide>
   ),
@@ -275,41 +431,69 @@ const SLIDES: ((n: number) => ReactNode)[] = [
       <h2 className="dk-h">
         Sold to the <em>room, not the person.</em>
       </h2>
-      <div className="dk-cols3">
+      <div className="dk-plans">
         <div>
-          <span className="label">Operators</span>
-          <p>Recruiter networks, founder communities, alumni groups and deal clubs run a room and admit verified members.</p>
+          <span className="label">Trial</span>
+          <strong className="dk-price">Free</strong>
+          <p>One room up to 50 members, fees covered. For trying it out: a room this small leaks through timing.</p>
         </div>
         <div>
-          <span className="label">Pricing</span>
-          <p>Per room, per seat per month. Placement fees on mutuals in hiring rooms. Members never pay to ask.</p>
+          <span className="label">Community</span>
+          <strong className="dk-price">
+            $49 <small>a month</small>
+          </strong>
+          <p>Up to 1,024 members, the contract’s limit. Paid by the community.</p>
         </div>
         <div>
-          <span className="label">Wedge</span>
-          <p>Passive candidates, the hires recruiters most want and can never reach without leaking.</p>
+          <span className="label">Event</span>
+          <strong className="dk-price">
+            $299 <small>per event</small>
+          </strong>
+          <p>Up to 1,024 people, open 30 days. Paid by the organiser or a sponsor.</p>
         </div>
+        <div className="is-good">
+          <span className="label">Hiring</span>
+          <strong className="dk-price">
+            $100 <small>per mutual match</small>
+          </strong>
+          <p>The first 3 are free, and an operator pays at most $1,000 a month. Paid by the employer or talent network.</p>
+        </div>
+      </div>
+      <div className="dk-band-cols dk-facts">
+        <p>
+          <strong>Members never pay.</strong> A payment would tie a card or a wallet to a seat.
+        </p>
+        <p>
+          <strong>No token.</strong> Operators pay in dollars. The room’s price covers its members’ fees.
+        </p>
+        <p>
+          <strong>Untested prices.</strong> Pilots are free until sponsored fees work and Cleave is on mainnet.
+        </p>
       </div>
     </Slide>
   ),
   (n) => (
-    <Slide n={n} kicker="Next">
+    <Slide n={n} kicker="Next 90 days">
       <h2 className="dk-h">
-        What’s next, <em>plainly.</em>
+        Next 90 days, <em>plainly.</em>
       </h2>
       <ul className="dk-list">
         <li>
-          <strong>Encrypted channel after a match</strong>, opened with the shared point s.
+          <strong>December:</strong> the Wave 3 submission, three pilots (team formation, hiring, a standing room) and sponsored fees on Preview.
         </li>
         <li>
-          <strong>Credential self-admission</strong>: prove an email domain or a signed attestation instead of trusting an operator.
+          <strong>December to January:</strong> an operator console to open private rooms, admit members and bill from{' '}
+          <span className="mono">matchCount</span>. Then joining by credential, such as an email domain.
         </li>
         <li>
-          <strong>Stable hashing</strong>: move from transientHash to persistentHash over field encodings, to survive upgrades.
+          <strong>By the end of February:</strong> one hiring room on mainnet with sponsored fees, run by a named operator.
         </li>
         <li>
-          <strong>Batching</strong>, to blur timing correlation between an envelope and its answer.
+          <strong>Build Club:</strong> we intend to apply to Midnight’s Build Club for its next cohort, to take Cleave from Preview to a first paying
+          hiring room.
         </li>
       </ul>
+      <p className="label dk-note">Not proven yet: that operators want rooms, that anyone will pay, and that members will set up a wallet.</p>
     </Slide>
   ),
   (n) => (
@@ -321,9 +505,11 @@ const SLIDES: ((n: number) => ReactNode)[] = [
         <div className="dk-cover-side">
           <Disc step="mutual" />
           <p className="mono dk-links">
+            cleave-midnight.vercel.app
+            <br />
             github.com/0xdopewilly/cleave
             <br />
-            contract {short(deployment.contract.address)} · Midnight Preview
+            room {short(ROOM, 4)} · Midnight Preview
           </p>
         </div>
       </div>

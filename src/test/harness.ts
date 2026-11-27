@@ -23,7 +23,7 @@ import { encodeProfile, type Profile } from '../profile.js';
 import { collectPublicBytes, Sim } from './sim.js';
 
 export type CleaveSim = Sim<Contract<CleavePrivateState>, CleavePrivateState, Ledger>;
-export type Circuit = 'signal' | 'respond' | 'confirm' | 'leaveNote' | 'setProfile';
+export type Circuit = 'signal' | 'respond' | 'confirm' | 'leaveNote' | 'setProfile' | 'stamp';
 
 export interface Member {
   readonly name: string;

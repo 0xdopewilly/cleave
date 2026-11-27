@@ -1,6 +1,6 @@
 # Cleave threat model
 
-This covers contract v2 ([`contract/cleave.compact`](contract/cleave.compact), `version = 2`) and the client in [`src/cleave.ts`](src/cleave.ts). Files attached to notes, and the host that stores them, are covered under [Attachments](#attachments).
+This covers contract v2 ([`contract/cleave.compact`](contract/cleave.compact), `version = 2`) and the client in [`src/cleave.ts`](src/cleave.ts). Files attached to notes, and the host that stores them, are covered under [Attachments](#attachments). Messages between matched members, which travel off chain over public Nostr relays, are covered under [Conversations](#conversations).
 
 > **Status.** v2 is live on Preview: the open room `7e1651b9…393a` ([EVIDENCE.md](EVIDENCE.md#v2-on-preview)). The older rooms (`84310b58…472a` and `55560cdc…8a90`) run **v1**, which has the bugs listed in [What we found](#what-we-found-in-our-own-v1-and-fixed-in-v2). Do not use the v1 rooms for anything real.
 
@@ -25,6 +25,7 @@ Notation: `skX` is member X's secret scalar, `pkX = skX·G`, and `s = skA·pkB =
 | 5 | **Note contents** (text, contact and any attached file) | Written for one person. A file such as a resume can name you outright. |
 | 6 | **Directory and profiles** | A handle and profile should belong to the key it lists. |
 | 7 | **Room availability** | People should be able to join, seal and confirm. |
+| 8 | **Conversations**: the messages a matched pair sends after the notes, and who wrote each | Written for one person. Unlike a note, there can be as many as the pair likes. |
 
 ---
 
@@ -64,6 +65,7 @@ This is anyone reading the chain, including the indexer that serves our app.
   | `respond` | the caller's pair nullifier, 4 answers |
   | `confirm` | the caller's pair nullifier, the inbox tag of the caller's envelope, the other side's answer tag, the match id |
   | `leaveNote` | the match id, the note index `H(6, s, author)`, and 256 bytes of ciphertext |
+  | `stamp` | the match id, the stamp index `H(8, s, author, d)`, and a fixed 256-byte marker that is the same for every stamp |
 
 - The public counters: `memberCount`, `signalCount` and `matchCount`.
 - **Links between transactions.** A `respond` shares its pair nullifier with the `signal` it serves. A `confirm` shares values with the two seals that made the match. So an outsider can tell that seal X and seal Y are the two halves of one match, and which one belongs to the confirmer. Our live client sends a burst of `respond` transactions right after a seal, which also groups one member's seals together. See [L3](#l3-transactions-link-to-each-other).
@@ -72,6 +74,7 @@ This is anyone reading the chain, including the indexer that serves our app.
 - Compute who sealed for whom. Every tag, nullifier, answer and match id needs `sk`, `e` or `s`.
 - Read a note. Notes are AES-256-GCM under `HKDF-SHA256(s, salt "cleave:note:v2", info = author key)`. They are always 256 bytes, so neither the length of the text nor whether a file is attached shows.
 - Learn what a client is interested in from its queries. The client downloads the whole contract state and scans it locally. The indexer still sees the client's IP address and when it reads.
+  The exception is dating a stamp on request. **Ask the indexer for the block** in the app, and `npm run stamp -- --verify` without `--no-date`, read past states, and those reads converge on the stamp's block. That shows the indexer which stamp, and so which match, the client is checking. By default the app dates a stamp only from what it has seen itself: the block of your own stamp transaction, or the poll in which a stamp you can recognise appeared.
 
 ### 3. A malicious member
 
@@ -113,6 +116,8 @@ This is whoever holds the room's admin secret.
 - Overwrite an admitted member's profile. In v2, `admit` refuses a key already in the room (`"Key already in the room"`). v1 allowed it.
 - Remove a member. No circuit removes one, so an operator also cannot ban an abuser ([L6](#l6-operator-trust-and-no-removal)).
 
+**The deployer** also holds the contract's maintenance key (one key, threshold 1). It is not the room admin secret. With it the deployer can insert, replace or remove any circuit's verifier key. We used it once, to add `stamp` to the live v2 room. Every use is a public `ContractUpdate` transaction that raises the contract's maintenance counter, now 1. See [Stamps](#stamps).
+
 **The open demo room:** its admin secret is `SHA-256("cleave:open-room:v2")`. It is public on purpose ([`src/room-public.ts`](src/room-public.ts)), so in that room **everyone is the operator**. The v1 open room used `"mutual:open-room:v1"`.
 
 **The demo cast:** one operator holds every cast member's key (in `.env.preview`, which is not in the repo). The cast's seed story is published in `ROOM_SEEDS` on purpose, so you can check the app against it. The cast is fictional.
@@ -152,7 +157,7 @@ This includes a malicious extension, script injection on our site, a bad depende
 
 **Can:**
 - Read local storage. It holds the secret key in hex, the target and one-time key of every seal you made, and your note drafts, all in plain text. The **Back up key** file holds the same data. A file attached to a draft is on the device unencrypted too.
-- So they can see every seal you made, including one-sided ones. They can act as you and read your notes.
+- So they can see every seal you made, including one-sided ones. They can act as you, read your notes, and read and write your conversations.
 - Even `sk` alone is enough to rebuild your seal list: check `H(4, sk, pkX)` against `spent` for every member X.
 
 **Cannot be stopped after the fact.** The contract has no key rotation and no revocation. See [L7](#l7-keys-lost-or-stolen).
@@ -288,9 +293,9 @@ In a closed room the operator decides who is in. They can admit extra keys ([L1]
 
 ### L7. Keys lost or stolen
 
-- **Lost key.** You cannot scan your inbox, confirm or read your notes. Your handle and seat cannot be reused. Nobody can recover them.
+- **Lost key.** You cannot scan your inbox, confirm, or read your notes and conversations. Your handle and seat cannot be reused. Nobody can recover them.
 - **Old backup.** A backup made before a seal lacks that seal's one-time key. You can still answer the other side, because `respond` needs only `sk`. But you cannot confirm on your own envelope. The SDK does not rebuild the seal list from `sk` yet.
-- **Stolen key.** It reveals your whole seal list and lets the thief act as you. It cannot be revoked.
+- **Stolen key.** It reveals your whole seal list and lets the thief act as you. It also opens every conversation of yours still on the relays ([Conversations](#conversations)). It cannot be revoked.
 
 ### L8. Profiles and notes are public-chain data
 
@@ -375,6 +380,119 @@ Anyone can upload bytes of a valid size, so the host serves them only as a downl
 - **Orphaned uploads.** If the `leaveNote` transaction fails after the upload, the sealed file stays on the host until it expires. No note points to it, and nobody can read it.
 - **The ref is 128 bits.** Replacing a stored file with another under the same ref needs a second preimage, about 2^128 work. Only an author could gain from a collision (about 2^64 work), and only to swap their own file for another of their own after sending it.
 
+## Conversations
+
+After a match, each side can leave one note on chain. To keep talking, the two members can send each other as many messages as they like. Messages never touch the chain. They travel as signed events on public Nostr relays, so sending one costs no DUST and needs no Lace approval, only the member key already in the browser. The chain proves the match and gives the pair its secret `s`; the relays only carry ciphertext. The client code is in [`src/chat.ts`](src/chat.ts) and [`src/relay.ts`](src/relay.ts).
+
+### How a message is sealed
+
+```
+ikm        = s as 64 bytes (x ‖ y, 32 bytes big-endian each), as for notes and files
+relay key  = HKDF-SHA256(ikm, salt "cleave:chat:v1", info "relay key", 48 bytes) mod (n − 1) + 1, on secp256k1
+msg key    = HKDF-SHA256(ikm, salt "cleave:chat:v1", info "message key" ‖ author's public key), AES-256-GCM
+event      = Nostr kind 30078, pubkey = the relay key's x-only public key, tags [["d", 16 random bytes]],
+             created_at = the send time in seconds, id and BIP-340 signature as NIP-01 defines them
+content    = base64(12-byte IV ‖ AES-256-GCM(msg key, plaintext, AAD = "cleave:chat:v1|" ‖ d))
+plaintext  = version, seq, send time in ms, flags, text, and a file's kind, size and ref if one is attached,
+             then zeros up to a multiple of 256 bytes
+```
+
+- `s` is the pair secret the notes and files use, under its own salt, so a message key is never a note or file key.
+- **One relay key per pair, shared by both members.** Every event in a thread is signed with the same key, whichever member wrote it.
+- **One message key per author.** Each side seals with its own key. The reader tries the other side's key first, then its own.
+- **`seq` counts each author's messages in the pair from 1.** A new message takes one more than the highest of the author's own in the thread, so the count carries on when a key is restored on another device. Because the other member can write a message that opens as yours ([Deniability](#deniability)), the number is a hint: the app ignores one of yours more than 1,000 above the one before it, and refuses any number above 16,777,215, so a planted number can't stop you sending. It also keeps the highest number it has used, so a message of yours removed from the relays never has its number reused.
+- A message holds up to 2,000 characters and at most 6,000 bytes of UTF-8. It can carry one file, sealed and uploaded exactly as a note's file is ([Attachments](#attachments)).
+
+### Who reads a thread
+
+The app derives a pair's keys, and asks the relays for its thread, only for mutual pairs: a match is recorded and you sealed for them (`isMutual`). It sends only to those pairs. So the double blind still holds: a message to someone who isn't a match is never read by their app.
+
+Every member can compute `s` with every other member, so a modified client could write to a pair's thread before any match. The other member's honest app doesn't look there. A modified app on their side could, so a message written before a match can tell them you were interested. The honest app never writes one.
+
+### What anyone sees
+
+The relays are public: anyone can ask them for every kind-30078 event. Cleave's events have a recognisable shape (one 32-hex `d` tag, content that decodes to 28 + 256·k bytes), so this is world-readable for as long as the relays keep the events, not only visible to the people who run them:
+
+- **One public key per pair, the same for both members.** Anyone can group a thread's messages and count them.
+- **When each message was sent**, to the second.
+- **Each message's size, in 256-byte steps.** Up to 240 bytes of text, or 221 with a file, fit in the first step, so short messages all look the same size.
+
+Matched against `confirm` times on chain ([L4](#l4-small-rooms-and-timing)), this can point at specific matches in a quiet room. There is no forward secrecy ([Limits](#limits-1)), so a key that leaks later opens all of it.
+
+### What a relay sees
+
+A relay sees all of the above, and also:
+
+- **When each message reached it.**
+- **Each client's IP address, the thread keys it asks for, and which connection published each message.** The app reads a member's threads over one connection per relay, one request per thread, each under a fresh random subscription id (new for every request, every relay and every reconnect, so ids don't link sessions or relays). The threads still share the connection, so a relay sees which threads belong to one member and ties them to that member's IP address. The two members of a pair each ask for the same key, so a relay also learns which two addresses share a thread. And a message arrives over its author's own connection, so **the relay that receives it can tell which of the two members' connections wrote it.** The shared key hides authorship only from people who read the stored events later.
+
+### What a relay can't do
+
+- **Tell who is in the pair.** The relay key comes from `s` through HKDF. Nothing ties it to a member key, a handle, the room or the match id on chain. The one link is timing: in a quiet room, a new thread that starts moments after a `confirm` points at that match ([L4](#l4-small-rooms-and-timing)).
+- **Read anything in a message.** The text, a file's ref, kind and size, and the message number are all inside the ciphertext.
+- **Forge or change a message.** See Integrity below.
+- **Keep the app busy.** Checking a signature is the expensive part (a few milliseconds). A relay that sends 20 events that fail the checks on one connection is cut off for ten minutes, and a repeat of an event whose signature already failed is refused without a second check. A relay that answers and hangs up is redialed with backoff (1, 2, 4, 8, 16, then every 30 s), not every second; only a connection that stayed up 30 s resets it.
+
+### Integrity
+
+- Only the two members can write to a thread: nobody else can sign with its key.
+- Every event's id is the hash of its contents (NIP-01), and its signature is checked against the pair's key (BIP-340). The client drops any event that fails, before decrypting.
+- The ciphertext is AES-256-GCM, and its additional data binds it to the event's `d` tag, so it can't be moved into another event. The send time inside must match the event's `created_at` to the second, and must fall between 2024 and a day ahead of the reader's clock.
+- **A relay can withhold, delay or drop messages. It can't forge or alter one.** Each message goes to five relays, and the app reads from all five and keeps one copy per event id. So a message is hidden only if every relay withholds it. A long history is read in pages: when a relay returns a full-looking page, the app asks for the one before it (`until`), up to ten more pages, so one relay's cap doesn't hide old messages.
+- **Gaps show.** Because `seq` counts each author's messages from 1, the reader's app says how many messages are missing: "2 messages from @acme are missing from the relays." The same `seq` sent from two devices is kept, and not counted as missing. The app also keeps, per thread, the highest number it has seen from each side, so a message seen once on this device that later disappears (dropped by every relay, or replaced by your match) counts as missing too. A message held back before this device ever saw a later one still shows nothing.
+- **The relays stay checked.** A relay that stops answering is probed after a minute of silence and reconnected if the probe goes unanswered; one that ends a subscription (`CLOSED`) is asked again with backoff and counts as down meanwhile, so the relay count in the app doesn't overstate what is carrying the thread. Sending while a relay waits out its backoff, or coming back online, reconnects at once.
+- Anything that fails a check is dropped without a word. A malformed event never reaches the interface as an error.
+
+### Deniability
+
+Both members can derive both message keys and the relay key. So either of them could have written any message in the thread, in either direction. "You" and "them" in the app are labels for the honest case, not proof: your match could write a message that your app shows as yours. To anyone else, a message proves at most that one of the two wrote it.
+
+The same keys let either member **replace or delete any message in the thread, theirs or yours.** Kind 30078 is replaceable per `(pubkey, kind, d)`, so a later event under a message's `d` tag replaces it on every relay that accepts it, and a NIP-09 deletion signed with the relay key asks relays to drop it. The app drops the replacement (it doesn't open), so the message is simply gone. Someone could write something and remove it later. The app keeps no copy of messages, but it remembers the highest message number seen from each side, so on this device a removed message shows as missing instead of vanishing silently. Kind 30078 stays because threads already exist under it on the live room.
+
+Notes are different. The contract writes a note only at its author's own index, `H(6, s, author)`, so within the pair a note's author is certain.
+
+### Limits
+
+- **No forward secrecy.** The keys come from the two member keys and never change. Anyone who gets either member's `sk`, from the device or a **Back up key** file, can derive the keys of every thread that member has and read every message still on the relays, past and future. There is no ratchet. The same holds for notes and files ([L7](#l7-keys-lost-or-stolen)).
+- **Retention is up to the relays.** They are public services run by others, and none of them promises to keep an event, or to delete one. A message lasts as long as one of the five keeps it, or until your match replaces or deletes it ([Deniability](#deniability)). Cleave runs no relay and stores no message. The app keeps no copy either: it reads each thread from the relays when it opens. In local storage it keeps only, per thread and under the first 16 hex characters of the thread's key: the send time of the newest message from them read on this device, this device's clock when it was read (so a message that arrives later counts as unread even if it claims an older time), and the highest message number seen from each side. So unread counts and gaps survive a reload. Sign out removes it.
+- **No edit or delete in the app.** It offers neither. Either member can still replace or delete messages on the relays with the shared key, as above.
+- **History is paged, up to a point.** Each relay is asked for up to 1,000 events per thread, then for older pages while a page comes back full, up to 11,000 events per thread per relay. Beyond that the oldest messages may not load.
+- **One connection reads and publishes.** A relay that receives a message can tie it to your IP address and to the other threads on that connection ([What a relay sees](#what-a-relay-sees)). Publishing over a separate connection per pair, with random delays, would hide which member wrote it from the relay too; the app doesn't do that yet.
+- **Timing and IP addresses.** See [What a relay sees](#what-a-relay-sees). If that matters, use a VPN or Tor.
+- **Files in a conversation.** A file is sealed for the pair and uploaded to the file host moments before its message is published, so everything under [Attachments](#attachments) applies, with a relay in place of the chain: a party that runs the host and watches a relay can link the uploader's IP address to the thread's key. The file's ref, kind and size go inside the encrypted message, not on chain. The host and the relays can't swap the file, because the reader checks the blob against the ref in the message. But because of [deniability](#deniability), your match could send a message labelled as yours that points at a file of theirs. A note's file can't be relabelled that way.
+- **The Sandbox** uses a relay in memory, in the tab, with the same events, signatures and encryption. Nothing leaves the browser.
+
+## Stamps
+
+A stamp is the opposite of a chat message. Chat is deniable: both members can derive both message keys, so a thread proves nothing to anyone else. A stamp is a permanent, dated record on Midnight that one member of a match had a file with a given SHA-256, and chose to record it for that match. It is opt-in, one file at a time.
+
+**What anyone sees.** A `stamp` transaction shows:
+- that the `stamp` entry point was called;
+- the pair's match id `H(5, s)`, because the circuit checks the match is on the ledger, as `leaveNote` does;
+- the stamp index `H(8, s, author, SHA-256(file))`;
+- a fixed marker that is the same for every stamp;
+- the block, and the wallet that paid the fee.
+
+So an outsider can tell which match a stamp belongs to, count a match's stamps and see when each was made. Stamps by the same pair link to each other, and to that match's `confirm` and notes ([L3](#l3-transactions-link-to-each-other)). If a match id is known to belong to particular people, as with the human match we publish in EVIDENCE.md, its stamps can be attributed to that pair, though not to one side of it.
+
+**What nobody else sees.** Nobody outside the pair sees the file, its digest, or which of the two members stamped. Without `s` and the file, nobody can connect a stamp index to anything. A test checks that the transaction's public transcript holds exactly the match id, the index and the marker.
+
+**Who can check.** Only the two members. The other side recomputes the index from `s`, the author's public key and SHA-256 of the file they hold, and looks it up.
+
+**Who can make one.** Only the author. The contract writes at `H(8, s, publicKey(caller), d)`, so nobody can stamp under someone else's key. A note is the same, so within the pair the author of a note is certain too.
+
+**Not deniable.** Within the pair, a stamp can't be denied: only the author's key could have written that index. It can also be shown to someone else. If the other member reveals `s`, a third party can recompute the index and find it on chain. But `s` also opens the pair's notes, so revealing it gives away more than the stamp.
+
+**Stamped is not sent.** A stamp proves that the author had a file with that digest at that block and recorded it for the match. It does not prove the file was sent, received or read, or who wrote it. Either member can stamp any file, including one they received.
+
+**Permanence depends on the deployer.** The room gained `stamp` after deployment, through the contract's maintenance authority: one signing key, threshold 1, held by the deployer (us). This is not the room admin secret, which is public for the open room. The same key can insert, replace or remove any circuit's verifier key. So the deployer could:
+- add a circuit that overwrites or erases entries in `notes`. Stamp indices are public map keys, so erasing one needs no secret;
+- remove a circuit, which breaks it for every client.
+
+The deployer cannot write a stamp in a real member's name, because computing the index needs that pair's secret. It also can't read notes, and it already holds every cast member's key. Every maintenance action is a public `ContractUpdate` transaction and raises the contract's maintenance counter. The counter is now 1: that was the stamp insert. `npm run stamp -- --verify` prints the counter and checks the on-chain `stamp` key against the build.
+
+So a stamp is permanent as long as the deployer's key is not used against it. Making that unconditional would mean handing the authority to a key nobody controls (`submitReplaceAuthorityTx`), which would also end all upgrades. We have not done that.
+
 ---
 
 ## Where each piece of data lives
@@ -393,7 +511,11 @@ Anyone can upload bytes of a valid size, so the host serves them only as a downl
 | Answers `H(2, X, sk·X, s)` | | ✓ (`responses`) | meaning: pair only | Except [L1](#l1-a-second-key-or-a-helper-can-test-a-seal) |
 | Match id `H(5, s)` | | ✓ (`matches`) | who: pair only | Outsiders see that a match happened, and which seals ([L3](#l3-transactions-link-to-each-other)) |
 | Note | | 256 bytes of ciphertext (`notes`) | ✓ | Fixed size, write-once |
+| Stamp of a file, if you make one | the file and its SHA-256 | the match id, the stamp index and a fixed marker (`notes`) | who stamped which file: pair only | Permanent, dated by its block, not deniable ([Stamps](#stamps)) |
 | Attached file, after you send | | | its ref, kind and size, inside the note | The file itself is padded ciphertext on the file host for 90 days ([Attachments](#attachments)) |
+| Messages, after a match | | | | Off chain: padded ciphertext on five public Nostr relays, signed with a key the pair shares, for as long as the relays keep it ([Conversations](#conversations)) |
+| File sent in a message | | | | Its ref, kind and size are inside the message. The file is padded ciphertext on the file host for 90 days |
+| When you last read each conversation | ✓ (local storage) | | | Two times and two message numbers per thread, never a message |
 | Your admirer count | computed on device | | | From public data plus your `sk` |
 | Counters | | ✓ | | `memberCount`, `signalCount`, `matchCount` |
 | Member-tree roots in each `signal` | | ✓ | | Shared by every proof made at that time |

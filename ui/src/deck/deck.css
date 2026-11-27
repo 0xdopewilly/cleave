@@ -242,6 +242,11 @@ html:has(.dk:not(.dk-print)) {
   font-size: 1.08em;
   line-height: 1.45;
   color: var(--fg-2);
+  text-wrap: pretty;
+}
+
+.dk-nw {
+  white-space: nowrap;
 }
 
 .dk-cell strong {
@@ -322,6 +327,7 @@ html:has(.dk:not(.dk-print)) {
   font-size: 1.02em;
   color: var(--fg-2);
   line-height: 1.45;
+  text-wrap: pretty;
 }
 
 .dk-table {
@@ -427,9 +433,156 @@ html:has(.dk:not(.dk-print)) {
 }
 
 .dk-lead .mono,
-.dk-cols3 .mono {
+.dk-cols3 .mono,
+.dk-list .mono {
   font-size: 0.84em;
   color: var(--fg);
+}
+
+/* ---------- dense slides: a smaller heading, a tighter rhythm ---------- */
+
+.dk-slide.is-dense .dk-body {
+  gap: clamp(14px, 2.4vh, 26px);
+}
+
+.dk-h.is-sm {
+  font-size: 3em;
+  max-width: 28ch;
+}
+.dk-h.is-wide {
+  max-width: none;
+}
+
+.dk-grid.is-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dk-cell.is-new {
+  border-color: color-mix(in oklab, var(--accent) 50%, transparent);
+}
+.dk-cell.is-new strong {
+  color: var(--accent);
+}
+
+.dk-k span.is-m {
+  color: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 50%, transparent);
+}
+.dk-k span.is-plain {
+  border-color: transparent;
+  color: var(--fg-3);
+}
+
+/* What needs privacy: three text columns. */
+.dk-why {
+  table-layout: fixed;
+}
+.dk-why td {
+  font-size: 0.94em;
+  line-height: 1.4;
+  padding: 12px 16px;
+  vertical-align: top;
+}
+.dk-why tr.is-public td {
+  background: var(--bg-sunken);
+}
+
+/* Proof on Preview: nine rows. */
+.dk-proof th,
+.dk-proof td {
+  padding: 8px 16px;
+  white-space: nowrap;
+}
+.dk-proof td {
+  font-size: 0.92em;
+}
+.dk-proof td.mono {
+  font-size: 0.8em;
+}
+.dk-proof td:first-child {
+  color: var(--fg-2);
+}
+.dk-proof td:nth-child(3) {
+  color: var(--fg);
+  white-space: normal;
+  width: 100%;
+}
+.dk-proof td.is-m {
+  font-weight: 400;
+}
+
+/* A strip under the cards: a label, then three short columns. */
+.dk-band {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid color-mix(in oklab, var(--accent) 55%, transparent);
+  border-radius: 16px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.dk-band .label {
+  color: var(--accent);
+}
+.dk-band-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+.dk-band-cols p {
+  font-size: 1em;
+  line-height: 1.45;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+.dk-band-cols strong {
+  color: var(--fg);
+  font-weight: 500;
+}
+.dk-facts {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+/* Pricing: four plans. */
+.dk-plans {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.dk-plans > div {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 20px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.dk-plans > div.is-good {
+  border-color: color-mix(in oklab, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.dk-plans > div.is-good .label {
+  color: var(--accent);
+}
+.dk-price {
+  font-family: var(--display);
+  font-size: 2.3em;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+.dk-price small {
+  font-family: var(--sans);
+  font-size: 0.4em;
+  letter-spacing: 0;
+  color: var(--fg-3);
+}
+.dk-plans p {
+  font-size: 1em;
+  line-height: 1.45;
+  color: var(--fg-2);
 }
 
 /* ---------- navigation ---------- */
@@ -545,8 +698,21 @@ html:has(.dk:not(.dk-print)) {
   .dk-cols3,
   .dk-cols2,
   .dk-grid,
-  .dk-steps {
+  .dk-grid.is-4,
+  .dk-steps,
+  .dk-plans,
+  .dk-band-cols {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .dk-h.is-sm {
+    font-size: 2.2em;
+  }
+  .dk-why {
+    table-layout: auto;
+  }
+  .dk-why td {
+    white-space: normal;
+    min-width: 200px;
   }
   .dk-top {
     grid-template-columns: 1fr auto;

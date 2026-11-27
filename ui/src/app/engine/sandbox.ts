@@ -17,9 +17,13 @@ import { encodeProfile, profileProblems, type Profile } from '../../../../src/pr
 import { noteProblems, pairNotes, sealNote, type Note } from '../../../../src/note';
 import { MemoryFileHost, openFile, sealFile, toAttachment, type Attachment, type FileRef } from '../../../../src/file';
 import { ROOM_CAST, ROOM_NOTES, ROOM_SEEDS } from '../../../../src/room-public';
+import { chatKeys, chatProblems, sealChat, type ChatKeys } from '../../../../src/chat';
+import { MemoryBus, MemoryTransport } from '../../../../src/relay';
+import { fileDigest, hasStampCircuit, isStampHex, pairStamps, prepareStamp, stampArgs, stampKeyHex, stampProblem } from '../../../../src/stamp';
 import { Sim } from '../../../../src/test/sim';
 import { KeyCache, fastLedger, snapshot, type Snap, type SnapPart } from './keycache';
-import type { CircuitName, DirectoryRow, Engine, EngineView, FeedItem, PairInfo, Person, SealStage } from './types';
+import { ChatBook, emptyThread, memorySeen } from './chatbook';
+import type { ChatThread, CircuitName, DirectoryRow, Engine, EngineView, FeedItem, PairInfo, Person, SealStage, StampMark, StampStatus } from './types';
 
 type CleaveSim = Sim<Contract<CleavePrivateState>, CleavePrivateState, Ledger>;
 
@@ -39,6 +43,7 @@ const WRITES: Record<CircuitName, readonly SnapPart[]> = {
   respond: ['responses'],
   confirm: ['matches', 'counts'],
   leaveNote: ['notes'],
+  stamp: ['notes'],
 };
 
 /** Members that exist for testing and stay out of the directory. */
@@ -48,6 +53,39 @@ const ADMIRERS = ['acme', 'quietledger'];
 const ADMIRER_DELAYS = [2600, 7800];
 /** How long a cast member takes to post their note after a match with you. */
 const REPLY_MS = 3200;
+/** How long a cast member takes to answer a message: 1.5 to 3 s. */
+const CHAT_REPLY_MS = [1500, 3000] as const;
+/** Cast answers per conversation per page load. After that they let you talk. */
+const CHAT_REPLIES_MAX = 2;
+const HOUR = 3_600_000;
+
+/**
+ * Conversations the seeded matches already had, after their notes: real messages, sealed with each
+ * pair's key and stored on the in-tab relay when the room starts. `ago` is how long before now.
+ */
+const SEED_CHATS: readonly { from: string; to: string; ago: number; text: string; brief?: boolean }[] = [
+  { from: 'bob', to: 'carol', ago: 23 * HOUR, text: 'Thursday at 4pm works. Lisbon and Dublin share a clock, so no time zone maths for once.' },
+  { from: 'carol', to: 'bob', ago: 22.6 * HOUR, text: 'Good. Could you bring the reveal flow as it is today? Rough is fine. I’d rather see the real thing than a cleaned-up version.' },
+  { from: 'bob', to: 'carol', ago: 3.8 * HOUR, text: 'Will do. Two screens and the error state.\nFair warning: I wrote the error copy myself.' },
+  { from: 'quietledger', to: 'paolo', ago: 20 * HOUR, text: 'Tuesday at 10:00 Nairobi time, so 15:00 in Manila? The role brief is attached. It covers the stack and the 4-day week.', brief: true },
+  { from: 'paolo', to: 'quietledger', ago: 19.4 * HOUR, text: 'Tuesday at 15:00 works. I read the brief. Is the Android app React Native today, or Kotlin?' },
+  { from: 'quietledger', to: 'paolo', ago: 2.4 * HOUR, text: 'React Native, with a native module for the prover. That module is the part we need help with.' },
+];
+
+/** What a cast member writes back, first and second time. A member open to hiring sends its role brief with the first. */
+const CAST_CHAT: Record<string, readonly [string, string]> = {
+  acme: [
+    'Thanks for writing. Would Thursday at 15:00 CET work for a first call, 30 minutes? The role brief is attached, so you can read it before.',
+    'Good. I’ll send a call link here on Wednesday. Questions about the proof pipeline are welcome before then.',
+  ],
+  quietledger: ['Thanks. Could we do 30 minutes on Tuesday at 10:00 Nairobi time? Our role brief is attached.', 'Great. I’ll send a call link here on Monday.'],
+  bob: ['Thanks. Mornings Dublin time are easiest for me this week.', 'Works for me. I’ll keep that slot free.'],
+  carol: ['Thanks for writing. I’m in Lisbon, so afternoons are best. What would you want to look at first?', 'That helps. I’ll bring the two flows I’m least sure about.'],
+  paolo: ['Hey, thanks. I’m in Manila, UTC+8, so my evenings overlap with Europe.', 'Sounds good. I can share my test build if that’s useful.'],
+  alice: ['Thanks for reaching out. What are you building? I’m in Toronto, so my mornings overlap with Europe.', 'Interesting. Send me the circuit you’re least sure about and I’ll read it first.'],
+  dara: ['Thanks. Happy to talk. Could you tell me what you’ve shipped so far?', 'That’s useful. I’ll send a few times that work for me.'],
+};
+const CAST_CHAT_DEFAULT: readonly [string, string] = ['Thanks for the message. When suits you for a short call this week?', 'Sounds good. Send a time and I’ll confirm here.'];
 
 const short = (u: Uint8Array) => M.toHex(u).slice(0, 4) + '…' + M.toHex(u).slice(-4);
 const shortHex = (x: string) => `${x.slice(0, 4)}…${x.slice(-4)}`;
@@ -151,10 +189,16 @@ function gained(a: Snap, b: Snap): FeedItem['bits'] {
   for (const x of b.spent) if (!a.spent.has(x)) add('nullifier', x);
   for (const x of b.responses) if (!a.responses.has(x)) add('response', x);
   for (const x of b.matches) if (!a.matches.has(x)) add('match id', x);
+  // Notes and stamps share the notes map: a stamp's value is the fixed marker, never a note's ciphertext.
   for (const [k, v] of b.notes)
     if (!a.notes.has(k)) {
-      add('note index', k);
-      add(`ciphertext (${v.length / 2} B)`, v);
+      if (isStampHex(v)) {
+        add('stamp index', k);
+        add('stamp marker (fixed)', v);
+      } else {
+        add('note index', k);
+        add(`ciphertext (${v.length / 2} B)`, v);
+      }
     }
   for (const [k, v] of b.profiles)
     if (a.profiles.get(k) !== v) {
@@ -171,7 +215,7 @@ export class SandboxEngine implements Engine {
   /** The seat the person made with join(). Cast replies go to it. */
   private user = '';
   private joined = false;
-  private timers: number[] = [];
+  private timers: ReturnType<typeof setTimeout>[] = [];
   private listeners = new Set<() => void>();
   /** The public feed, with the seat that made each move. Which ones are "yours" depends on the seat you're in. */
   private feed: (Omit<FeedItem, 'mine'> & { author: string | null })[] = [];
@@ -195,9 +239,26 @@ export class SandboxEngine implements Engine {
   private adminSecret = crypto.getRandomValues(new Uint8Array(32));
   /** Hashes and DH points the view reads on every render, computed once per key. */
   private keys = new KeyCache();
+  /** The Sandbox's relay: in this tab, shared by every seat, so sitting in either seat shows the same thread with real crypto. */
+  private bus = new MemoryBus();
+  private relay = new MemoryTransport({ bus: this.bus, latencyMs: 60 });
+  /** Each seat's conversations, made the first time the seat is used. */
+  private books = new Map<string, ChatBook>();
+  /** Pair keys for messages the cast writes, by "from>to". */
+  private castKeys = new Map<string, Promise<ChatKeys>>();
+  /** Cast answers so far, per conversation. */
+  private chatReplies = new Map<string, number>();
+  /** Per "from>to", the cast member's replies in order: each waits for the one before it. */
+  private castQueue = new Map<string, Promise<void>>();
+  /** Per "from>to", the highest message number the cast member's device has used. */
+  private castSeq = new Map<string, number>();
   /** The public ledger as of the last transaction. Every change goes through run(), so it is the next call's "before". */
   private snap: Snap | null = null;
   private view: EngineView;
+  /** Where each stamp landed, by stamp key hex. The Sandbox runs every transaction, so it always knows. */
+  private stampBlocks = new Map<string, StampMark>();
+  /** SHA-256 of each file hashed, by its bytes, so a file is hashed once. */
+  private digests = new WeakMap<Uint8Array, Promise<Uint8Array>>();
   /** How long the last init() took to build and seed the room, in ms. */
   initMs = 0;
 
@@ -214,8 +275,19 @@ export class SandboxEngine implements Engine {
     this.draftFiles.clear();
     this.files.blobs.clear();
     this.replies.clear();
+    this.stampBlocks.clear();
     this.keys = new KeyCache();
     this.snap = null;
+    // A fresh relay with nothing on it: the old room's messages go with the old room.
+    for (const b of this.books.values()) b.dispose();
+    this.books.clear();
+    this.castKeys.clear();
+    this.chatReplies.clear();
+    this.castQueue.clear();
+    this.castSeq.clear();
+    this.relay.close();
+    this.bus = new MemoryBus();
+    this.relay = new MemoryTransport({ bus: this.bus, latencyMs: 60 });
     this.sim = (await Sim.deploy({
       contract: new Contract<CleavePrivateState>(witnesses),
       ledger: decodeLedger,
@@ -238,6 +310,7 @@ export class SandboxEngine implements Engine {
       const b = this.seats.get(n.to);
       if (a && b) await this.leaveNoteRaw(a, b, n.note);
     }
+    await this.seedChats();
     this.initMs = Math.round(performance.now() - t0);
     this.ready = true;
     this.emit();
@@ -303,6 +376,30 @@ export class SandboxEngine implements Engine {
     });
   }
 
+  /**
+   * The real stamp circuit: `author` stamps the file with `digest` for the pair it shares with `to`, and the block is kept
+   * (with `at` as its time: seeded stamps are dated in the past). Skipped, returning false, where the circuit would refuse.
+   */
+  private async stampRaw(author: Seat, to: Seat, digest: Uint8Array, at = Date.now()): Promise<boolean> {
+    if (stampProblem(this.sim.ledger(), author.sk, to.pk, digest) !== null) return false;
+    await this.run('stamp', author.handle, () => {
+      this.sim.privateState = prepareStamp(author.ps, to.pk);
+      return this.sim.call('stamp', ...stampArgs(digest));
+    });
+    this.stampBlocks.set(stampKeyHex(author.sk, to.pk, author.pk, digest), { block: this.block, at });
+    return true;
+  }
+
+  /** SHA-256 of a file's plaintext, once per file. */
+  private digest(file: Attachment): Promise<Uint8Array> {
+    let p = this.digests.get(file.bytes);
+    if (!p) {
+      p = fileDigest(file.bytes);
+      this.digests.set(file.bytes, p);
+    }
+    return p;
+  }
+
   /** What each member's client does when it next comes online: confirm answered seals, answer new envelopes. */
   private async syncSeat(seat: Seat): Promise<void> {
     for (let round = 0; round < 64; round++) {
@@ -343,7 +440,10 @@ export class SandboxEngine implements Engine {
       this.later(REPLY_MS, async () => {
         const idx = this.idx();
         if (this.me === s.handle || !this.keys.mutual(idx, s, you.pk) || this.keys.noteSent(idx, s, you.pk)) return;
-        await this.leaveNoteRaw(s, you, await this.castReply(s, you));
+        const { note, brief } = await this.castReply(s, you);
+        // The sender stamps the file it attaches, so the other side can check it holds exactly that file.
+        if (brief) await this.stampRaw(s, you, await this.digest(brief));
+        await this.leaveNoteRaw(s, you, note);
       });
     }
   }
@@ -352,18 +452,184 @@ export class SandboxEngine implements Engine {
    * The note a cast member's client posts after a match. A member whose public profile is open to hiring
    * attaches a one-page role brief, sealed with the pair key and parked on the file host, as any member's file would be.
    */
-  private async castReply(from: Seat, to: Seat): Promise<Note> {
+  private async castReply(from: Seat, to: Seat): Promise<{ note: Note; brief?: Attachment }> {
     const profile = this.keys.profileOrEmpty(this.idx(), from.pk);
-    if (!profile.openTo.includes('hire')) return replyNote(from.handle);
+    if (!profile.openTo.includes('hire')) return { note: replyNote(from.handle) };
     try {
       const a = toAttachment(`${from.handle}-role.pdf`, rolePdf(from.handle, profile));
       const { blob, file } = await sealFile(from.sk, to.pk, a);
       if ((await this.files.put(blob)) !== file.ref) throw new Error('The file host stored something else.');
-      return { ...replyNote(from.handle, true), file };
+      return { note: { ...replyNote(from.handle, true), file }, brief: a };
     } catch (e) {
       console.warn(`[cleave] sandbox reply from @${from.handle} goes without its file:`, e);
-      return replyNote(from.handle);
+      return { note: replyNote(from.handle) };
     }
+  }
+
+  // -- conversations
+
+  /** The keys `from` writes to `to` with. */
+  private pairKeys(from: Seat, to: Seat): Promise<ChatKeys> {
+    const k = `${from.handle}>${to.handle}`;
+    let p = this.castKeys.get(k);
+    if (!p) {
+      p = chatKeys(from.sk, to.pk);
+      this.castKeys.set(k, p);
+    }
+    return p;
+  }
+
+  /** `seat`'s conversations. Every book reads from the same in-tab relay; only the seat you are in is shown. */
+  private bookFor(seat: Seat): ChatBook {
+    let b = this.books.get(seat.handle);
+    if (!b) {
+      b = new ChatBook({
+        sk: seat.sk,
+        transport: () => this.relay,
+        ownsTransport: false,
+        seen: memorySeen(),
+        onChange: () => this.emit(),
+        // The in-tab relay answers in milliseconds: history counts as read almost at once.
+        quietMs: 250,
+        maxWaitMs: 3000,
+      });
+      this.books.set(seat.handle, b);
+    }
+    return b;
+  }
+
+  /** A role brief, sealed for the pair and parked on the Sandbox's file host, as any member's file would be. */
+  private async sealBrief(from: Seat, to: Seat): Promise<{ file: FileRef; att: Attachment } | undefined> {
+    try {
+      const a = toAttachment(`${from.handle}-role.pdf`, rolePdf(from.handle, this.keys.profileOrEmpty(this.idx(), from.pk)));
+      const { blob, file } = await sealFile(from.sk, to.pk, a);
+      if ((await this.files.put(blob)) !== file.ref) throw new Error('The file host stored something else.');
+      return { file, att: a };
+    } catch (e) {
+      console.warn(`[cleave] sandbox message from @${from.handle} goes without its file:`, e);
+      return undefined;
+    }
+  }
+
+  /** The seeded matches' conversations, sealed with their pair keys and put straight on the relay. */
+  private async seedChats() {
+    const now = Date.now();
+    const seqs = new Map<string, number>();
+    for (const m of SEED_CHATS) {
+      const a = this.seats.get(m.from);
+      const b = this.seats.get(m.to);
+      if (!a || !b || !this.keys.mutual(this.idx(), a, b.pk)) continue;
+      const k = `${m.from}>${m.to}`;
+      const seq = (seqs.get(k) ?? 0) + 1;
+      seqs.set(k, seq);
+      this.castSeq.set(k, seq);
+      const brief = m.brief ? await this.sealBrief(a, b) : undefined;
+      // The sender stamped the brief when it sent it.
+      if (brief) await this.stampRaw(a, b, await this.digest(brief.att), Math.round(now - m.ago));
+      this.bus.put(await sealChat(await this.pairKeys(a, b), { seq, at: Math.round(now - m.ago), text: m.text, ...(brief ? { file: brief.file } : {}) }));
+    }
+  }
+
+  /**
+   * The cast member's next message number to `to`, as their own device knows it: one more than any it used, or that
+   * either side's thread shows (the person may have written from their seat). Taken when the message is written.
+   */
+  private castNext(from: Seat, to: Seat): number {
+    const k = `${from.handle}>${to.handle}`;
+    let n = this.castSeq.get(k) ?? 0;
+    for (const m of this.books.get(to.handle)?.thread(from.handle).messages ?? []) if (m.from === 'them' && m.seq > n) n = m.seq;
+    for (const m of this.books.get(from.handle)?.thread(to.handle).messages ?? []) if (m.from === 'me' && m.seq > n) n = m.seq;
+    this.castSeq.set(k, n + 1);
+    return n + 1;
+  }
+
+  /** A cast member writes to `to` from their own device: their key, their next message number. */
+  private async castSay(from: Seat, to: Seat, text: string, brief: boolean) {
+    const keys = await this.pairKeys(from, to);
+    const b = brief ? await this.sealBrief(from, to) : undefined;
+    if (b) {
+      // The sender stamps the brief before sending it: a real stamp call, in turn with every other transaction.
+      // Already stamped (the same brief came with their note): nothing to do.
+      const d = await this.digest(b.att);
+      if (await this.locked(() => this.stampRaw(from, to, d)).catch(() => false)) this.emit();
+    }
+    await this.relay.publish(await sealChat(keys, { seq: this.castNext(from, to), at: Date.now(), text, ...(b ? { file: b.file } : {}) }));
+  }
+
+  /**
+   * After a message to a cast member, their client answers a moment later, at most twice per conversation per page
+   * load. Not when they are the person's own seat, and not while the person sits in their seat: then it's theirs to write.
+   */
+  private castAnswer(from: Seat, to: Seat) {
+    if (to.handle === this.user || !ROOM_CAST.some((c) => c.handle === to.handle)) return;
+    const k = [from.handle, to.handle].sort().join('|');
+    const n = this.chatReplies.get(k) ?? 0;
+    if (n >= CHAT_REPLIES_MAX) return;
+    this.chatReplies.set(k, n + 1);
+    const lines = CAST_CHAT[to.handle] ?? CAST_CHAT_DEFAULT;
+    const brief = n === 0 && this.keys.profileOrEmpty(this.idx(), to.pk).openTo.includes('hire');
+    const gen = this.gen;
+    const wait = CHAT_REPLY_MS[0] + Math.random() * (CHAT_REPLY_MS[1] - CHAT_REPLY_MS[0]);
+    // A person answers in order: the second reply is written only after the first went out, so the lines never swap.
+    const q = `${to.handle}>${from.handle}`;
+    const next = (this.castQueue.get(q) ?? Promise.resolve())
+      .then(async () => {
+        await sleep(wait);
+        if (gen !== this.gen || this.me === to.handle) return;
+        await this.castSay(to, from, lines[n] ?? lines[1], brief);
+      })
+      .catch((e) => console.warn(`[cleave] sandbox answer from @${to.handle} failed:`, e));
+    this.castQueue.set(q, next);
+  }
+
+  chatThread(handle: string): ChatThread {
+    const me = this.joined ? this.seats.get(this.me) : undefined;
+    return me ? this.bookFor(me).thread(handle) : emptyThread(handle);
+  }
+
+  async sendChat(handle: string, text: string, file?: Attachment, onStage?: (stage: string) => void): Promise<string | undefined> {
+    const me = this.mySeat();
+    const them = this.seats.get(handle);
+    if (!them || them === me) throw new Error(`@${handle} is not in the room.`);
+    if (!this.keys.mutual(this.idx(), me, them.pk)) throw new Error(`You and @${handle} haven’t matched. Conversations open after a match.`);
+    // Checked from its bytes: a renamed or oversized file throws a sentence here, before anything is sealed.
+    const a = file ? toAttachment(file.name, file.bytes) : undefined;
+    const problems = chatProblems(text, a ? pendingRef(a) : undefined);
+    if (problems.length) throw new Error(problems.join(' '));
+    const book = this.bookFor(me);
+    let ref: FileRef | undefined;
+    if (a) {
+      onStage?.('Sealing your file');
+      const { blob, file: r } = await sealFile(me.sk, them.pk, a);
+      onStage?.('Uploading the sealed file');
+      await sleep(350);
+      if ((await this.files.put(blob)) !== r.ref) throw new Error('The file host stored something else. Nothing was sent.');
+      ref = r;
+    }
+    const id = await book.send(handle, text, ref);
+    this.castAnswer(me, them);
+    return id;
+  }
+
+  async retryChat(handle: string, id: string): Promise<void> {
+    await this.bookFor(this.mySeat()).retry(handle, id);
+  }
+
+  markChatRead(handle: string): void {
+    const me = this.joined ? this.seats.get(this.me) : undefined;
+    if (me) this.bookFor(me).markRead(handle);
+  }
+
+  async openChatFile(handle: string, id: string): Promise<Attachment> {
+    const me = this.mySeat();
+    const them = this.seats.get(handle);
+    if (!them || them === me) throw new Error(`@${handle} is not in the room.`);
+    const m = this.bookFor(me).message(handle, id);
+    if (!m) throw new Error('That message isn’t in this conversation.');
+    if (!m.file) throw new Error('This message has no file attached.');
+    const blob = await this.files.get(m.file.ref);
+    if (!blob) throw new Error('The sealed file is no longer on the file host.');
+    return openFile(me.sk, them.pk, m.from === 'me' ? me.pk : them.pk, blob, m.file);
   }
 
   private mySeat(): Seat {
@@ -399,6 +665,7 @@ export class SandboxEngine implements Engine {
         feed: this.feedView(),
         block: this.block,
         busy: this.busy,
+        stampLive: hasStampCircuit(),
       };
     }
     const l = this.idx();
@@ -417,6 +684,10 @@ export class SandboxEngine implements Engine {
       const them = this.seats.get(h)!;
       return { handle: h, mineSent: this.keys.noteSent(l, me, them.pk), theirsIn: this.keys.noteIn(l, me, them.pk) };
     });
+    // The seat's conversations follow its matches. Same pairs as last time: nothing happens.
+    const book = this.bookFor(me);
+    book.setPairs(new Map(matches.map((h) => [h, this.seats.get(h)!.pk])));
+    const chatNet = book.net();
     return {
       ready: true,
       mode: 'sandbox',
@@ -433,6 +704,9 @@ export class SandboxEngine implements Engine {
       feed: this.feedView(),
       block: this.block,
       busy: this.busy,
+      chats: book.summaries(),
+      ...(chatNet ? { chatNet } : {}),
+      stampLive: hasStampCircuit(),
     };
   }
 
@@ -525,7 +799,8 @@ export class SandboxEngine implements Engine {
 
   private later(ms: number, fn: () => Promise<void>) {
     const gen = this.gen;
-    const id = window.setTimeout(() => {
+    // Plain setTimeout, not window's: the engine also runs under Node in the tests.
+    const id = setTimeout(() => {
       if (gen !== this.gen) return;
       if (!this.joined || this.busy) {
         this.later(900, fn);
@@ -677,9 +952,49 @@ export class SandboxEngine implements Engine {
     return openFile(me.sk, them.pk, whose === 'mine' ? me.pk : them.pk, blob, n.file);
   }
 
+  // -- stamps: the real circuit, through the simulator. No wallet, no fee.
+
+  async stampStatus(handle: string, file: Attachment): Promise<StampStatus> {
+    const me = this.mySeat();
+    const them = this.seats.get(handle);
+    if (!them || them === me) throw new Error(`@${handle} is not in the room.`);
+    const d = await this.digest(file);
+    const s = pairStamps(this.sim.ledger(), me.sk, them.pk, d);
+    const mark = (author: Seat): StampMark => ({ ...this.stampBlocks.get(stampKeyHex(me.sk, them.pk, author.pk, d)) });
+    return { digestHex: M.toHex(d), ...(s.mine ? { mine: mark(me) } : {}), ...(s.theirs ? { theirs: mark(them) } : {}) };
+  }
+
+  async stampFile(handle: string, file: Attachment, onStage?: (s: SealStage | string) => void): Promise<StampStatus> {
+    const me = this.mySeat();
+    const them = this.seats.get(handle);
+    if (!them || them === me) throw new Error(`@${handle} is not in the room.`);
+    const d = await this.digest(file);
+    // The same checks the circuit makes, so a refusal reads as a sentence.
+    const refuse = () => {
+      const p = stampProblem(this.sim.ledger(), me.sk, them.pk, d);
+      if (p === 'not-matched') throw new Error('Stamps are only for matches.');
+      if (p === 'already-stamped') throw new Error('You already stamped this file.');
+    };
+    refuse();
+    await this.busyWith(async () => {
+      // Paced like a seal so the steps can be read. On Preview each one is real work.
+      onStage?.('prove');
+      await sleep(650);
+      onStage?.('submit');
+      // Checked again inside the lock: a cast member's client may have moved the ledger meanwhile.
+      refuse();
+      await this.stampRaw(me, them, d);
+      await sleep(350);
+      onStage?.('filed');
+      this.emit();
+      await sleep(400);
+    });
+    return this.stampStatus(handle, file);
+  }
+
   async reset() {
     this.gen++;
-    this.timers.forEach((t) => window.clearTimeout(t));
+    this.timers.forEach((t) => clearTimeout(t));
     this.timers = [];
     this.me = '';
     this.user = '';

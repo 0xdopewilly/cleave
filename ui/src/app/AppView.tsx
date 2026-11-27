@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { useEngine, type EngineMode } from './engine/useEngine';
 import { LivePanel, download, short } from './LivePanel';
-import type { DirectoryRow, PairInfo, SealStage } from './engine/types';
+import { CIRCUIT_INFO, type DirectoryRow, type PairInfo, type SealStage } from './engine/types';
 import { SealSheet } from './SealSheet';
 import { Reveal } from './Reveal';
 import { ProfileSheet } from './ProfileSheet';
@@ -17,12 +17,14 @@ import { Onboard, forgetOnboardDraft } from './Onboard';
 import { RestoreKey, SignOut } from './SeatKey';
 import { NextStep } from './FirstSteps';
 import { isHidden, profileOf } from './profileKit';
+import { MESSAGES_SUB, MessagesPage, unreadTotal } from './Messages';
 import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 import './app.css';
 import './shell.css';
+import './chat.css';
 
-// The app has its own shell, apart from the website: a sidebar with four places
-// (Room, Matches, Ledger, Your seat) on desktop, a bottom tab bar on phones.
+// The app has its own shell, apart from the website: a sidebar with five places
+// (Room, Matches, Messages, Ledger, Your seat) on desktop, a bottom tab bar on phones.
 // Each place does one job.
 
 const SPRING = { type: 'spring', stiffness: 520, damping: 40 } as const;
@@ -38,7 +40,9 @@ function Slots({ left }: { left: number }) {
   );
 }
 
-type Page = 'room' | 'matches' | 'ledger' | 'seat';
+type Page = 'room' | 'matches' | 'messages' | 'ledger' | 'seat';
+/** Pages that open one pair with ?pair=. */
+const hasPair = (p: Page) => p === 'matches' || p === 'messages';
 const ICO = { width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': true } as const;
 const PAGES: { k: Page; label: string; title: string; sub: string; icon: React.ReactNode }[] = [
   {
@@ -63,6 +67,18 @@ const PAGES: { k: Page; label: string; title: string; sub: string; icon: React.R
       <svg {...ICO}>
         <path d="M9.2 3.2a6.8 6.8 0 0 0 0 13.6z" fill="currentColor" />
         <path d="M10.8 3.2a6.8 6.8 0 0 1 0 13.6z" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+    ),
+  },
+  {
+    k: 'messages',
+    label: 'Messages',
+    title: 'Messages',
+    sub: MESSAGES_SUB,
+    icon: (
+      <svg {...ICO}>
+        <rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2.6" stroke="currentColor" strokeWidth="1.5" />
+        <path d="m3.7 6.3 5.4 4a1.5 1.5 0 0 0 1.8 0l5.4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     ),
   },
@@ -101,13 +117,14 @@ const PANEL = {
 
 function readPage(): Page {
   const p = new URLSearchParams(window.location.search).get('page');
-  return p === 'matches' || p === 'ledger' || p === 'seat' ? p : 'room';
+  return p === 'matches' || p === 'messages' || p === 'ledger' || p === 'seat' ? p : 'room';
 }
 
 function readPair(): string | null {
   const q = new URLSearchParams(window.location.search);
   const h = q.get('pair');
-  return q.get('page') === 'matches' && h && /^[a-z0-9_.-]{2,24}$/.test(h) ? h : null;
+  const p = q.get('page');
+  return (p === 'matches' || p === 'messages') && h && /^[a-z0-9_.-]{2,24}$/.test(h) ? h : null;
 }
 
 /** What the Matches list says about a pair's notes. */
@@ -130,7 +147,7 @@ export default function AppView() {
     else u.searchParams.delete('mode');
     if (p === 'room') u.searchParams.delete('page');
     else u.searchParams.set('page', p);
-    if (p === 'matches' && h) u.searchParams.set('pair', h);
+    if (hasPair(p) && h) u.searchParams.set('pair', h);
     else u.searchParams.delete('pair');
     window.history.replaceState({}, '', u.pathname + u.search);
   };
@@ -148,11 +165,12 @@ export default function AppView() {
     const to = PAGES.findIndex((x) => x.k === p) + (h ? 0.5 : 0);
     setDir(to > from ? 1 : -1);
     setPageState(p);
-    setPairState(p === 'matches' ? h : null);
-    writeUrl(mode, p, p === 'matches' ? h : null);
+    setPairState(hasPair(p) ? h : null);
+    writeUrl(mode, p, hasPair(p) ? h : null);
     window.scrollTo({ top: 0 });
   };
   const openPair = (h: string) => go('matches', h);
+  const openChat = (h: string) => go('messages', h);
 
   const { engine, view, error } = useEngine(mode);
   const [target, setTarget] = useState<DirectoryRow | null>(null);
@@ -267,6 +285,7 @@ export default function AppView() {
   const pairs = view.pairs ?? [];
   const pairOf = (h: string) => pairs.find((p) => p.handle === h);
   const notesWaiting = pairs.filter((p) => p.theirsIn && !p.mineSent).length;
+  const unread = unreadTotal(view);
   const cur = PAGES.find((p) => p.k === page)!;
   const takeSeat = () => setSpectate(false);
   const profileRow = profileFor ? (people.find((d) => d.handle === profileFor) ?? null) : null;
@@ -594,7 +613,9 @@ export default function AppView() {
               transition={{ duration: 0.6, ease: EASE_OUT }}
             >
               <span className="mono feed-block">#{f.block.toLocaleString()}</span>
-              <span className={`feed-circuit is-${f.circuit}`}>{f.circuit}</span>
+              <span className={`feed-circuit is-${f.circuit}`} title={CIRCUIT_INFO[f.circuit]}>
+                {f.circuit}
+              </span>
               <span className="feed-bits mono">
                 {f.bits.length === 0
                   ? 'state update'
@@ -787,13 +808,37 @@ export default function AppView() {
   );
 
   const showPair = page === 'matches' && !!pair;
+  const isMessages = page === 'messages';
+  // A phone shows one conversation full height, without the tab bar, so the composer always has the bottom of the screen.
+  const chatOpen = isMessages && !!pair && !!view.chats?.some((c) => c.handle === pair);
+  const phoneThread = mobile && chatOpen;
   const body = page === 'room' ? roomPage : page === 'matches' ? matchesPage : page === 'ledger' ? ledgerPage : seatPage;
 
   const pageEl = (
     <AnimatePresence mode="popLayout" initial={false} custom={dir}>
-      <motion.div key={showPair ? `pair:${pair}` : page} className="page-in" custom={dir} variants={PANEL} initial="enter" animate="center" exit="exit">
+      <motion.div
+        key={showPair ? `pair:${pair}` : isMessages && mobile ? `messages:${pair ?? ''}` : page}
+        className={`page-in${isMessages && (!mobile || phoneThread) ? ' is-fill' : ''}`}
+        custom={dir}
+        variants={PANEL}
+        initial="enter"
+        animate="center"
+        exit="exit"
+      >
         {showPair ? (
-          <PairView key={`${view.me}:${pair}`} them={pair!} view={view} engine={engine} room={ROOM} onBack={() => go('matches', null)} />
+          <PairView key={`${view.me}:${pair}`} them={pair!} view={view} engine={engine} room={ROOM} onBack={() => go('matches', null)} onConversation={() => openChat(pair!)} />
+        ) : isMessages ? (
+          <MessagesPage
+            view={view}
+            engine={engine}
+            pair={pair}
+            joined={joined}
+            room={ROOM}
+            onOpen={openChat}
+            onBack={() => go('messages', null)}
+            onOpenPair={openPair}
+            onRoom={() => go('room')}
+          />
         ) : (
           <>
             <header className="page-head">
@@ -808,7 +853,17 @@ export default function AppView() {
   );
 
   const badge = (k: Page) =>
-    k === 'room' ? (view.ready ? view.directory.length : null) : k === 'matches' ? (view.matches.length ? view.matches.length : view.sealedForMe || null) : null;
+    k === 'room'
+      ? view.ready
+        ? view.directory.length
+        : null
+      : k === 'matches'
+        ? view.matches.length
+          ? view.matches.length
+          : view.sealedForMe || null
+        : k === 'messages'
+          ? unread || null
+          : null;
 
   const sheets = (
     <>
@@ -849,25 +904,28 @@ export default function AppView() {
 
   if (mobile) {
     return (
-      <div className="app shell is-mobile">
-        <header className="m-bar">
-          <a
-            className="m-brand"
-            href="/"
-            onClick={(e) => {
-              e.preventDefault();
-              follow('/');
-            }}
-            aria-label="Cleave website"
-          >
-            <Mark size={22} />
-          </a>
-          <span className="m-room">
-            Room {ROOM_NUMBER} <span className="dim">· {ROOM_NAME}</span>
-          </span>
-          {status}
-        </header>
-        <main className="page">
+      <div className={`app shell is-mobile${phoneThread ? ' is-thread' : ''}`}>
+        {/* A phone thread gives the whole screen to the conversation; its header has the relay status and the way back. */}
+        {!phoneThread && (
+          <header className="m-bar">
+            <a
+              className="m-brand"
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                follow('/');
+              }}
+              aria-label="Cleave website"
+            >
+              <Mark size={22} />
+            </a>
+            <span className="m-room">
+              Room {ROOM_NUMBER} <span className="dim">· {ROOM_NAME}</span>
+            </span>
+            {status}
+          </header>
+        )}
+        <main className={`page${phoneThread ? ' is-thread' : ''}`}>
           {errorEl}
           {watchBanner}
           {awayBanner}
@@ -875,13 +933,26 @@ export default function AppView() {
           {pageEl}
         </main>
         {toastEl}
-        <nav className="tabbar" aria-label="App">
+        <nav className="tabbar" aria-label="App" hidden={phoneThread}>
           {PAGES.map((t) => (
-            <button key={t.k} className={`tab${page === t.k ? ' is-on' : ''}`} onClick={() => go(t.k, null)} aria-current={page === t.k ? 'page' : undefined}>
+            <button
+              key={t.k}
+              className={`tab${page === t.k ? ' is-on' : ''}`}
+              onClick={() => go(t.k, null)}
+              aria-current={page === t.k ? 'page' : undefined}
+              aria-label={
+                t.k === 'messages' && unread > 0
+                  ? `Messages, ${unread} unread`
+                  : t.k === 'matches' && notesWaiting > 0
+                    ? `Matches, a note is waiting`
+                    : undefined
+              }
+            >
               {page === t.k && <motion.span layoutId="tab-pill" className="tab-pill" transition={{ type: 'spring', stiffness: 520, damping: 38 }} />}
               <span className="tab-ico">{t.icon}</span>
               <span className="tab-t">{t.label}</span>
-              {t.k === 'matches' && (notesWaiting > 0 || view.matches.length > 0) && <span className={`tab-dot${notesWaiting ? ' is-hot' : ''}`} />}
+              {t.k === 'matches' && (notesWaiting > 0 || view.matches.length > 0) && <span className={`tab-dot${notesWaiting ? ' is-hot' : ''}`} aria-hidden />}
+              {t.k === 'messages' && unread > 0 && <span className="tab-dot is-hot" aria-hidden />}
             </button>
           ))}
         </nav>
@@ -925,7 +996,12 @@ export default function AppView() {
                   <span className="side-ico">{t.icon}</span>
                   <span>{t.title}</span>
                   {t.k === 'matches' && notesWaiting > 0 && <i className="hot-dot side-hot" title="A note is waiting for you" />}
-                  {n !== null && <span className={`side-n mono${t.k === 'matches' && view.matches.length ? ' is-mutual' : ''}`}>{n}</span>}
+                  {/* Accent only for something new (unread messages). The Matches count is a total, so it stays neutral. */}
+                  {n !== null && (
+                    <span className={`side-n mono${t.k === 'messages' ? ' is-mutual' : ''}`} aria-label={t.k === 'messages' ? `${n} unread` : undefined}>
+                      {n}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -970,9 +1046,10 @@ export default function AppView() {
           <p className="crumbs">
             <span className="dim">{ROOM}</span>
             <span className="dim crumbs-sep">/</span>
-            {showPair ? (
+            {/* The crumb names the conversation on screen, never a handle from the URL that isn't one. */}
+            {showPair || chatOpen ? (
               <>
-                <button className="crumbs-link" onClick={() => go('matches', null)}>
+                <button className="crumbs-link" onClick={() => go(page, null)}>
                   {cur.title}
                 </button>
                 <span className="dim crumbs-sep">/</span>
@@ -987,7 +1064,7 @@ export default function AppView() {
             {modeSeg}
           </div>
         </header>
-        <main className="page">
+        <main className={`page${isMessages ? ' is-fill' : ''}`}>
           {errorEl}
           {watchBanner}
           {awayBanner}

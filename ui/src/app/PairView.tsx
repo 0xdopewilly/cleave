@@ -7,6 +7,8 @@ import { emptyNote, noteProblems, profileOf, type Note } from './profileKit';
 import type { Attachment, Engine, EngineView, FileRef } from './engine/types';
 import { FILE_KINDS, describeFile } from '../../../src/file-format';
 import { TxStage } from './Since';
+import { Stamp, keepFile, keptFile, keptKey, onKept, stampsOn } from './Stamp';
+import { Arrow } from '../components/Brand';
 
 // Where a match leads: the two of you, side by side, and the notes you wrote each other.
 // Notes go on chain encrypted with a key only this pair can work out, so this page is the
@@ -21,7 +23,22 @@ export function introText(me: string, them: string, room: string, note?: Note): 
   return [`Hi @${them}, it’s @${me}. We matched on Cleave in ${room}.`, say || 'I’d like to talk.', reach ? `I’m at ${reach}.` : ''].filter(Boolean).join(' ');
 }
 
-export function PairView({ them, view, engine, room, onBack }: { them: string; view: EngineView; engine: Engine | null; room: string; onBack: () => void }) {
+export function PairView({
+  them,
+  view,
+  engine,
+  room,
+  onBack,
+  onConversation,
+}: {
+  them: string;
+  view: EngineView;
+  engine: Engine | null;
+  room: string;
+  onBack: () => void;
+  /** Opens the pair's conversation. The card shows only when the engine has conversations. */
+  onConversation?: () => void;
+}) {
   const row = view.directory.find((d) => d.handle === them);
   const meRow = view.directory.find((d) => d.isYou);
   const pair = (view.pairs ?? []).find((p) => p.handle === them);
@@ -53,6 +70,12 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
     void load();
   }, [load, pair?.theirsIn, pair?.mineSent, view.feed.length]);
 
+  // The file this page just sent is already on this device: its card can be stamped without fetching it back.
+  const sentRef = notes?.mine?.file?.ref;
+  useEffect(() => {
+    if (sentFile && sentRef) keepFile(keptKey(view.mode, view.me, them, sentRef), sentFile);
+  }, [sentFile, sentRef, view.mode, view.me, them]);
+
   useEffect(() => {
     if (!engine) return;
     const d = engine.draftNote(them);
@@ -68,6 +91,9 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
   const editBad = !!editing && !blank(editing) && noteProblems(editing).length > 0;
   const editEmpty = !!editing && blank(editing) && !editFile;
   const txBusy = isLive && !!view.live?.txInFlight;
+  const chatRow = view.chats?.find((c) => c.handle === them);
+  const chatUnread = chatRow?.unread ?? 0;
+  const chatLast = chatRow?.last;
 
   // Sends the note and its file together. The note is passed even when it has no text, so a file-only note
   // is explicit; `file ?? null` tells the engine "no file" rather than "use the draft".
@@ -153,7 +179,7 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
     yours = (
       <>
         <Quote note={mine} hasFile={!!mine?.file} empty="Sent. This device no longer has a copy of the text." />
-        {mine?.file && <SealedFile engine={engine} them={them} whose="mine" file={mine.file} name={sentFile?.name} />}
+        {mine?.file && <SealedFile engine={engine} view={view} them={them} whose="mine" file={mine.file} name={sentFile?.name} />}
         <p className="pair-sent">
           <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden>
             <path d="M2.5 6.2 5 8.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
@@ -240,6 +266,30 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
         </h1>
       </header>
 
+      {onConversation && view.chats && (
+        <motion.section className="card pair-convo" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE_OUT, delay: 0.02 }}>
+          <div className="pair-convo-t">
+            <span className="label">{chatLast ? 'Your conversation' : 'Start the conversation'}</span>
+            <p className="pair-convo-p">
+              {chatLast
+                ? `${chatLast.from === 'me' ? 'You' : `@${them}`}: ${chatLast.text.replace(/\s+/g, ' ').trim() || 'Sent a file'}`
+                : `Write to @${them} here. Encrypted end to end, off chain, no fee.`}
+            </p>
+          </div>
+          <div className="pair-convo-r">
+            {chatUnread > 0 && (
+              <span className="pair-convo-n mono">
+                <i className="hot-dot" aria-hidden />
+                {chatUnread} unread
+              </span>
+            )}
+            <button className="btn solid sm" onClick={onConversation}>
+              {chatLast ? 'Open conversation' : `Write to @${them}`} <Arrow />
+            </button>
+          </div>
+        </motion.section>
+      )}
+
       <div className="pair-cols">
         <motion.section className="card pair-col is-them" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE_OUT, delay: 0.04 }}>
           <ProfileCard handle={them} profile={profileOf(row?.profile)} fp={row?.fp} mutual compact label="Them" />
@@ -261,7 +311,7 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
                     <CopyChip text={theirs.contact.trim()} label={`@${them}’s contact`} />
                   </div>
                 )}
-                {theirs.file && <SealedFile engine={engine} them={them} whose="theirs" file={theirs.file} />}
+                {theirs.file && <SealedFile engine={engine} view={view} them={them} whose="theirs" file={theirs.file} />}
               </motion.div>
             ) : (
               <p className="pair-wait">Not sent yet. It appears here when they send it.</p>
@@ -283,15 +333,18 @@ export function PairView({ them, view, engine, room, onBack }: { them: string; v
         </motion.section>
       </div>
 
-      <motion.section className="card pair-intro" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE_OUT, delay: 0.16 }}>
-        <div className="pair-intro-t">
-          <span className="label">Say hello</span>
-          <p className="pair-intro-p">{intro}</p>
-        </div>
-        <button className="btn solid sm" onClick={copyIntro}>
-          {copied ? 'Copied' : 'Copy intro'}
-        </button>
-      </motion.section>
+      {/* With conversations, the way to say hello is right here, not a text to paste somewhere else. */}
+      {!view.chats && (
+        <motion.section className="card pair-intro" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE_OUT, delay: 0.16 }}>
+          <div className="pair-intro-t">
+            <span className="label">Say hello</span>
+            <p className="pair-intro-p">{intro}</p>
+          </div>
+          <button className="btn solid sm" onClick={copyIntro}>
+            {copied ? 'Copied' : 'Copy intro'}
+          </button>
+        </motion.section>
+      )}
 
       <p className="pair-fine">
         Each note is stored on chain encrypted with a key only you two can work out. To everyone else it is 256 bytes of noise at an address they can’t
@@ -316,15 +369,41 @@ function Quote({ note, empty, hasFile = false }: { note?: Note; empty: string; h
   );
 }
 
-type Opened = { k: 'idle' } | { k: 'opening' } | { k: 'open'; name: string; url: string } | { k: 'error'; msg: string };
+type Opened = { k: 'idle' } | { k: 'opening' } | { k: 'open'; name: string; url: string; att: Attachment } | { k: 'error'; msg: string };
 
 /**
- * A sealed file on a sent note. Nothing is fetched until "Decrypt": then the engine fetches the blob,
- * checks it against the ref in the note, and decrypts it here. The Open and Download links that follow
- * are plain anchors the person clicks, so no popup blocker gets in the way.
+ * A sealed file on a sent note (or, with `open`, on a message). Nothing is fetched until "Decrypt": then the engine
+ * fetches the blob, checks it against the ref, and decrypts it here. The Open and Download links that follow
+ * are plain anchors the person clicks, so no popup blocker gets in the way. With `view`, the card also carries
+ * its stamp line (Stamp.tsx), and a file this tab already opened or sent is not fetched again.
  */
-function SealedFile({ engine, them, whose, file, name }: { engine: Engine | null; them: string; whose: 'mine' | 'theirs'; file: FileRef; name?: string }) {
+export function SealedFile({
+  engine,
+  view,
+  them,
+  whose,
+  file,
+  name,
+  open: openWith,
+}: {
+  engine: Engine | null;
+  view?: EngineView;
+  them: string;
+  whose: 'mine' | 'theirs';
+  file: FileRef;
+  name?: string;
+  /** Fetches and decrypts the file. Defaults to the note's attachment for `whose`. */
+  open?: () => Promise<Attachment>;
+}) {
   const [st, setSt] = useState<Opened>({ k: 'idle' });
+  const key = view ? keptKey(view.mode, view.me, them, file.ref) : '';
+  // The file's bytes, once this tab holds them: the stamp line reads them, opened or not.
+  const [held, setHeld] = useState<Attachment | undefined>(() => (key ? keptFile(key) : undefined));
+  useEffect(() => {
+    setHeld(key ? keptFile(key) : undefined);
+    if (!key) return;
+    return onKept((k) => k === key && setHeld(keptFile(k)));
+  }, [key]);
   const box = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   useEffect(() => {
@@ -336,14 +415,42 @@ function SealedFile({ engine, them, whose, file, name }: { engine: Engine | null
   const url = st.k === 'open' ? st.url : undefined;
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
 
+  /** The decrypted file: from this tab's memory if it has it, otherwise fetched, checked and decrypted. */
+  const fetchFile = async (): Promise<Attachment> => {
+    const had = key ? keptFile(key) : undefined;
+    if (had) return had;
+    const a = await (openWith ? openWith() : engine!.openAttachment(them, whose));
+    if (key) keepFile(key, a);
+    return a;
+  };
+
+  const show = (a: Attachment): boolean => {
+    const u = URL.createObjectURL(new Blob([a.bytes.slice().buffer as ArrayBuffer], { type: FILE_KINDS[a.kind].mime }));
+    if (!alive.current) {
+      URL.revokeObjectURL(u);
+      return false;
+    }
+    setHeld(a);
+    setSt({ k: 'open', name: a.name, url: u, att: a });
+    return true;
+  };
+
+  // A received file this tab already holds opens straight away when its card comes back: no Decrypt and "Encrypted for
+  // the two of you." next to its decrypted name and stamp line, and nothing fetched (show() only makes an object URL,
+  // which the effect above revokes). Your own file already reads right closed: its name and Open.
+  const autoShown = useRef<Attachment | undefined>(undefined);
+  useEffect(() => {
+    if (!held || whose !== 'theirs' || st.k !== 'idle' || autoShown.current === held) return;
+    autoShown.current = held;
+    show(held);
+    // Only when the held file changes.
+  }, [held]);
+
   const open = async () => {
     if (!engine || st.k === 'opening') return;
     setSt({ k: 'opening' });
     try {
-      const a = await engine.openAttachment(them, whose);
-      const u = URL.createObjectURL(new Blob([a.bytes.slice().buffer as ArrayBuffer], { type: FILE_KINDS[a.kind].mime }));
-      if (!alive.current) return URL.revokeObjectURL(u);
-      setSt({ k: 'open', name: a.name, url: u });
+      if (!show(await fetchFile())) return;
       // The button that had focus is gone: hand it to the first link, so the keyboard isn't sent back to the top.
       requestAnimationFrame(() => box.current?.querySelector<HTMLAnchorElement>('.att-acts a')?.focus());
     } catch (x) {
@@ -351,7 +458,25 @@ function SealedFile({ engine, them, whose, file, name }: { engine: Engine | null
     }
   };
 
-  const shown = st.k === 'open' ? st.name : name ?? 'Attachment';
+  /** For the stamp: the file's bytes, opening the card if it wasn't (focus stays where it is, in the stamp sheet). */
+  const ensure = async (): Promise<Attachment> => {
+    if (st.k === 'open') return st.att;
+    const a = await fetchFile();
+    if (st.k !== 'opening') show(a);
+    return a;
+  };
+
+  // A received file's name is inside the sealed file: known once this tab holds its bytes.
+  const shown = st.k === 'open' ? st.name : (held?.name ?? name ?? 'Attachment');
+  // A received file's fine print. Where stamps are on, a stamp line can appear once it is decrypted: say so.
+  const fine =
+    whose !== 'theirs'
+      ? undefined
+      : st.k === 'open'
+        ? 'Decrypted on this device.'
+        : stampsOn(engine, view)
+          ? 'Encrypted for the two of you. Decrypt to see if it’s stamped.'
+          : 'Encrypted for the two of you.';
   return (
     <div className="att-sealed" ref={box}>
       <div className={`att${st.k === 'open' ? ' is-open' : ''}`}>
@@ -377,11 +502,13 @@ function SealedFile({ engine, them, whose, file, name }: { engine: Engine | null
               </a>
             </>
           ) : (
-            <button type="button" className="btn sm" onClick={open} disabled={!engine || st.k === 'opening'} aria-label={st.k === 'opening' ? undefined : `Decrypt ${name ?? 'the attachment'}`}>
+            <button type="button" className="btn sm" onClick={open} disabled={!engine || st.k === 'opening'} aria-label={st.k === 'opening' ? undefined : `${whose === 'mine' ? 'Open' : 'Decrypt'} ${name ?? 'the attachment'}`}>
               {st.k === 'opening' ? (
                 <>
-                  <span className="spin" /> Decrypting…
+                  <span className="spin" /> {whose === 'mine' ? 'Opening…' : 'Decrypting…'}
                 </>
+              ) : whose === 'mine' ? (
+                'Open'
               ) : (
                 'Decrypt'
               )}
@@ -394,7 +521,21 @@ function SealedFile({ engine, them, whose, file, name }: { engine: Engine | null
           {st.msg}
         </p>
       )}
-      {whose === 'theirs' && <p className="att-fine">{st.k === 'open' ? 'Decrypted on this device.' : 'Encrypted for the two of you.'}</p>}
+      {view ? (
+        <Stamp
+          engine={engine}
+          view={view}
+          them={them}
+          whose={whose}
+          file={file}
+          name={held?.name ?? (st.k === 'open' ? st.name : name !== 'Your file' ? name : undefined)}
+          fine={fine}
+          att={held}
+          ensure={ensure}
+        />
+      ) : (
+        fine && <p className="att-fine">{fine}</p>
+      )}
     </div>
   );
 }

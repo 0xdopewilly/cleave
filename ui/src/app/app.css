@@ -765,6 +765,11 @@
   box-shadow: var(--shadow-3);
 }
 
+/* The dialog itself takes focus when it opens (Sheet.tsx); its controls show their own rings. */
+.sheet:focus {
+  outline: none;
+}
+
 .sheet-grab {
   display: none;
 }
@@ -1583,6 +1588,24 @@ html[data-chain='on'] .app-ava[data-seal] {
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--bg-raised);
+}
+/* Small phones (360px): wider bar, smaller labels, so "Messages" has room and the dots don't crowd the icons. */
+@media (max-width: 380px) {
+  .app.shell.is-mobile .tabbar {
+    left: 8px;
+    right: 8px;
+    padding: 5px;
+    gap: 2px;
+  }
+  .tab {
+    font-size: 0.66rem;
+    letter-spacing: 0;
+  }
+  .tab-dot {
+    left: calc(50% + 6px);
+    width: 6px;
+    height: 6px;
+  }
 }
 
 .live-actions {

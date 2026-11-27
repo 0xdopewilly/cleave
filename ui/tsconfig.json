@@ -27,6 +27,12 @@
       ],
       "@midnightntwrk/onchain-runtime-v4": [
         "./node_modules/@midnightntwrk/onchain-runtime-v4"
+      ],
+      "@noble/curves/*": [
+        "./node_modules/@noble/curves/*"
+      ],
+      "@noble/hashes/*": [
+        "./node_modules/@noble/hashes/*"
       ]
     }
   },

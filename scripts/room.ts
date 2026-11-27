@@ -11,6 +11,7 @@ import { encodeProfile } from '../src/profile.js';
 import { noteLeft, sealNote } from '../src/note.js';
 import { ROOM_CAST, ROOM_LABEL, ROOM_NOTES, ROOM_SEEDS, roomAdminSecret } from '../src/room-public.js';
 import { memberState, readRoom, rememberOutgoing, roomMemberKey, syncMember, writeRoom } from '../src/room.js';
+import { noteCounts } from '../src/stamp.js';
 
 const s = await openSession();
 try {
@@ -102,7 +103,9 @@ try {
   }
 
   const l = await readLedger(s, address);
-  logger.info(`Room ${address} (v${l.version}): ${l.memberCount} members, ${l.signalCount} signals, ${l.matchCount} matches, ${l.notes.size()} notes.`);
+  // Notes and stamps share the notes map: count them apart.
+  const c = noteCounts(l);
+  logger.info(`Room ${address} (v${l.version}): ${l.memberCount} members, ${l.signalCount} signals, ${l.matchCount} matches, ${c.notes} notes, ${c.stamps} stamps.`);
   logger.info(`Proof timings (ms): ${s.proofTimings.map((t) => t.ms).join(', ')}`);
 } catch (err) {
   logger.error(`room failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);

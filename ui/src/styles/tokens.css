@@ -40,12 +40,15 @@
   --bg-inverse: #0b0b0c;
   --fg: #0b0b0c;
   --fg-2: #4d4e53;
-  --fg-3: #8a8b90;
+  /* 5.48:1 on white, 4.97 on --bg, 4.54 on --bg-sunken: meta text stays readable. */
+  --fg-3: #68696e;
   --fg-inverse: #f4f4f1;
   --line: rgba(11, 11, 12, 0.09);
   --line-2: rgba(11, 11, 12, 0.16);
   --line-3: rgba(11, 11, 12, 0.32);
   --accent: #ff4a1c;
+  /* Vermilion as text: the accent itself is 3.4:1 on white, this is 5.25:1. Rules, rings and dots keep --accent. */
+  --accent-ink: #c9350e;
   --accent-soft: rgba(255, 74, 28, 0.1);
   --on-accent: #ffffff;
   --glass: rgba(244, 244, 241, 0.72);
@@ -66,12 +69,14 @@
   --bg-inverse: #f4f4f1;
   --fg: #ededee;
   --fg-2: #a3a3aa;
-  --fg-3: #6c6c74;
+  /* At least 4.9:1 on all three backgrounds. */
+  --fg-3: #85858d;
   --fg-inverse: #09090a;
   --line: rgba(255, 255, 255, 0.07);
   --line-2: rgba(255, 255, 255, 0.13);
   --line-3: rgba(255, 255, 255, 0.28);
   --accent: #ff5a2e;
+  --accent-ink: var(--accent);
   --accent-soft: rgba(255, 90, 46, 0.12);
   --on-accent: #0b0b0c;
   --glass: rgba(9, 9, 10, 0.66);

@@ -19,7 +19,9 @@
     "deploy:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/deploy.ts",
     "e2e:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/e2e-preview.ts",
     "room:preview": "MIDNIGHT_NETWORK=preview vite-node scripts/room.ts",
-    "room:act": "MIDNIGHT_NETWORK=preview vite-node scripts/room-act.ts"
+    "room:act": "MIDNIGHT_NETWORK=preview vite-node scripts/room-act.ts",
+    "stamp": "MIDNIGHT_NETWORK=preview vite-node scripts/stamp.ts",
+    "stamp:upgrade": "MIDNIGHT_NETWORK=preview vite-node scripts/stamp-upgrade.ts"
   },
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "0.21.0",
@@ -33,6 +35,8 @@
     "@midnight-ntwrk/midnight-js-utils": "5.0.1",
     "@midnight-ntwrk/testkit-js": "5.0.1",
     "@midnightntwrk/wallet-sdk": "2.0.1",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
     "pino": "^9.0.0",
     "pino-pretty": "^13.0.0",
     "rxjs": "^7.8.2",

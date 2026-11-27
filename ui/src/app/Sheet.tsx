@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type PanInfo } from 'motion/react';
 import { EASE_OUT } from '../lib/motion';
 
@@ -21,6 +21,8 @@ export function useNarrow() {
 
 const OUT = [0.65, 0, 0.35, 1] as const;
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Sheet({
   open,
   onClose,
@@ -41,13 +43,55 @@ export function Sheet({
 }) {
   const narrow = useNarrow();
   const drawer = variant === 'drawer' && !narrow;
+  const box = useRef<HTMLDivElement>(null);
+  // The latest values, so the key handler below is installed once per opening.
+  const latest = useRef({ locked, onClose });
+  latest.current = { locked, onClose };
 
+  // A modal dialog: focus moves in when it opens, Tab and Shift+Tab stay inside, Escape closes it (unless a proof
+  // is running), and focus goes back to what opened it.
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !locked && onClose();
+    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const raf = requestAnimationFrame(() => {
+      const el = box.current;
+      if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (!latest.current.locked) latest.current.onClose();
+        return;
+      }
+      const el = box.current;
+      if (e.key !== 'Tab' || !el) return;
+      const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
+      if (!items.length) {
+        e.preventDefault();
+        el.focus({ preventScroll: true });
+        return;
+      }
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const at = document.activeElement;
+      if (!el.contains(at)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && (at === first || at === el)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && at === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, locked, onClose]);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKey);
+      if (back?.isConnected && (!document.activeElement || document.activeElement === document.body || box.current?.contains(document.activeElement)))
+        back.focus({ preventScroll: true });
+    };
+  }, [open]);
 
   const onDragEnd = (_: unknown, info: PanInfo) => {
     if (!locked && (info.offset.y > 110 || info.velocity.y > 600)) onClose();
@@ -86,6 +130,8 @@ export function Sheet({
           onClick={() => !locked && onClose()}
         >
           <motion.div
+            ref={box}
+            tabIndex={-1}
             className={`sheet${drawer ? ' is-drawer' : ''} ${className}`}
             role="dialog"
             aria-modal="true"

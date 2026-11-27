@@ -4,7 +4,18 @@ import type { Note } from '../../../../src/note';
 import type { Attachment, FileRef } from '../../../../src/file-format';
 export type { Profile, Note, Attachment, FileRef };
 
-export type CircuitName = 'admit' | 'signal' | 'respond' | 'confirm' | 'leaveNote' | 'setProfile';
+export type CircuitName = 'admit' | 'signal' | 'respond' | 'confirm' | 'leaveNote' | 'setProfile' | 'stamp';
+
+/** What each circuit's row in the public feed means, in a sentence: the feed's tooltip. */
+export const CIRCUIT_INFO: Record<CircuitName, string> = {
+  admit: 'The room operator admitted a member key with its public profile.',
+  signal: 'A member sealed a half: an envelope and two nullifiers. Not who, not for whom.',
+  respond: 'A member answered envelopes addressed to them.',
+  confirm: 'A match was recorded. Only the two members know whose.',
+  leaveNote: 'A matched member left a note for the pair, encrypted with the pair’s key.',
+  setProfile: 'A member rewrote their own public profile.',
+  stamp: 'A member of a match stamped a file: a fixed marker at an index only the pair can work out. The transaction names the match and its block dates it; not which member, not which file.',
+};
 
 export interface Person {
   handle: string;
@@ -45,6 +56,21 @@ export interface FeedItem {
 
 export type SealStage = 'prove' | 'submit' | 'filed' | 'sync';
 
+/** Where one member's stamp of a file landed, as far as this device knows. Both fields are absent until it learns them. */
+export interface StampMark {
+  block?: number;
+  /** The block's time, in ms since the epoch. */
+  at?: number;
+}
+
+/** Who has stamped one file for a pair, from the ledger the engine last read. Absent side: not stamped. */
+export interface StampStatus {
+  /** SHA-256 of the file's plaintext, computed on this device. It never leaves it. */
+  digestHex: string;
+  mine?: StampMark;
+  theirs?: StampMark;
+}
+
 /** Live mode only: the wallet connection and this browser's membership. */
 export interface LiveStatus {
   /** no-wallet: Lace isn't installed or has no Midnight wallet. */
@@ -73,6 +99,49 @@ export interface LiveStatus {
   lastRead?: number;
 }
 
+/** One message in a pair's conversation, as this device sees it. Only the two members can read it. */
+export interface ChatMessage {
+  /** The event id: unique per message. */
+  id: string;
+  from: 'me' | 'them';
+  /** This author's message number in the pair, from 1. */
+  seq: number;
+  /** When it was written, in ms since the epoch. */
+  at: number;
+  text: string;
+  /** A sealed PDF or Word file (kind, size, ref). Opened with openChatFile(). */
+  file?: FileRef;
+  /** 'sent' once at least one relay stored it. Messages from them are always 'sent'. */
+  state: 'sending' | 'sent' | 'failed';
+  /** How many relays answered OK for a message this device sent. */
+  acks?: number;
+  /** When this device received it (ms), for a message a relay pushed live rather than from its stored history. */
+  rcvAt?: number;
+}
+
+/** A pair's conversation: the messages in reading order. */
+export interface ChatThread {
+  handle: string;
+  messages: ChatMessage[];
+  /** Messages from them that never arrived or were removed from the relays: their numbers skip. */
+  missing: number;
+  /** The same for your own messages (one your match removed, or one that never reached a relay). */
+  missingMine: number;
+  /** Messages from them sent after the last one this device marked read, or that arrived after it was marked. */
+  unread: number;
+  /** The id of the first of those, in reading order. */
+  firstUnread?: string;
+  /** Still reading the thread's history from the relays. */
+  loading: boolean;
+}
+
+/** One line in the conversation list. */
+export interface ChatSummary {
+  handle: string;
+  unread: number;
+  last?: { from: 'me' | 'them'; text: string; at: number; hasFile: boolean };
+}
+
 export interface EngineView {
   ready: boolean;
   mode: 'sandbox' | 'live';
@@ -95,11 +164,20 @@ export interface EngineView {
   busy: boolean;
   /** Present on the Live engine only. */
   live?: LiveStatus;
+  /** Conversations: one per match, newest activity first, matches with no messages last. Absent where chat isn't available. */
+  chats?: ChatSummary[];
+  /** How many relays the conversations are connected to right now. */
+  chatNet?: { up: number; total: number };
+  /** The room takes stamps: the 'stamp' circuit is in this build and deployed in the room (Live re-checks on every read). */
+  stampLive?: boolean;
 }
 
 export interface Engine {
   getView(): EngineView;
   subscribe(cb: () => void): () => void;
+  /** The other mode is on screen: stop polling and close network connections until resume(). */
+  pause?(): void;
+  resume?(): void;
   actAs(handle: string): void;
   seal(target: string, onStage?: (s: SealStage) => void): Promise<{ mutualWith?: string }>;
   reset(): Promise<void>;
@@ -137,6 +215,34 @@ export interface Engine {
   disconnect?(): void;
   /** Live only: remove this browser's seat (key, seals, note drafts, draft files) and start over as a visitor. Offer the backup first. */
   signOut?(): Promise<void>;
+
+  // Conversations: unlimited messages between two matched members, end-to-end encrypted with the pair's key
+  // and carried off chain by relays. No transaction, no wallet: only the member key on this device.
+
+  /** The conversation with `handle`. The same object until it changes, so it can feed useSyncExternalStore. */
+  chatThread?(handle: string): ChatThread;
+  /**
+   * Seals and sends a message to a match. Resolves with its id once it shows in the thread. Throws a sentence a
+   * person can act on if it can't be sent. A file is sealed for the pair and uploaded first; `onStage` reports
+   * those steps ("Sealing your file", ...).
+   */
+  sendChat?(handle: string, text: string, file?: Attachment, onStage?: (stage: string) => void): Promise<string | undefined>;
+  /** Sends a message that no relay accepted again, unchanged. */
+  retryChat?(handle: string, id: string): Promise<void>;
+  /** Marks everything in the conversation as read on this device. */
+  markChatRead?(handle: string): void;
+  /** Fetches and opens the file on a message. Decrypted on this device; the ref in the message is checked first. */
+  openChatFile?(handle: string, id: string): Promise<Attachment>;
+
+  // Stamps: an opt-in, permanent, non-deniable record on chain that a member of a match stamped a file with this
+  // SHA-256 for the pair. Only the other member can check it (they need the pair's key and the file).
+
+  /** After a match: who stamped `file` for the pair, from the ledger this engine already read. Hashed on this device; nothing is fetched. */
+  stampStatus?(handle: string, file: Attachment): Promise<StampStatus>;
+  /** After a match: stamps `file` for the pair. Throws a sentence a person can act on if it can't. Live: one Lace transaction. */
+  stampFile?(handle: string, file: Attachment, onStage?: (s: SealStage | string) => void): Promise<StampStatus>;
+  /** Live only, on request: the block (and its time) a stamp landed in, found by asking the public indexer, which learns which match is checked. */
+  findStampBlock?(handle: string, file: Attachment, who: 'me' | 'them'): Promise<{ block: number; at?: number } | undefined>;
 }
 
 export const SLOTS = 8;

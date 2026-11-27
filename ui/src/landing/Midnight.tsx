@@ -124,17 +124,27 @@ function Slots() {
   );
 }
 
+// v2 on Preview: prover key size, proving time and fee, from README.md's circuits table and EVIDENCE.md.
 const CIRCUITS = [
-  { c: 'admit', k: 13, key: '12.3 MB', t: '2.7–3.2 s' },
-  { c: 'signal', k: 14, key: '24.7 MB', t: '5.6–6.5 s' },
-  { c: 'respond', k: 13, key: '12.3 MB', t: '—' },
-  { c: 'confirm', k: 13, key: '12.3 MB', t: '3.2 s' },
+  { c: 'admit', key: '24.6 MB', t: '4.6–5.0 s', fee: '0.21–0.49' },
+  { c: 'signal', key: '24.7 MB', t: '5.3–6.1 s', fee: '0.24–0.53' },
+  { c: 'respond', key: '4.2 MB', t: '1.4–1.6 s', fee: '0.23–0.26' },
+  { c: 'confirm', key: '4.2 MB', t: '1.3–1.4 s', fee: '0.31–0.33' },
+  { c: 'leaveNote', key: '2.1 MB', t: '0.8 s', fee: '0.26–0.65' },
+  { c: 'setProfile', key: '2.1 MB', t: '—', fee: '—' },
+  { c: 'stamp', key: '2.1 MB', t: '0.8 s', fee: '0.26' },
 ];
+/** Test count, kept in step with README.md and the docs. */
+const TESTS = '246';
 
+// The v2 room's human match, then the first stamp: EVIDENCE.md, "A human match on v2" and "Stamps".
 const TXS = [
-  { what: 'alice seals for acme', h: '3abc4ab81f6ca8a23b43ac392bae2b293ba3dbede96a0db6d95219d7ee9b8c9c', b: 277509, p: '6.5 s' },
-  { what: 'acme seals back, answering alice', h: '9355d771c619bfaa4c222539e283130a202180d583636c43dcf53d597287b779', b: 277513, p: '5.6 s' },
-  { what: 'alice’s client confirms the match', h: '8da10d944ca5931cadcdc8f7e3fc9d0e5e96c32e59fe529fdf5dbac8af5395ce', b: 277517, p: '3.2 s' },
+  { what: 'A new member joins from a browser', h: '28708c7b3a2b93c4747051d0d70ab742e834fad6e8689a9e1058088f05ada670', b: 290758, fee: '0.49' },
+  { what: 'They seal for @acme', h: '2ea51bd2a7349e5087eed327d61028079a630a451f6799dd22843bf246b8742a', b: 291528, fee: '0.29' },
+  { what: '@acme seals back', h: 'cb8201175b195be56859b89a7ad657b9c2a30219bc0eccc77ac25389abdd98be', b: 292010, fee: '0.29' },
+  { what: 'The match is recorded', h: '6ac88f02edeeaa5298c31c9962cd0897505352ae595bc4a2d4d783c4857c9098', b: 292040, fee: '0.33' },
+  { what: 'A sealed note, with a file', h: 'f31cdb2bf823225f5d44ff08715539546006d17b4ff9c005d992f3e6bb4c6184', b: 292051, fee: '0.26' },
+  { what: '@acme stamps its role brief', h: '000a5ff01aa9cc4d446d41924454f0e08ecacbd7d6105c9e1a7a906d0dbd00ba', b: 293509, fee: '0.26' },
 ];
 
 export function Midnight() {
@@ -193,31 +203,34 @@ export function Midnight() {
               <thead>
                 <tr>
                   <th>circuit</th>
-                  <th>k</th>
                   <th>prover key</th>
                   <th>proving</th>
+                  <th>DUST</th>
                 </tr>
               </thead>
               <tbody>
                 {CIRCUITS.map((c) => (
                   <tr key={c.c}>
                     <td>{c.c}</td>
-                    <td>{c.k}</td>
                     <td>{c.key}</td>
                     <td>{c.t}</td>
+                    <td>{c.fee}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <h3 className="bc-title">Four circuits</h3>
-            <p className="bc-text">Compact 0.28, ledger 9, proof server 9.0.2. Ten simulator tests cover leaks, replays, crossing signals and the slot limit.</p>
+            <h3 className="bc-title">Seven circuits</h3>
+            <p className="bc-text">
+              Compact 0.28, proof server 9.0.2, {TESTS} tests. <span className="mono">stamp</span> joined the live room in place, with one maintenance
+              transaction.
+            </p>
           </div>
 
           <div className="bento-card proof-card">
             <div className="bc-top">
               <h3 className="bc-title">Ran end to end on Preview</h3>
               <span className="chip">
-                <span className="pulse-dot" /> 11 of 11 checks passed
+                <span className="pulse-dot" /> v2 room · all SUCCESS
               </span>
             </div>
             <ul className="txs">
@@ -228,12 +241,12 @@ export function Midnight() {
                     {t.h.slice(0, 10)}…{t.h.slice(-6)}
                   </span>
                   <span className="tx-b mono dim">#{t.b.toLocaleString()}</span>
-                  <span className="tx-p mono dim">{t.p} proving</span>
+                  <span className="tx-p mono dim">{t.fee} DUST</span>
                 </li>
               ))}
             </ul>
-            <a className="bc-link ulink" href={`${REPO}/blob/main/deployments/preview.json`} target="_blank" rel="noreferrer">
-              Full record in deployments/preview.json ↗
+            <a className="bc-link ulink" href={`${REPO}/blob/main/EVIDENCE.md#v2-on-preview`} target="_blank" rel="noreferrer">
+              Every hash, and one command to check them, in EVIDENCE.md ↗
             </a>
           </div>
         </div>

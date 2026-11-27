@@ -24,10 +24,39 @@ import { emptyProfile, encodeProfile, profileProblems, type Profile } from '../.
 import { noteIndex, noteLeft, noteProblems, pairNotes, sealNote, type Note } from '../../../../src/note';
 import { httpFileHost, openFile, sealFile, toAttachment, type Attachment, type FileRef } from '../../../../src/file';
 import { ROOM_CAST, roomAdminSecret } from '../../../../src/room-public';
+import { CHAT_RELAYS, chatProblems, nostrTransport } from '../../../../src/chat';
+import {
+  blockTime,
+  fileDigest,
+  firstBlockWith,
+  hasStampCircuit,
+  isStampHex,
+  pairStamps,
+  prepareStamp,
+  stampArgs,
+  stampIndexOf,
+  stampKeyHex,
+  stampLiveOn,
+  stampProblem,
+} from '../../../../src/stamp';
 import room from '../../../../deployments/preview-room.json';
-import { PREVIEW, readLedgerAt } from '../ledger';
+import { PREVIEW, readLedgerAt, readLedgerAtHeight, type LastAction } from '../ledger';
 import { KeyCache, fastLedger, snapshot, type Me, type Snap } from './keycache';
-import type { CircuitName, DirectoryRow, Engine, EngineView, FeedItem, LiveStatus, PairInfo, Person, SealStage } from './types';
+import { ChatBook, emptyThread, storedSeen } from './chatbook';
+import type {
+  ChatThread,
+  CircuitName,
+  DirectoryRow,
+  Engine,
+  EngineView,
+  FeedItem,
+  LiveStatus,
+  PairInfo,
+  Person,
+  SealStage,
+  StampMark,
+  StampStatus,
+} from './types';
 
 export const ROOM_ADDRESS: string = room.contract.address;
 const INDEXER_WS = 'wss://indexer.preview.midnight.network/api/v4/graphql/ws';
@@ -38,7 +67,7 @@ const CONNECT_PATIENCE_MS = 25_000;
 const HEARTBEAT_MS = 20_000;
 /** Members that exist for testing (the e2e script's self-admitted key) and stay out of the directory. */
 const HIDDEN = new Set(['probe']);
-/** Every circuit a member may call, in the order a new member is likely to need them. Their keys are fetched ahead. */
+/** Every circuit a member may call, in the order a new member is likely to need them. Their keys are fetched ahead. 'stamp' joins them only in a room that has it. */
 const MEMBER_CIRCUITS: CircuitName[] = ['signal', 'respond', 'confirm', 'leaveNote', 'setProfile'];
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -92,6 +121,13 @@ class CachedZk extends FetchZkConfigProvider<CircuitName> {
   }
 }
 const STORE_KEY = `mutual:live:v1:${ROOM_ADDRESS}`;
+/** When this browser last read each conversation: { [relay key prefix]: ms }. Times only, never a message. */
+const CHAT_SEEN_KEY = `cleave-chat-seen:v1:${ROOM_ADDRESS}`;
+/**
+ * Where stamps this browser knows of landed: { [stamp key hex]: [block, ms] } (ms 0 when unknown). Public facts about
+ * entries only the pair can find; kept so a stamp's date shows again without asking the indexer.
+ */
+const STAMP_BLOCKS_KEY = `cleave-stamp-blocks:v1:${ROOM_ADDRESS}`;
 
 const CompiledMutual = CompiledContract.make('CleaveContract', Contract).pipe(
   CompiledContract.withWitnesses(witnesses),
@@ -255,6 +291,34 @@ function fileStepError(e: unknown): FileStepError {
   return new FileStepError(/nothing was sent/i.test(msg) ? msg : `${msg.replace(/\.?$/, '.')} Nothing was sent.`);
 }
 
+// ---- stamp blocks ---------------------------------------------------------------
+
+function loadStampBlocks(): Map<string, StampMark> {
+  const out = new Map<string, StampMark>();
+  try {
+    const raw = localStorage.getItem(STAMP_BLOCKS_KEY);
+    const v = raw ? (JSON.parse(raw) as unknown) : null;
+    if (v && typeof v === 'object')
+      for (const [k, e] of Object.entries(v as Record<string, unknown>)) {
+        if (!/^[0-9a-f]{64}$/.test(k) || !Array.isArray(e) || !Number.isSafeInteger(e[0]) || e[0] <= 0) continue;
+        out.set(k, { block: e[0] as number, ...(Number.isSafeInteger(e[1]) && (e[1] as number) > 0 ? { at: e[1] as number } : {}) });
+      }
+  } catch {
+    /* storage blocked or the value is malformed: start empty */
+  }
+  return out;
+}
+
+function saveStampBlocks(m: Map<string, StampMark>) {
+  try {
+    const out: Record<string, number[]> = {};
+    for (const [k, v] of m) if (v.block) out[k] = [v.block, v.at ?? 0];
+    localStorage.setItem(STAMP_BLOCKS_KEY, JSON.stringify(out));
+  } catch {
+    /* storage blocked: the blocks are found again on request */
+  }
+}
+
 // ---- providers ---------------------------------------------------------------
 
 /** Private state lives in this tab's memory. The durable part (key and outgoing signals) is in localStorage, above. */
@@ -295,8 +359,8 @@ function memoryPrivateStateProvider() {
 /** Shown when the room's ledger can't be read: the indexer is down, or the room address points at an older contract. */
 const READ_FAIL = 'Could not read the room on Preview. The indexer may be down, or the room is on an older contract. Sandbox works without it.';
 
-/** Turns wallet and proof-server failures into sentences a person can act on. */
-export function explain(e: unknown): string {
+/** Turns wallet and proof-server failures into sentences a person can act on. `circuit` words the contract's refusals for that call. */
+export function explain(e: unknown, circuit?: CircuitName): string {
   const err = e as { code?: string; reason?: string; message?: string; cause?: unknown };
   // The SDK wraps the wallet's failure: read the whole cause chain, not just the top message.
   const chain: string[] = [];
@@ -317,7 +381,9 @@ export function explain(e: unknown): string {
   if (/Handle already taken/i.test(msg)) return 'That handle is taken. Pick another.';
   if (/already signalled|already sealed for them/i.test(msg)) return 'You already sealed a half for them.';
   if (/No signal slots left|No seals left|slot already used/i.test(msg)) return 'All eight of your halves are sealed.';
-  if (/Not a match/i.test(msg)) return 'Notes can only be sent after a match.';
+  if (/Not a match/i.test(msg)) return circuit === 'stamp' ? 'Stamps are only for matches.' : 'Notes can only be sent after a match.';
+  if (/Already stamped/i.test(msg)) return 'You already stamped this file.';
+  if (/Operation 'stamp' is undefined|operation stamp|no stamp circuit/i.test(msg)) return 'This room doesn’t take stamps yet. Nothing was sent.';
   if (/Note already left/i.test(msg)) return 'You already sent your note for this match. Each side sends one.';
   if (/haven't sealed for them|haven’t sealed for them/i.test(msg)) return 'This key has no seal for them on the ledger.';
   if (/Failed to fetch|NetworkError|ECONNREFUSED|6300/i.test(msg)) return 'Could not reach the proof server. In Lace, set Settings › Midnight › Proof server to Local (localhost:6300) and make sure it is running.';
@@ -376,6 +442,24 @@ export class LiveEngine implements Engine {
   private connectTimer = 0;
   private status: LiveStatus;
   private view: EngineView;
+  /** This key's conversations. Made when the first match needs one, dropped with the key. */
+  private chat: ChatBook | null = null;
+  /** The Sandbox is on screen: no polling, no relay sockets. */
+  private paused = false;
+  /** The room has the 'stamp' circuit: this build has it and the deployed contract has its verifier key. Re-read on every poll. */
+  private stampOn = false;
+  /** Where stamps landed, by stamp key hex: from our own transactions, the feed, or a search the person asked for. Persisted. */
+  private stampBlocks = loadStampBlocks();
+  /** Stamp keys (either author) of files this device has hashed for a pair: the feed records their block when they land. */
+  private watched = new Set<string>();
+  /** Both stamp keys for a pair and a digest, computed once per key. */
+  private stampKeyMemo = new Map<string, { mine: string; theirs: string }>();
+  /** SHA-256 of each file this device hashed, by its bytes, so a file is hashed once. */
+  private digests = new WeakMap<Uint8Array, Promise<Uint8Array>>();
+  /** The key cache of the current Lace connection, so a room that gains 'stamp' fetches its keys ahead too. */
+  private zk: CachedZk | null = null;
+  /** The contract action the last read's state is as of (its block and time), when the indexer agreed on it. */
+  private lastAction: LastAction | undefined;
 
   constructor() {
     const saved = loadSaved();
@@ -414,10 +498,30 @@ export class LiveEngine implements Engine {
     this.timer = window.setInterval(() => void this.refresh().catch(() => {}), POLL_MS);
   }
 
+  /** Live is off screen (the Sandbox is on): stop reading the ledger and close the relay sockets. */
+  pause(): void {
+    if (this.paused) return;
+    this.paused = true;
+    window.clearInterval(this.timer);
+    this.timer = 0;
+    this.chat?.pause();
+  }
+
+  resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.chat?.resume();
+    void this.refresh().catch(() => {});
+    window.clearInterval(this.timer);
+    this.timer = window.setInterval(() => void this.refresh().catch(() => {}), POLL_MS);
+  }
+
   dispose() {
     window.clearInterval(this.timer);
     window.clearInterval(this.beat);
     window.clearTimeout(this.connectTimer);
+    this.chat?.dispose();
+    this.chat = null;
   }
 
   // -- persistence
@@ -486,6 +590,13 @@ export class LiveEngine implements Engine {
     }
     this.draftFiles.clear();
     await clearDraftFiles();
+    try {
+      localStorage.removeItem(CHAT_SEEN_KEY);
+      localStorage.removeItem(STAMP_BLOCKS_KEY);
+    } catch {
+      /* storage blocked: nothing was saved */
+    }
+    this.stampBlocks.clear();
     this.useIdentity({ sk: M.randomScalar(), handle: undefined, outgoing: [], drafts: {} });
     this.save();
     await this.refresh().catch(() => {});
@@ -493,6 +604,11 @@ export class LiveEngine implements Engine {
 
   /** Switches the engine to another identity and forgets everything tied to the old one. */
   private useIdentity(id: { sk: bigint; handle?: string; outgoing: OutgoingSignal[]; drafts: Record<string, Note> }) {
+    // Conversations belong to the key: close the relays and forget every thread before switching.
+    this.chat?.dispose();
+    this.chat = null;
+    this.stampKeyMemo.clear();
+    this.watched.clear();
     this.sk = id.sk;
     this.handle = id.handle;
     this.outgoing = id.outgoing;
@@ -519,8 +635,13 @@ export class LiveEngine implements Engine {
   // -- reading
 
   private async refresh(): Promise<void> {
-    const { ledger: l, block } = await readLedgerAt(ROOM_ADDRESS);
+    const { ledger: l, block, state, last } = await readLedgerAt(ROOM_ADDRESS, true);
+    // The room gains 'stamp' with a maintenance update at the same address, so this is re-read every time.
+    const stampOn = hasStampCircuit() && stampLiveOn(state);
+    if (stampOn && !this.stampOn && this.status.joined) void this.zk?.warm(['stamp']);
+    this.stampOn = stampOn;
     this.l = l;
+    this.lastAction = last;
     this.block = block;
     const myPk = this.me().pk;
     const next = snapshot(l);
@@ -559,11 +680,18 @@ export class LiveEngine implements Engine {
     add('nullifier', a.spent, b.spent);
     add('response', a.responses, b.responses);
     add('match id', a.matches, b.matches);
+    // Notes and stamps share the notes map: a stamp's value is the fixed marker, never a note's ciphertext.
     let newNotes = 0;
+    const newStamps: string[] = [];
     for (const [k, v] of b.notes)
       if (!a.notes.has(k)) {
-        newNotes++;
-        bits.push({ label: 'note index', hex: shortHex(k) }, { label: `ciphertext (${v.length / 2} B)`, hex: shortHex(v) });
+        if (isStampHex(v)) {
+          newStamps.push(k);
+          bits.push({ label: 'stamp index', hex: shortHex(k) }, { label: 'stamp marker (fixed)', hex: shortHex(v) });
+        } else {
+          newNotes++;
+          bits.push({ label: 'note index', hex: shortHex(k) }, { label: `ciphertext (${v.length / 2} B)`, hex: shortHex(v) });
+        }
         if (this.own.has(k)) mine = true;
       }
     let profileChanged = false;
@@ -576,6 +704,12 @@ export class LiveEngine implements Engine {
         bits.push({ label: 'profile key', hex: shortHex(k) }, { label: 'profile (public)', hex: shortHex(v) });
       }
     const grew = b.members > a.members;
+    // A stamp of a file this device has hashed, dated from the feed without asking anyone: only when it is the one
+    // thing that changed since the last read, so the contract's latest action (read with this state) is its own call.
+    // Otherwise its block stays unknown, and the line offers to ask the indexer.
+    const only = newStamps.length === 1 && bits.length === 2 && !grew ? newStamps[0]! : undefined;
+    const last = this.lastAction;
+    if (only && last?.call && this.watched.has(only) && !this.stampBlocks.get(only)?.block) this.setStampMark(only, { block: last.block, at: last.at }, false);
     if (!bits.length && !grew) return null;
     const circuit: CircuitName =
       b.matches.size > a.matches.size
@@ -586,9 +720,11 @@ export class LiveEngine implements Engine {
             ? 'admit'
             : newNotes > 0
               ? 'leaveNote'
-              : profileChanged
-                ? 'setProfile'
-                : 'respond';
+              : newStamps.length > 0
+                ? 'stamp'
+                : profileChanged
+                  ? 'setProfile'
+                  : 'respond';
     // Only this key can rewrite its own profile, so a change there is ours.
     if (circuit === 'setProfile' && myProfileChanged) mine = true;
     if (circuit === 'respond' && this.ownRespond) {
@@ -654,6 +790,21 @@ export class LiveEngine implements Engine {
       const pk = keys.get(h)!;
       return { handle: h, mineSent: this.keys.noteSent(l, me, pk), theirsIn: this.keys.noteIn(l, me, pk) };
     });
+    // Conversations follow the matches: the relays are first opened when there is one. Same pairs: nothing happens.
+    if (joined && (matches.length || this.chat)) {
+      if (!this.chat) {
+        this.chat = new ChatBook({
+          sk: this.sk,
+          transport: () => nostrTransport(CHAT_RELAYS),
+          ownsTransport: true,
+          seen: storedSeen(CHAT_SEEN_KEY),
+          onChange: () => this.emit(),
+        });
+        if (this.paused) this.chat.pause();
+      }
+      this.chat.setPairs(new Map(matches.map((h) => [h, keys.get(h)!])));
+    }
+    const chatNet = joined ? this.chat?.net() : undefined;
     return {
       ready: true,
       mode: 'live',
@@ -665,12 +816,14 @@ export class LiveEngine implements Engine {
       slotsLeft: this.keys.slotsLeft(l, me),
       matches,
       pairs,
-      ...(joined ? { myProfile: this.keys.profile(l, myPk) ?? emptyProfile() } : {}),
+      ...(joined ? { myProfile: this.keys.profile(l, myPk) ?? emptyProfile(), chats: this.chat?.summaries() ?? [] } : {}),
+      ...(chatNet ? { chatNet } : {}),
       stats: { members: l.members, signals: l.signals, matches: l.matchCount },
       feed: this.feed.map((f) => ({ ...f })),
       block: this.block,
       busy: this.status.txInFlight,
       live,
+      stampLive: this.stampOn,
     };
   }
 
@@ -746,6 +899,7 @@ export class LiveEngine implements Engine {
     window.clearInterval(this.beat);
     this.api = null;
     this.providers = null;
+    this.zk = null;
     this.patch({ wallet: 'disconnected', error, address: undefined });
   }
 
@@ -806,8 +960,10 @@ export class LiveEngine implements Engine {
     this.patch({ wallet: 'connected', address, error: undefined });
     window.clearInterval(this.beat);
     this.beat = window.setInterval(() => void this.heartbeat(), HEARTBEAT_MS);
-    // Fetch the keys the next transactions need now, while the person is still typing.
-    void zk.warm(this.status.joined ? MEMBER_CIRCUITS : ['admit', ...MEMBER_CIRCUITS]);
+    // Fetch the keys the next transactions need now, while the person is still typing. 'stamp' only in a room that has it.
+    this.zk = zk;
+    const member: CircuitName[] = this.stampOn ? [...MEMBER_CIRCUITS, 'stamp'] : MEMBER_CIRCUITS;
+    void zk.warm(this.status.joined ? member : ['admit', ...member]);
   }
 
   /** Reports proving progress and retries the proof server's 429 (queue full) with backoff. */
@@ -870,10 +1026,10 @@ export class LiveEngine implements Engine {
         privateStateId: id,
         circuitId: circuit,
         args,
-      } as never)) as { public: { txHash: string; blockHeight: number } };
+      } as never)) as { public: { txHash: string; blockHeight: number; blockTimestamp?: number } };
       return res.public;
     } catch (e) {
-      const msg = e instanceof FileStepError ? e.message : explain(e);
+      const msg = e instanceof FileStepError ? e.message : explain(e, circuit);
       this.patch({ error: msg });
       throw new Error(msg);
     } finally {
@@ -1069,5 +1225,182 @@ export class LiveEngine implements Engine {
     }
     await this.refresh();
     return mutualWith ? { mutualWith } : {};
+  }
+
+  // -- conversations: off chain, no Lace. Only the member key in this browser.
+
+  chatThread(handle: string): ChatThread {
+    return this.chat?.thread(handle) ?? emptyThread(handle);
+  }
+
+  /**
+   * Seals a message to a match and publishes it to the relays. A file is sealed for the pair and uploaded to the file
+   * host first, with the same steps and messages as a note's file. Nothing is published if any step fails.
+   */
+  async sendChat(handle: string, text: string, file?: Attachment, onStage?: (stage: string) => void): Promise<string | undefined> {
+    if (!this.status.joined) throw new Error('Join the room first.');
+    const chat = this.chat;
+    const them = chat?.pkOf(handle);
+    if (!chat || !them) throw new Error(`You and @${handle} haven’t matched. Conversations open after a match.`);
+    // Checked from its bytes: a renamed or oversized file throws a sentence here, before anything is sealed.
+    const a = file ? toAttachment(file.name, file.bytes) : undefined;
+    const problems = chatProblems(text, a ? pendingRef(a) : undefined);
+    if (problems.length) throw new Error(problems.join(' '));
+    let ref: FileRef | undefined;
+    if (a) {
+      try {
+        onStage?.('Sealing your file');
+        const { blob, file: r } = await sealFile(this.sk, them, a);
+        onStage?.('Uploading the sealed file');
+        if ((await this.host.put(blob)) !== r.ref) throw new Error('The file host stored something else.');
+        ref = r;
+      } catch (e) {
+        throw fileStepError(e);
+      }
+    }
+    if (this.chat !== chat) throw new Error('The seat changed. Nothing was sent.');
+    return chat.send(handle, text, ref);
+  }
+
+  async retryChat(handle: string, id: string): Promise<void> {
+    await this.chat?.retry(handle, id);
+  }
+
+  markChatRead(handle: string): void {
+    this.chat?.markRead(handle);
+  }
+
+  /** Fetches the sealed file a message points at and opens it on this device. The ref in the message is checked before decrypting. */
+  async openChatFile(handle: string, id: string): Promise<Attachment> {
+    const them = this.chat?.pkOf(handle);
+    const m = this.chat?.message(handle, id);
+    if (!them || !m) throw new Error('That message isn’t in this conversation.');
+    if (!m.file) throw new Error('This message has no file attached.');
+    let blob: Uint8Array | undefined;
+    try {
+      blob = await this.host.get(m.file.ref);
+    } catch (e) {
+      throw new Error(e instanceof TypeError ? 'Could not reach the file host. Check your connection and try again.' : (e as Error).message);
+    }
+    if (!blob) throw new Error('The file is no longer on the file host. Sealed files are kept for 90 days.');
+    return openFile(this.sk, them, m.from === 'me' ? this.me().pk : them, blob, m.file);
+  }
+
+  // -- stamps: a permanent record that a member of a match stamped a file. One Lace transaction each.
+
+  /** The public key of a member we could share a pair with, from the last read. */
+  private pkOf(handle: string): JubjubPoint {
+    const d = this.prev?.directory.find((x) => x.handle === handle);
+    if (!d || M.samePoint(d.publicKey, this.me().pk)) throw new Error(`@${handle} is not in the room.`);
+    return d.publicKey;
+  }
+
+  /** SHA-256 of a file's plaintext, once per file. */
+  private digest(file: Attachment): Promise<Uint8Array> {
+    let p = this.digests.get(file.bytes);
+    if (!p) {
+      p = fileDigest(file.bytes);
+      this.digests.set(file.bytes, p);
+      p.catch(() => this.digests.delete(file.bytes));
+    }
+    return p;
+  }
+
+  /** Where each member's stamp of `digest` for the pair would be, as hex. Both are watched from now on, so the feed can date them. */
+  private stampKeys(them: JubjubPoint, digest: Uint8Array): { mine: string; theirs: string } {
+    const k = `${M.pointKey(them)}|${M.toHex(digest)}`;
+    let keys = this.stampKeyMemo.get(k);
+    if (!keys) {
+      keys = { mine: stampKeyHex(this.sk, them, this.me().pk, digest), theirs: stampKeyHex(this.sk, them, them, digest) };
+      this.stampKeyMemo.set(k, keys);
+    }
+    this.watched.add(keys.mine);
+    this.watched.add(keys.theirs);
+    return keys;
+  }
+
+  private setStampMark(key: string, mark: StampMark, overwrite: boolean) {
+    if (!mark.block || (!overwrite && this.stampBlocks.get(key)?.block)) return;
+    this.stampBlocks.set(key, { ...mark });
+    saveStampBlocks(this.stampBlocks);
+  }
+
+  private markOf(key: string): StampMark {
+    const m = this.stampBlocks.get(key);
+    return m ? { ...m } : {};
+  }
+
+  /** Who stamped `file` for the pair, from the last ledger read: no request. The block and time show when this browser knows them. */
+  async stampStatus(handle: string, file: Attachment): Promise<StampStatus> {
+    const l = this.l;
+    if (!l) throw new Error('The room hasn’t loaded yet. Try again in a moment.');
+    const them = this.pkOf(handle);
+    const d = await this.digest(file);
+    const keys = this.stampKeys(them, d);
+    const s = pairStamps(l, this.sk, them, d);
+    return { digestHex: M.toHex(d), ...(s.mine ? { mine: this.markOf(keys.mine) } : {}), ...(s.theirs ? { theirs: this.markOf(keys.theirs) } : {}) };
+  }
+
+  /**
+   * Stamps `file` for the pair: one transaction, in turn with the others. The digest goes in as the circuit's private
+   * argument; the block comes back with the transaction, so this browser can date its own stamp without asking anyone.
+   */
+  async stampFile(handle: string, file: Attachment, onStage?: (s: SealStage | string) => void): Promise<StampStatus> {
+    if (!this.status.joined) throw new Error('Join the room first.');
+    if (!this.stampOn) throw new Error('This room doesn’t take stamps yet.');
+    if (!this.providers || this.status.wallet !== 'connected') throw new Error('Connect Lace first.');
+    const d = await this.digest(file);
+    try {
+      await this.refresh();
+    } catch {
+      throw new Error('Could not read the room on Preview. Nothing was sent.');
+    }
+    const them = this.pkOf(handle);
+    // The same checks the circuit makes, so a refusal costs no fee and no approval.
+    const problem = stampProblem(this.l!, this.sk, them, d);
+    if (problem === 'not-matched') throw new Error('Stamps are only for matches.');
+    if (problem === 'already-stamped') throw new Error('You already stamped this file.');
+    const keys = this.stampKeys(them, d);
+    // Marked before sending, so the feed shows it as ours even if a poll reads the block first.
+    this.own.add(keys.mine);
+    this.stage = onStage ?? null;
+    try {
+      onStage?.('prove');
+      const res = await this.serial(() => this.call('stamp', 'member', prepareStamp(this.ps(), them), stampArgs(d), `Stamping a file for @${handle}`));
+      this.setStampMark(keys.mine, { block: res.blockHeight, at: res.blockTimestamp ?? Date.now() }, true);
+      onStage?.('filed');
+    } finally {
+      this.stage = null;
+    }
+    // The stamp landed: say so with its block even if the re-read fails or the indexer hasn't caught up yet.
+    await this.refresh().catch(() => {});
+    const s = await this.stampStatus(handle, file).catch((): StampStatus => ({ digestHex: M.toHex(d) }));
+    return s.mine ? s : { ...s, mine: this.markOf(keys.mine) };
+  }
+
+  /**
+   * Finds the block a stamp landed in by binary search over past states on the public indexer, then that block's time.
+   * The reads converge on the stamp's block, so the indexer learns which match this browser is checking: only on request.
+   */
+  async findStampBlock(handle: string, file: Attachment, who: 'me' | 'them'): Promise<{ block: number; at?: number } | undefined> {
+    if (!this.l) throw new Error('The room hasn’t loaded yet. Try again in a moment.');
+    const them = this.pkOf(handle);
+    const d = await this.digest(file);
+    const key = this.stampKeys(them, d)[who === 'me' ? 'mine' : 'theirs'];
+    const known = this.stampBlocks.get(key);
+    if (known?.block) return { block: known.block, ...(known.at ? { at: known.at } : {}) };
+    let block: number | undefined;
+    try {
+      const index = stampIndexOf(this.sk, them, who === 'me' ? this.me().pk : them, d);
+      block = await firstBlockWith((h) => readLedgerAtHeight(ROOM_ADDRESS, h), index, room.contract.blockHeight, Math.max(this.block, room.contract.blockHeight));
+    } catch {
+      throw new Error('Could not reach the indexer. Try again in a moment.');
+    }
+    if (block === undefined) return undefined;
+    const t = await blockTime(PREVIEW.indexer, block);
+    const mark = { block, ...(t ? { at: t.getTime() } : {}) };
+    this.setStampMark(key, mark, true);
+    this.emit();
+    return mark;
   }
 }

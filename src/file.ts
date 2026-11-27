@@ -60,7 +60,8 @@ const be32 = (x: bigint): Uint8Array => {
   }
   return out;
 };
-const pointBytes = (p: JubjubPoint): Uint8Array => {
+/** A point as 64 bytes, x ‖ y, each 32 bytes big-endian: the key material notes, files and chat derive from. */
+export const pointBytes = (p: JubjubPoint): Uint8Array => {
   const out = new Uint8Array(64);
   out.set(be32(p.x), 0);
   out.set(be32(p.y), 32);

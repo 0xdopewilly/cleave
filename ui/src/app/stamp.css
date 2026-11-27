@@ -1,0 +1,287 @@
+/* Stamps (Stamp.tsx): the line under a sealed file, and the sheet that makes one.
+   The line is ink. Vermilion only ever means mutual, so only its ring turns vermilion, and only once you both stamped. */
+
+/* ---------- under a file card ---------- */
+
+/* Row 1: the fine print, and the action on its right. Row 2: the stamp line, the full width. Where no fine print
+   shows (chat messages hide it) and the card has room, the line takes row 1 beside the action instead. */
+.stamp {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  row-gap: 6px;
+  align-items: start;
+  min-width: 0;
+  container-type: inline-size;
+}
+.stamp > .att-fine {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+}
+/* As wide as its words, so the focus ring it takes after a stamp hugs them instead of drawing a second card. */
+.stamp-line {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-self: start;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--fg);
+}
+/* Always in the page, so a screen reader hears it fill in. Empty, it takes no room and no row. */
+.stamp-line:not(.is-on) {
+  position: absolute;
+}
+@container (min-width: 400px) {
+  .stamp:has(> .stamp-act):not(:has(> .att-fine)) > .stamp-line.is-on,
+  .msg .stamp:has(> .stamp-act) > .stamp-line.is-on {
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+.stamp-line:focus {
+  outline: none;
+}
+.stamp-line:focus-visible {
+  outline: 1px solid var(--line-2);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.stamp-seal {
+  flex: none;
+  margin-top: 2.5px;
+  color: var(--fg-2);
+}
+.stamp-line.is-both .stamp-seal {
+  color: var(--mutual);
+}
+.stamp-t {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.stamp-by {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.stamp-meta {
+  font-size: 0.72rem;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+/* A dateline wraps between its parts, never inside "27 Nov, 4:10 AM". */
+.stamp-nb {
+  white-space: nowrap;
+}
+/* Read aloud between the lines, not shown: each line is its own row. */
+.stamp-sep,
+.stamp-vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.stamp-find-w {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  justify-self: start;
+}
+/* Mono like the dateline it stands in for; the padding makes a 24px target without moving the row. */
+.stamp-find {
+  padding: 3px 0;
+  margin: -3px 0;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  line-height: 18px;
+  text-align: left;
+  color: var(--fg-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-3);
+  text-underline-offset: 3px;
+  transition: color 0.2s;
+}
+.stamp-find:hover {
+  color: var(--fg);
+  text-decoration-color: currentColor;
+}
+.stamp-find-cost {
+  font-size: 0.72rem;
+  color: var(--fg-3);
+}
+.stamp-finding {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--fg-2);
+}
+
+/* Quiet: a rare, opt-in act, not one of the card's own actions. It shows its edge on hover and focus. */
+.stamp-act {
+  grid-column: 2;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: -5px -10px 0 0;
+  padding: 0 10px 0 8px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--fg-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  transition:
+    color 0.2s,
+    border-color 0.2s,
+    background-color 0.2s;
+  touch-action: manipulation;
+}
+.stamp-act:hover,
+.stamp-act:focus-visible {
+  color: var(--fg);
+  border-color: var(--line-2);
+  background: var(--bg-sunken);
+}
+.stamp-act:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+@media (pointer: coarse) {
+  .stamp-act {
+    height: 32px;
+    margin-top: -7px;
+  }
+}
+
+/* ---------- the sheet ---------- */
+
+.stamp-head {
+  display: grid;
+  gap: 10px;
+}
+.stamp-lead {
+  max-width: 58ch;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.stamp-facts {
+  display: grid;
+  margin: 0;
+  border-block: 1px solid var(--line);
+}
+.stamp-facts > div {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: 4px 18px;
+  padding: 12px 0;
+}
+.stamp-facts > div + div {
+  border-top: 1px solid var(--line);
+}
+.stamp-facts dt {
+  padding-top: 3px;
+}
+.stamp-facts dd {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+
+.stamp-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 9px 12px 9px 11px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.stamp-file-t {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.stamp-file-t b {
+  overflow: hidden;
+  font-size: 0.92rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stamp-file-t .mono {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: var(--fg-2);
+}
+
+.stamp-sheet .sheet-action {
+  gap: 10px;
+}
+.stamp-sheet .sheet-action .sheet-note + .sheet-note {
+  margin-top: -6px;
+}
+.stamp-cost {
+  font-size: 0.74rem;
+}
+.stamp-connect {
+  width: 100%;
+  height: 52px;
+  justify-content: center;
+}
+
+/* The stages take focus when they appear (so a phone scrolls to them); they show it by being the stages. */
+.stamp-sheet .sheet-stages:focus {
+  outline: none;
+}
+
+.stamp-done {
+  gap: 10px;
+}
+.stamp-done-at {
+  font-size: 0.8rem;
+  color: var(--fg-2);
+}
+.stamp-done .sheet-done-big + .stamp-done-at {
+  margin-top: -2px;
+}
+.stamp-err {
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .stamp-head {
+    gap: 6px;
+  }
+  .stamp-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 8px 0;
+  }
+  .stamp-facts dt {
+    padding-top: 0;
+  }
+  .stamp-facts dd {
+    font-size: 0.88rem;
+  }
+}

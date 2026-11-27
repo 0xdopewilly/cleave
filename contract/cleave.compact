@@ -23,6 +23,13 @@
 //                   is recorded. Only A and B can recognise it.
 //   leaveNote       After a match, each side may post one note encrypted for
 //                   the pair, at an index only the pair can compute.
+//   stamp           Optional, after a match: a member records, at H(8, s, author, d),
+//                   that they held the file whose SHA-256 is d (a stamp, not proof
+//                   it was sent or received). Only the author's key can write it and
+//                   only the pair can find or check it. The digest is never posted
+//                   and the entry is a fixed marker; the call does show which match
+//                   (H(5, s)) it is for, as leaveNote does. The block dates it. Unlike
+//                   chat it is not deniable: that is the point, and it is opt-in.
 //
 // What changed from v1 (see THREAT-MODEL.md):
 //   - An answer now commits to the envelope it answers: H(2, X, sk·X, s), not
@@ -39,6 +46,8 @@
 //     member's scan matches (found in our own review before deploying).
 //   - A key can join once; profiles exist only for admitted keys.
 //   - Public profiles and post-match notes.
+//   - Stamps, added to the deployed v2 room through its maintenance authority
+//     (one new verifier key): no new ledger fields, other circuits unchanged.
 //
 // Limits (see THREAT-MODEL.md): one-sided interest stays hidden from a target
 // acting alone. A target working with anyone who sealed for the same person,
@@ -57,7 +66,7 @@ import CompactStandardLibrary;
 // points are hashed by their affine coordinates and scalars are cast to Field.
 // Every hash starts with a domain tag:
 //   1 inbox tag   2 answer   3 slot nullifier   4 pair nullifier
-//   5 match id    6 note index   7 profile key
+//   5 match id    6 note index   7 profile key   8 stamp index
 
 // Contract version, for clients and judges.
 export sealed ledger version: Uint<8>;
@@ -85,6 +94,7 @@ export ledger responses: Set<Bytes<32>>;
 // Match identifiers H(5, s). Only the two members of the pair can recognise them.
 export ledger matches: Set<Bytes<32>>;
 // Post-match notes, AES-GCM under a key derived from s, at H(6, s, author).
+// Stamps share the map, at H(8, s, author, digest), holding stampMark().
 export ledger notes: Map<Bytes<32>, Vector<8, Bytes<32>>>;
 
 export ledger signalCount: Counter;
@@ -170,6 +180,21 @@ export pure circuit noteIndex(s: JubjubPoint, author: JubjubPoint): Bytes<32> {
 // Where a member's public profile lives: H(7, pk).
 export pure circuit profileKey(pk: JubjubPoint): Bytes<32> {
   return h1(7 as Field, pk);
+}
+
+// Where `author`'s stamp of a file for the pair sharing `s` lives:
+// H(8, s, author, digest), with digest the file's SHA-256. All 32 bytes of the
+// digest go into the hash (as two field elements), so no other file shares it.
+export pure circuit stampIndex(s: JubjubPoint, author: JubjubPoint, digest: Bytes<32>): Bytes<32> {
+  return upgradeFromTransient(transientHash<[Field, Field, Field, Field, Field, Bytes<32>]>(
+    [8 as Field, jubjubPointX(s), jubjubPointY(s), jubjubPointX(author), jubjubPointY(author), digest]));
+}
+
+// What a stamp stores. A note is an IV and AES-GCM ciphertext, so no real note
+// equals it, and it is the same for every stamp, so it says nothing about the file.
+export pure circuit stampMark(): Vector<8, Bytes<32>> {
+  return [pad(32, "cleave:stamp:v1"), default<Bytes<32>>, default<Bytes<32>>, default<Bytes<32>>,
+          default<Bytes<32>>, default<Bytes<32>>, default<Bytes<32>>, default<Bytes<32>>];
 }
 
 // ---- internal --------------------------------------------------------------
@@ -299,4 +324,18 @@ export circuit leaveNote(note: Vector<8, Bytes<32>>): [] {
   const i = disclose(noteIndex(s, publicKey(sk)));
   assert(!notes.member(i), "Note already left");
   notes.insert(i, disclose(note));
+}
+
+// After a match, stamp a file for the pair: a permanent record that this member
+// had the file with SHA-256 `digest` (not proof it was sent or received). The
+// index needs the caller's secret scalar, so nobody stamps in another's name;
+// the digest stays private (the match id is disclosed, as in leaveNote).
+export circuit stamp(digest: Bytes<32>): [] {
+  const sk = secretKey();
+  const t = target();
+  const s = dh(t, sk);
+  assert(matches.member(disclose(matchId(s))), "Not a match");
+  const i = disclose(stampIndex(s, publicKey(sk), digest));
+  assert(!notes.member(i), "Already stamped");
+  notes.insert(i, stampMark());
 }

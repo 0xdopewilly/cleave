@@ -6,8 +6,8 @@ import { ROOM_CAST, ROOM_LABEL, ROOM_NAME, ROOM_SEEDS } from '../../../src/room-
 // The docs, page by page. Every fact here comes from the repo: README.md,
 // THREAT-MODEL.md, EVIDENCE.md, contract/cleave.compact, contract/witnesses.ts,
 // src/cleave.ts, src/profile.ts, src/note.ts, src/file.ts, src/file-format.ts,
-// ui/api/file.ts, src/room-public.ts, the deployments/*.json records and the
-// npm scripts.
+// src/chat.ts, src/relay.ts, src/stamp.ts, ui/api/file.ts, src/room-public.ts,
+// the deployments/*.json records and the npm scripts.
 
 export type DocPage = {
   slug: string;
@@ -27,11 +27,15 @@ const ROOM_V1 = '55560cdca7997139987bb31067066cefc9eea6dde3bf2b9adbefb512df4b8a9
 /** The open room the app uses. Until the v2 redeploy writes deployments/preview-room.json, this is still the v1 room. */
 const ROOM = room.contract.address as string;
 const ROOM_IS_V1 = ROOM === ROOM_V1;
+/** The maintenance update that added `stamp` to the open room in place, from its deployment record. */
+const STAMP_UPGRADE = ((room as { acts?: { circuit: string; as: string; blockHeight: number }[] }).acts ?? []).find(
+  (a) => a.circuit === 'stamp' && a.as === 'maintenance authority',
+);
 const REPO = 'https://github.com/0xdopewilly/cleave';
 const THREATS = `${REPO}/blob/main/THREAT-MODEL.md`;
 const EVIDENCE = `${REPO}/blob/main/EVIDENCE.md`;
 /** Filled in by the maintainer from the final `npm test` run. */
-const TEST_COUNT = '144';
+const TEST_COUNT = '246';
 
 const seedKey = (a: string, b: string) => `${a}>${b}`;
 const SEEDS = new Set(ROOM_SEEDS.map(([a, b]) => seedKey(a, b)));
@@ -155,7 +159,7 @@ const quickstart: DocPage = {
   group: 'Getting started',
   summary: 'Seal a half in the Sandbox in under a minute, then do it for real on Midnight Preview with Lace.',
   sections: ['Sandbox', 'Live on Preview', 'Get a counterpart to seal back', 'Back up your key'],
-  keywords: 'lace wallet faucet tnight tdust dust proof server docker localhost 6300 join handle profile seal hold record confirm note backup key restore sign out log out disconnect room:act',
+  keywords: 'lace wallet faucet tnight tdust dust proof server docker localhost 6300 join handle profile seal hold record confirm note backup key restore sign out log out disconnect room:act messages conversation chat stamp file on chain',
   Body: () => (
     <>
       <H2>Sandbox</H2>
@@ -168,7 +172,8 @@ const quickstart: DocPage = {
         <Step title="Pick someone from the directory">Open their profile, or press Seal next to their handle.</Step>
         <Step title="Hold to seal">Sealing is press-and-hold because it can’t be undone. Your half goes into the ledger feed.</Step>
         <Step title="Switch seats and seal back">
-          Act as the other member and seal for the first. The halves fit and both seats see the match. Each side can then leave one note for the other.
+          Act as the other member and seal for the first. The halves fit and both seats see the match. Each side can then leave one note for the other,
+          and the two of you can keep writing in Messages.
         </Step>
       </Steps>
       <Callout title="Show chain">Turn on Show chain to see any screen the way the ledger sees it: no names, only tags, nullifiers and points.</Callout>
@@ -225,12 +230,22 @@ curl -s localhost:6300/version   # 9.0.2`}
         and approve. That runs <C>confirm</C>, the match is recorded, and both of you can see it. After that, each side can leave one note:
       </p>
       <Code lang="bash" code={`npm run room:act -- --as acme --note <your-handle> --text 'Hi!' --contact t.me/acme`} />
+      <p>To answer you in Messages, @acme reads the conversation from the relays and sends one message:</p>
+      <Code lang="bash" code={`npm run room:act -- --as acme --chat <your-handle> --text 'Hi again'`} />
+      <p>
+        @acme can also send you a file and stamp it on chain. When you open that file in the app, it shows “Stamped on chain by @acme”:
+      </p>
+      <Code
+        lang="bash"
+        code={`npm run room:act -- --as acme --chat <your-handle> --text 'The brief' --file brief.pdf
+npm run stamp -- --as acme --for <your-handle> --file brief.pdf`}
+      />
 
       <H2>Back up your key</H2>
       <p>
         After you join, press <strong>Back up key</strong>. It downloads <C>cleave-key-&lt;handle&gt;.json</C> with the room address, your handle, your
-        secret scalar and the seals you sent. The key lives in this browser’s local storage. Without it you can’t recognise your inbox, confirm a match or
-        read your notes, and nobody can recover it for you.
+        secret scalar and the seals you sent. The key lives in this browser’s local storage. Without it you can’t recognise your inbox, confirm a match, or
+        read your notes and conversations, and nobody can recover it for you.
       </p>
       <Callout kind="warning">
         Treat the backup like a password. It is plain text. Anyone with it can act as you and can see everyone you sealed for, including seals that were
@@ -254,7 +269,8 @@ const how: DocPage = {
   slug: 'how-it-works',
   title: 'How it works',
   group: 'Protocol',
-  summary: 'Three moves: seal, silence, match. Then a note for the pair. A target acting alone learns how many people sealed for them, never who.',
+  summary:
+    'Three moves: seal, silence, match. Then a note for the pair, a conversation off chain, and, if either side wants one, a stamp on chain. A target acting alone learns how many people sealed for them, never who.',
   sections: [
     'Keys and membership',
     'Seal',
@@ -264,11 +280,13 @@ const how: DocPage = {
     'Crossing signals',
     'Notes and profiles',
     'Attachments',
+    'Conversations',
+    'Stamps',
     'Why the obvious design fails',
     'Rate limits',
   ],
   keywords:
-    'jubjub keys merkle historic membership envelope stealth inbox tag nullifier slot pair respond confirm match crossing diffie-hellman dh leak forgery v1 answer note profile leaveNote setProfile rate limit attachment file pdf docx word resume sealFile ref padding',
+    'jubjub keys merkle historic membership envelope stealth inbox tag nullifier slot pair respond confirm match crossing diffie-hellman dh leak forgery v1 answer note profile leaveNote setProfile rate limit attachment file pdf docx word resume sealFile ref padding conversation conversations messages chat reply talk end-to-end encrypted off chain nostr relay kind 30078 nip-78 schnorr secp256k1 seq deniable stamp stamps stampIndex stampMark sha-256 digest hold to stamp stamped on chain find the block not deniable offer letter agreement',
   Body: () => (
     <>
       <H2>Keys and membership</H2>
@@ -422,6 +440,121 @@ ref  = the first 16 bytes of SHA-256(blob)`}
         <L to="/docs/privacy#attachments">what the file host sees</L>.
       </p>
 
+      <H2>Conversations</H2>
+      <p>
+        A note is one each, on chain. To keep talking, a matched pair can write to each other as much as they like, in <strong>Messages</strong>.
+        Messages never touch the chain. They travel as signed events on public Nostr relays, so sending one costs no DUST and needs no Lace approval,
+        only the member key already in your browser. The chain proves the match and gives the pair its secret <C>s</C>; the relays only carry
+        ciphertext.
+      </p>
+      <Steps>
+        <Step title="Match">Conversations open only between members who sealed for each other. Before a match there is no one to write to.</Step>
+        <Step title="Open the conversation">
+          On the match page, the card under your two handles opens it: <strong>Write to @them</strong>, or <strong>Open conversation</strong> once
+          you have written. Or open <strong>Messages</strong> in the sidebar, or in the tab bar on a phone: every match is listed there. The two notes
+          from the chain open the thread, and the messages follow.
+        </Step>
+        <Step title="Write">
+          Press <Kbd>Enter</Kbd> to send and <Kbd>Shift</Kbd> <Kbd>Enter</Kbd> for a new line. A message holds up to 2,000 characters. To send a PDF or
+          Word file, use the paper clip or drop the file on the box. It is sealed and stored the same way as a note’s file.
+        </Step>
+        <Step title="Check it went">
+          Under your latest message, <C>Sent · 4 relays</C> says how many relays took it. If none did, it says <C>Not sent</C>, with Retry. The line
+          under the handle says how many of the five relays are connected.
+        </Step>
+        <Step title="Stamp a file, if you want a record">
+          Messages are deniable. To record a file on chain instead, open it and press <strong>Stamp on chain</strong>. See{' '}
+          <L to="#stamps">Stamps</L>.
+        </Step>
+      </Steps>
+      <Code
+        lang="text"
+        title="src/chat.ts"
+        code={`ikm       = s as 64 bytes (x ‖ y), as for notes and files
+relay key = HKDF-SHA256(ikm, salt "cleave:chat:v1", info "relay key"), a secp256k1 key both members share
+msg key   = HKDF-SHA256(ikm, salt "cleave:chat:v1", info "message key" ‖ author's public key), AES-256-GCM
+event     = Nostr kind 30078, signed with the relay key, tags [["d", 16 random bytes]]
+content   = IV ‖ AES-256-GCM(msg key, seq ‖ send time ‖ text ‖ optional file ref, padded to 256-byte steps)`}
+      />
+      <ul>
+        <li>
+          <strong>Only the pair.</strong> Both members derive the same keys from <C>s</C>, and nobody else can. The app reads and writes a thread only
+          for mutual pairs, so a message to someone who isn’t a match is never read.
+        </li>
+        <li>
+          <strong>Relays carry ciphertext.</strong> A relay can’t read a message or tell who is in the pair. Both of you sign with the same key, so the
+          stored events don’t say which of you wrote each one, but the relay that receives a message sees which connection, and so which IP address,
+          sent it. Anyone can read when each message was sent and its size to the nearest 256 bytes: the relays are public.
+        </li>
+        <li>
+          <strong>Can’t be forged or changed by a relay.</strong> Every event is signed, and its ciphertext is bound to it. A relay can hold a message
+          back but can’t alter one. Each message goes to five relays, and the app reads from all of them. A relay that sends forged events is cut off
+          for ten minutes.
+        </li>
+        <li>
+          <strong>Gaps show.</strong> Each side numbers its messages from 1. If one of theirs hasn’t arrived while a later one has, the app says so. It
+          also remembers the highest number it has seen from each side, so a message that later disappears from the relays shows as missing.
+        </li>
+        <li>
+          <strong>Deniable.</strong> Both of you can derive both message keys, so a message doesn’t prove to anyone else which of you wrote it. The
+          same keys let either of you replace or delete any message in the thread on the relays.
+        </li>
+      </ul>
+      <p>
+        Cleave runs no relay and keeps no message. Relays may drop old events, and there is no forward secrecy: anyone who gets either member key can
+        read every message still on the relays. In the Sandbox the relay lives in the tab, with the same crypto, and a cast member you match with
+        writes back to your first two messages. See <L to="/docs/privacy#conversations">what relays see</L>.
+      </p>
+
+      <H2>Stamps</H2>
+      <p>
+        A conversation is deniable on purpose. Sometimes one side wants the opposite, for an offer letter or a signed agreement: a record that can’t be
+        denied. After a match, either member can stamp a file on chain. It is optional, and one file at a time.
+      </p>
+      <Code
+        lang="text"
+        title="src/stamp.ts"
+        code={`digest = SHA-256(the plaintext file), computed on your device and never posted
+index  = H(8, s, author, digest), with author the caller's own public key
+value  = stampMark(), the same fixed 256 bytes for every stamp, stored in notes at index`}
+      />
+      <p>
+        <C>stamp(digest)</C> runs only for a recorded match, and once per author and file. It takes the author from the caller’s secret scalar, so
+        nobody can stamp in someone else’s name. Only the pair knows <C>s</C>, so only the other member can recompute the index from a file they hold
+        and look it up. The block the entry lands in dates it.
+      </p>
+      <Steps>
+        <Step title="Open the file">
+          On any file in a conversation or a note, yours or theirs, press <strong>Stamp on chain</strong> (or <strong>Add your stamp</strong> when
+          your match already stamped it). A sheet says what the stamp records and what it makes public.
+        </Step>
+        <Step title="Hold to stamp">
+          Press and hold, as with Hold to seal, because a stamp can’t be undone. On Live, Lace asks for one approval, about 0.3 DUST. The Sandbox
+          needs no wallet and no fee.
+        </Step>
+        <Step title="See it on the file">
+          When either of you opens a stamped file, the app hashes it and shows “Stamped on chain by @x”, “by you”, or “by you and @x”, with the block
+          when the app knows it.
+        </Step>
+      </Steps>
+      <ul>
+        <li>
+          <strong>Stamped is not sent.</strong> A stamp records that the author had a file with that digest and chose to record it for the match. It
+          does not prove the file was sent, received or read. Stamping a file you received is how you acknowledge that you hold exactly that file.
+        </li>
+        <li>
+          <strong>Not deniable.</strong> Only the author’s key could have written that index, so within the pair a stamp can’t be denied.
+        </li>
+        <li>
+          <strong>Seen, not read.</strong> Anyone can tell that someone in a match stamped something, and when. Not who, and not which file. See{' '}
+          <L to="/docs/privacy#stamps">what a stamp shows</L>.
+        </li>
+      </ul>
+      <p>
+        The room gained <C>stamp</C> after it was deployed. One maintenance transaction added the circuit to the live v2 room, with the same address,
+        members, matches and notes. See <L to="/docs/contract#stampdigest">stamp(digest)</L>.
+      </p>
+
       <H2>Why the obvious design fails</H2>
       <p>
         The textbook design gives both people the same Diffie-Hellman secret and posts a tag <C>H(s)</C>. When both sides post it, it is a match. The
@@ -442,6 +575,7 @@ ref  = the first 16 bytes of SHA-256(blob)`}
           ['One seal per pair', 'Pair nullifier H(4, sk, target)', 'Stops double sealing. The target can’t compute it.'],
           ['One handle per key', 'admit refuses a key that already has a profile', 'Stops decoy handles and profile overwrites.'],
           ['One note per side', 'Note index H(6, s, author)', 'A note can’t be overwritten, by the partner or by its author.'],
+          ['One stamp per file and side', 'Stamp index H(8, s, author, digest)', 'A stamp is written once. Another file, or the other side, has its own index.'],
           ['1,024 members per room', 'memberCount.lessThan(1024) in admit', 'The member tree has depth 10.'],
         ]}
       />
@@ -456,9 +590,18 @@ const privacy: DocPage = {
   title: 'Privacy model',
   group: 'Protocol',
   summary: 'What each seat can see, what Cleave does not hide, and the limits we do not defend.',
-  sections: ['What each seat can see', 'What Cleave does not hide', 'Limits', 'Timing', 'Attachments', 'What leaves your device'],
+  sections: [
+    'What each seat can see',
+    'What Cleave does not hide',
+    'Limits',
+    'Timing',
+    'Attachments',
+    'Conversations',
+    'Stamps',
+    'What leaves your device',
+  ],
   keywords:
-    'who sees what chain target bystander operator helper second key sybil collusion withhold timing correlation feed leak link proof server local storage threat model attachment file host blob upload pdf docx resume expiry',
+    'who sees what chain target bystander operator helper second key sybil collusion withhold timing correlation feed leak link proof server local storage threat model attachment file host blob upload pdf docx resume expiry conversation messages chat nostr relay ip address deniable forward secrecy retention stamp stamps sha-256 digest not deniable find the block indexer deployer maintenance key verifier key ContractUpdate permanence',
   Body: () => (
     <>
       <H2>What each seat can see</H2>
@@ -479,6 +622,13 @@ const privacy: DocPage = {
           ],
           ['Which member sealed', 'You', 'Unknown', 'A membership proof', 'Unknown, except by timing'],
           ['Your membership and profile', 'Yes', 'Public', 'Directory entry, tree leaf, profile', 'Public'],
+          [
+            'You stamped a file for your match',
+            'Yes',
+            'Yes, if they hold the same file',
+            'The match id, a stamp index and a fixed marker',
+            '“Someone in a match stamped something”',
+          ],
         ]}
       />
 
@@ -486,7 +636,7 @@ const privacy: DocPage = {
       <ul>
         <li>
           <strong>Which circuit ran, and when.</strong> Every transaction’s circuit (<C>admit</C>, <C>signal</C>, <C>respond</C>, <C>confirm</C>,{' '}
-          <C>leaveNote</C>, <C>setProfile</C>) and block are public.
+          <C>leaveNote</C>, <C>setProfile</C>, <C>stamp</C>) and block are public.
         </li>
         <li>
           <strong>Handles and profiles.</strong> They are public by design, so members have someone to pick.
@@ -497,6 +647,10 @@ const privacy: DocPage = {
         </li>
         <li>
           <strong>Counts.</strong> Members, seals and matches are public. Each member can also count the envelopes addressed to them.
+        </li>
+        <li>
+          <strong>That someone in a match stamped a file.</strong> A stamp shows its match id, as a note does, so anyone can count a match’s stamps and
+          see when each was made. Not who stamped, and not which file. See <L to="#stamps">Stamps</L>.
         </li>
       </ul>
 
@@ -521,6 +675,13 @@ const privacy: DocPage = {
       <p>
         The operator admits members, so they see the directory. They can’t see seals or read notes. But they can admit extra keys, which is enough for the
         helper test above, and they can’t remove anyone.
+      </p>
+      <H3>The deployer’s maintenance key</H3>
+      <p>
+        The deployer also holds the contract’s maintenance key: one key, threshold 1. It is not the room admin secret. With it the deployer can add,
+        replace or remove any circuit. We used it once, to add <C>stamp</C> to the live v2 room. Every use is a public <C>ContractUpdate</C>{' '}
+        transaction. So a stamp is permanent only as long as that key is not used against it: the same key could add a circuit that erases entries in{' '}
+        <C>notes</C>.
       </p>
       <H3>The open room</H3>
       <p>
@@ -571,6 +732,102 @@ const privacy: DocPage = {
         still target a bug in the program that opens it, so the app opens it in the browser’s own viewer and never renders it itself.
       </p>
 
+      <H2>Conversations</H2>
+      <p>
+        Messages between a matched pair travel over five public Nostr relays, sealed for the pair. Other people run the relays. Cleave runs none and
+        stores no message.
+      </p>
+      <Table
+        head={['A relay sees', 'A relay can’t']}
+        rows={[
+          ['One key per pair, the same for both members', 'Tell who is in the pair'],
+          ['When each message was sent, and its size to the nearest 256 bytes', 'Read the text, a file’s ref or the message numbers'],
+          [
+            'Each client’s IP address, the threads it reads, and which connection published each message',
+            'Forge or change a message. It can hold one back; the app shows the gap once a later one arrives.',
+          ],
+        ]}
+      />
+      <p>
+        The app reads all your threads over one connection per relay, which links them to each other, and to your IP address, at that relay. Both of
+        you read the same thread, so a relay can also tell which two addresses share it, and which of the two published each message. The stored
+        events are public: anyone can download every thread’s key, message times and sizes, for as long as the relays keep them. The only link to
+        your match on chain is timing: a new thread that starts right after a <C>confirm</C> in a quiet room.
+      </p>
+      <ul>
+        <li>
+          <strong>Only mutual pairs.</strong> The app reads and writes a thread only after a recorded match, so a message to someone who isn’t a match
+          is never read. The double blind holds.
+        </li>
+        <li>
+          <strong>Deniable.</strong> Both of you can derive both message keys, so either of you could have written any message, and a message doesn’t
+          prove to anyone else who wrote it. In the app, “you” and “them” are labels for the honest case: your match could write a message that your
+          app shows as yours.
+        </li>
+        <li>
+          <strong>No forward secrecy.</strong> The keys come from your two member keys and never change. If either key leaks, every message still on
+          the relays can be read.
+        </li>
+        <li>
+          <strong>Kept by the relays, not by Cleave.</strong> Each message goes to five relays. They may keep it for years or drop it at any time. The
+          app has no edit or delete, but your match holds the same relay key and can replace or delete any message in the thread on the relays. A
+          message this device has seen that later disappears shows as missing.
+        </li>
+      </ul>
+
+      <H2>Stamps</H2>
+      <p>
+        A stamp is an opt-in, permanent record on Midnight that one member of a match had a file with a given SHA-256, and chose to record it for that
+        match. Conversations are deniable by design. A stamp is the opposite, and only on request.
+      </p>
+      <Table
+        head={['Anyone can see', 'Nobody outside the pair can see']}
+        rows={[
+          [
+            <>
+              That <C>stamp</C> ran, and the match id <C>H(5, s)</C>, as for <C>leaveNote</C>
+            </>,
+            'The file or its SHA-256. The digest is computed on your device and never posted.',
+          ],
+          ['The stamp index and a fixed marker, the same 256 bytes for every stamp', 'Which of the two members stamped'],
+          ['The block, and the wallet that paid the fee', 'Which file a stamp is for. Without s and the file, an index connects to nothing.'],
+        ]}
+      />
+      <p>
+        So anyone can count a match’s stamps and see when each was made. Stamps by the same pair link to each other and to that match’s{' '}
+        <C>confirm</C> and notes. If a match id is known to belong to particular people, its stamps can be tied to that pair, though not to one side of
+        it. In the app’s ledger feed a stamp shows as <C>stamp</C>, with its stamp index and “stamp marker (fixed)”. It is not counted as a note.
+      </p>
+      <ul>
+        <li>
+          <strong>Only the pair can check.</strong> The other member recomputes <C>H(8, s, author, SHA-256(file))</C> from the file they hold and looks
+          it up.
+        </li>
+        <li>
+          <strong>Only the author can make one.</strong> The index uses the caller’s own public key, so nobody can stamp in someone else’s name.
+        </li>
+        <li>
+          <strong>Not deniable.</strong> Within the pair, only the author’s key could have written that index. If the other member reveals <C>s</C>, a
+          third party can recompute the index and find it on chain. But <C>s</C> also opens the pair’s notes, so revealing it gives away more than the
+          stamp.
+        </li>
+        <li>
+          <strong>Stamped is not sent.</strong> A stamp records that the author had the file and chose to record it for the match, at that block. It
+          does not prove the file was sent, received or read, or who wrote it. Either member can stamp any file, including one they received.
+        </li>
+        <li>
+          <strong>Dated from your own feed.</strong> By default the app dates a stamp from what it has seen itself: the block of your own stamp
+          transaction, or the poll in which a stamp it recognises appeared. <strong>Ask the indexer for the block</strong> asks the public indexer, only when you
+          press it. Its reads converge on the stamp’s block, which shows the indexer which stamp, and so which match, you are checking.
+        </li>
+        <li>
+          <strong>Permanent as long as the deployer allows.</strong> <C>stamp</C> was added to the live room with the deployer’s maintenance key, and
+          the same key could add, replace or remove circuits, including one that erases entries in <C>notes</C>. Stamp indices are public map keys, so
+          erasing one needs no secret. The key can’t write a stamp in a real member’s name, because the index needs the pair’s secret. See{' '}
+          <L to="#the-deployers-maintenance-key">The deployer’s maintenance key</L>.
+        </li>
+      </ul>
+
       <H2>What leaves your device</H2>
       <Table
         head={['Value', 'Where it lives']}
@@ -580,6 +837,7 @@ const privacy: DocPage = {
           ['Your note draft, before a match', 'Your device only'],
           ['A file attached to your draft, before a match', 'Your device only'],
           ['Slot number, incoming entries', 'Your device only (witnesses slot, incoming)'],
+          ['The SHA-256 of a file you stamp', 'Your device only (the stamp circuit’s private argument)'],
           ['Every private input above, while proving', 'Your proof server. Run it on your own machine.'],
           ['Handle, public key, profile', 'Public ledger (directory, members, profiles)'],
           ['Inbox tag and envelope point', 'Public ledger (inbox)'],
@@ -587,7 +845,14 @@ const privacy: DocPage = {
           ['Answers H(2, X, sk·X, s)', 'Public ledger (responses)'],
           ['Match id H(5, s)', 'Public ledger (matches)'],
           ['Your note, after a match', 'Public ledger (notes), encrypted for the pair, 256 bytes'],
+          [
+            'Your stamp, if you make one',
+            'Public ledger (notes): a fixed marker at H(8, s, author, digest). The transaction also shows the match id. Permanent, and not deniable.',
+          ],
           ['Your attached file, after a match', 'The file host, sealed for the pair and padded, for 90 days. Its ref is inside your note.'],
+          ['Your messages, after a match', 'Five public Nostr relays, sealed for the pair and padded to 256-byte steps. Cleave keeps no copy.'],
+          ['A file sent in a message', 'The file host, sealed for the pair and padded, for 90 days. Its ref is inside the message.'],
+          ['When you last read each conversation', 'Your device only (local storage): two times and two message numbers per thread, never a message'],
         ]}
       />
       <p>
@@ -606,7 +871,7 @@ const contract: DocPage = {
   summary: 'contract/cleave.compact (v2): ledger, witnesses, circuits, hashing, and every assert message.',
   sections: ['Ledger', 'Witnesses', 'Circuits', 'Domain tags', 'Hashing', 'Errors', 'The signal circuit'],
   keywords:
-    'compact ledger witnesses circuits admit signal respond confirm leaveNote setProfile profiles notes version domain tags hashing transientHash persistentHash nullifier historic merkle tree admin sealed errors assert prover key proving time',
+    'compact ledger witnesses circuits admit signal respond confirm leaveNote setProfile stamp stampIndex stampMark digest sha-256 profiles notes version domain tags hashing transientHash persistentHash nullifier historic merkle tree admin sealed errors assert prover key proving time maintenance authority verifier key ContractUpdate upgrade',
   Body: () => (
     <>
       <p>
@@ -629,7 +894,11 @@ const contract: DocPage = {
           ['spent', 'Set<Bytes<32>>', 'Slot and pair nullifiers.'],
           ['responses', 'Set<Bytes<32>>', 'Answers H(2, X, sk·X, s).'],
           ['matches', 'Set<Bytes<32>>', 'Match ids H(5, s).'],
-          ['notes', 'Map<Bytes<32>, Vector<8, Bytes<32>>>', 'H(6, s, author) → note, AES-256-GCM, 256 bytes.'],
+          [
+            'notes',
+            'Map<Bytes<32>, Vector<8, Bytes<32>>>',
+            'H(6, s, author) → note, AES-256-GCM, 256 bytes. Stamps share the map: H(8, s, author, digest) → stampMark().',
+          ],
           ['signalCount', 'Counter', 'Seals made.'],
           ['matchCount', 'Counter', 'Matches recorded.'],
         ]}
@@ -680,11 +949,12 @@ const contract: DocPage = {
           ['confirm', '4.2 MB', '2.8–3.2 s', '~24 s'],
           ['leaveNote', '2.1 MB', 'pending', 'pending'],
           ['setProfile', '2.1 MB', 'pending', 'pending'],
+          ['stamp', '2.1 MB', '0.8 s (v2)', 'pending'],
         ]}
       />
       <p className="doc-note">
         Proving times were measured on v1, with the proof server on 4 vCPUs. Inclusion is time to a block on Preview. v2 times will be measured after the
-        v2 redeploy.
+        v2 redeploy. <C>stamp</C> has no v1 time: its 0.8 s is from its first call on the live v2 room.
       </p>
       <H3>admit(handle, pk, profile)</H3>
       <p>
@@ -712,10 +982,23 @@ const contract: DocPage = {
         Requires a recorded match with <C>target()</C>. Stores the note once at <C>H(6, s, publicKey(sk))</C>, so each side can write only its own
         place.
       </p>
+      <H3>stamp(digest)</H3>
+      <p>
+        Optional. Requires a recorded match with <C>target()</C>. Writes the fixed marker <C>stampMark()</C> once at{' '}
+        <C>H(8, s, publicKey(sk), digest)</C> in <C>notes</C>, where <C>digest</C> is the file’s SHA-256, so each side can stamp a file once. The
+        author comes from the caller’s secret scalar, so nobody can stamp in someone else’s name. The digest is a private argument and is never posted.
+        A stamp records that the author had the file, not that it was sent or received.
+      </p>
+      <Callout title="Added after deployment">
+        The v2 room was deployed with six circuits. <C>stamp</C> was added to the live room later, through the contract’s maintenance authority: one
+        key, held by the deployer, threshold 1. One <C>ContractUpdate</C> transaction at block 293,463 inserted only <C>stamp</C>’s verifier key. The
+        address, members, matches and notes stayed as they were, and the six existing circuits’ keys are byte-identical. The same key could add, replace
+        or remove circuits. See <L to="/docs/privacy#the-deployers-maintenance-key">the deployer’s maintenance key</L>.
+      </Callout>
       <p>
         The contract also exports pure circuits used off-chain through <C>pureCircuits</C>: <C>adminKey</C>, <C>publicKey</C>, <C>dh</C>, <C>h1</C>,{' '}
-        <C>h2</C>, <C>h3</C>, <C>inboxTag</C>, <C>responseTag</C>, <C>slotNullifier</C>, <C>pairNullifier</C>, <C>matchId</C>, <C>noteIndex</C> and{' '}
-        <C>profileKey</C>.
+        <C>h2</C>, <C>h3</C>, <C>inboxTag</C>, <C>responseTag</C>, <C>slotNullifier</C>, <C>pairNullifier</C>, <C>matchId</C>, <C>noteIndex</C>,{' '}
+        <C>profileKey</C>, <C>stampIndex</C> and <C>stampMark</C>.
       </p>
 
       <H2>Domain tags</H2>
@@ -730,6 +1013,7 @@ const contract: DocPage = {
           ['5', 'H(5, s)', 'Match id. Symmetric, so both members compute it.'],
           ['6', 'H(6, s, author)', 'Where the author’s note for the pair lives.'],
           ['7', 'H(7, pk)', 'Where a member’s public profile lives.'],
+          ['8', 'H(8, s, author, digest)', 'Where the author’s stamp of a file for the pair lives. digest is the file’s SHA-256.'],
         ]}
       />
 
@@ -737,7 +1021,8 @@ const contract: DocPage = {
       <p>
         Hashes use <C>transientHash</C> over <C>Field</C> vectors, then <C>upgradeFromTransient</C> to <C>Bytes&lt;32&gt;</C>. The proving backend
         can’t hash a <C>JubjubPoint</C> directly, so points are hashed by their affine coordinates (<C>jubjubPointX</C>, <C>jubjubPointY</C>) and
-        scalars are cast to <C>Field</C>. Every hash starts with its domain tag. The admin key uses <C>persistentHash</C>.
+        scalars are cast to <C>Field</C>. Every hash starts with its domain tag. <C>stampIndex</C> also hashes the 32-byte digest, which enters as two
+        field elements, so every byte of it counts. The admin key uses <C>persistentHash</C>.
       </p>
       <Callout kind="warning" title="Known limit">
         <C>transientHash</C> values aren’t guaranteed stable across network upgrades. A ledger upgrade could make stored tags unrecomputable. Moving to{' '}
@@ -769,6 +1054,8 @@ const contract: DocPage = {
           ['Already matched', 'confirm', 'The match id is already recorded.'],
           ['Not a match', 'leaveNote', 'No recorded match with this target.'],
           ['Note already left', 'leaveNote', 'The caller already left a note for this pair.'],
+          ['Not a match', 'stamp', 'No recorded match with this target.'],
+          ['Already stamped', 'stamp', 'The caller already stamped this file for this pair.'],
         ]}
       />
 
@@ -820,10 +1107,20 @@ const sdk: DocPage = {
   title: 'SDK',
   group: 'Reference',
   summary:
-    'src/cleave.ts, src/profile.ts, src/note.ts and src/file.ts: keys, inbox scanning, profiles, notes, attachments, and the private state each circuit call needs. Browser-safe.',
-  sections: ['Constants', 'Keys and handles', 'Reading the ledger', 'Preparing calls', 'Profiles and notes', 'Attachments', 'The sync loop'],
+    'src/cleave.ts, src/profile.ts, src/note.ts, src/file.ts, src/chat.ts and src/stamp.ts: keys, inbox scanning, profiles, notes, attachments, conversations, stamps, and the private state each circuit call needs. Browser-safe.',
+  sections: [
+    'Constants',
+    'Keys and handles',
+    'Reading the ledger',
+    'Preparing calls',
+    'Profiles and notes',
+    'Attachments',
+    'Conversations',
+    'Stamps',
+    'The sync loop',
+  ],
   keywords:
-    'typescript api functions newIdentity myInbox admirerCount slotsLeft alreadySignalled isMatched isMutual answerTag canConfirm prepareSignal prepareRespond prepareConfirm prepareNote pendingActions padIncoming unanswered handleBytes encodeProfile decodeProfile profileOf sealNote openNote pairNotes sealFile openFile toAttachment blobRef FileHost httpFileHost MemoryFileHost attachmentProblems sniffKind cleanName describeFile FILE_MAX FILE_BUCKET FILE_ACCEPT attachment pdf docx',
+    'typescript api functions newIdentity myInbox admirerCount slotsLeft alreadySignalled isMatched isMutual answerTag canConfirm prepareSignal prepareRespond prepareConfirm prepareNote pendingActions padIncoming unanswered handleBytes encodeProfile decodeProfile profileOf sealNote openNote pairNotes sealFile openFile toAttachment blobRef FileHost httpFileHost MemoryFileHost attachmentProblems sniffKind cleanName describeFile FILE_MAX FILE_BUCKET FILE_ACCEPT attachment pdf docx chatKeys sealChat openChat chatProblems chatSize nextSeq orderThread nostrTransport MemoryTransport ChatTransport verifyEvent CHAT_RELAYS CHAT_TEXT_MAX conversation messages nostr relay stamp stamps fileDigest stampIndexOf isStamped pairStamps stampProblem prepareStamp stampArgs stampLiveOn hasStampCircuit noteCounts isStampHex firstBlockWith DIGEST_BYTES sha-256 digest indexer',
   Body: () => (
     <>
       <p>
@@ -845,6 +1142,9 @@ const sdk: DocPage = {
           ['FILE_MAX', '2 MiB', 'src/file-format.ts. The largest file you can attach.'],
           ['FILE_BUCKET', '128 KiB', 'Sealed files are padded to a multiple of this, at most 17 steps.'],
           ['REF_BYTES', '16', 'A sealed file’s ref: the first 16 bytes of SHA-256 over the blob.'],
+          ['CHAT_TEXT_MAX', '2000', 'src/chat.ts. Characters in a message. CHAT_BYTES_MAX caps it at 6,000 bytes of UTF-8.'],
+          ['CHAT_PAD', '256', 'src/chat.ts. Message plaintexts are padded to a multiple of this.'],
+          ['DIGEST_BYTES', '32', 'src/stamp.ts. A SHA-256 digest, and the stamp circuit’s Bytes<32> argument.'],
         ]}
       />
 
@@ -974,6 +1274,94 @@ const opened = await openFile(sk, them, them, (await host.get(theirs!.file!.ref)
         Upload only after a match, right before <C>leaveNote</C>. Before that, the file stays on the device with the draft.
       </p>
 
+      <H2>Conversations</H2>
+      <p>
+        Messages between a matched pair, off chain. <C>src/chat.ts</C> seals and opens them. <C>src/relay.ts</C> signs, checks and moves the events.
+        Both use Web Crypto and <C>@noble/curves</C>, and run in the browser and in Node 24.
+      </p>
+      <Code
+        lang="ts"
+        code={`// src/chat.ts: keys from s, AES-256-GCM, padded to 256 bytes
+chatKeys(sk, them): Promise<ChatKeys>         // { relayPk, relaySk, mine, theirs }; derive once per pair
+sealChat(keys, { seq, at, text, file? }): Promise<NostrEvent>  // throws chatProblems' sentences
+openChat(keys, ev): Promise<ChatMessageData | undefined>       // never throws; undefined for anything off
+chatProblems(text, file?): string[]           // nothing to send, over 2,000 characters or 6,000 bytes, a bad file ref
+chatSize(text): { chars: number; bytes: number }  // for a counter next to the box
+nextSeq(msgs): number                         // one more than my highest seq; ignores a jump of over 1,000
+orderThread(msgs, known?): { messages; missing: { me: number; them: number } }  // known: highest seq seen before
+
+// src/relay.ts: Nostr events over WebSockets
+CHAT_RELAYS                                   // the five public relays
+nostrTransport(urls?): ChatTransport          // publish to all, read from all, dedupe by id, page back, reconnect
+new MemoryTransport()                         // in memory, same checks: the Sandbox and the tests
+verifyEvent(ev): boolean                      // NIP-01 id and BIP-340 signature`}
+      />
+      <Code
+        lang="ts"
+        title="Read a thread and send a message, after a match"
+        code={`import { CHAT_RELAYS, chatKeys, nextSeq, nostrTransport, openChat, orderThread, sealChat, type ChatMessageData } from './src/chat';
+
+const keys = await chatKeys(sk, them);         // only for a mutual pair: isMutual(ledger, sk, them)
+const relays = nostrTransport(CHAT_RELAYS);
+const seen: ChatMessageData[] = [];
+const stop = relays.subscribe([keys.relayPk], async (ev) => {
+  const m = await openChat(keys, ev);          // another pair's event, or a forged one, gives undefined
+  if (m) seen.push(m);
+});
+
+// Later. The seq is one more than my highest, so it carries on across devices.
+const { messages } = orderThread(seen);
+const ev = await sealChat(keys, { seq: nextSeq(messages), at: Date.now(), text: 'Thursday works.' });
+const accepted = await relays.publish(ev);     // how many relays answered OK; 0 means none has it`}
+      />
+      <p className="doc-note">
+        Subscribe only to the threads of mutual pairs. A file goes with a message as with a note: <C>sealFile</C>, upload it, then pass its{' '}
+        <C>FileRef</C> as <C>file</C>.
+      </p>
+
+      <H2>Stamps</H2>
+      <p>
+        A file’s SHA-256, recorded on chain for the pair at <C>H(8, s, author, digest)</C>. <C>src/stamp.ts</C> computes where a stamp lives, checks
+        stamps and prepares the <C>stamp</C> call. It uses Web Crypto and runs in the browser and in Node.
+      </p>
+      <Code
+        lang="ts"
+        code={`// src/stamp.ts: only the pair can compute an index or check a stamp
+fileDigest(bytes): Promise<Uint8Array>        // SHA-256 of the plaintext file, on this device; never posted
+stampIndexOf(s, author, digest): Uint8Array   // H(8, s, author, digest); or stampIndexOf(sk, them, author, digest)
+isStamped(ledger, sk, them, author, digest): boolean   // author is either member of the pair
+pairStamps(ledger, sk, them, digest): { mine: boolean; theirs: boolean }
+stampProblem(ledger, sk, them, digest): 'not-matched' | 'already-stamped' | null  // the circuit's checks, before the wallet opens
+prepareStamp(ps, them): CleavePrivateState    // like prepareNote: only the target and the key matter
+stampArgs(digest): [Uint8Array]               // the circuit's one argument, as a fresh Bytes<32>
+hasStampCircuit(): boolean                    // this build of the contract has the circuit
+stampLiveOn(contractState): boolean           // the deployed room has a verifier key for 'stamp'
+noteCounts(ledger): { notes: number; stamps: number }  // the notes map holds both
+isStampHex(cellsHex): boolean                 // a notes value that is the stamp marker
+firstBlockWith(readAt, index, from, to): Promise<number | undefined>  // the first block holding index, by binary search`}
+      />
+      <Code
+        lang="ts"
+        title="Stamp a file, after a match"
+        code={`import { fileDigest, pairStamps, prepareStamp, stampArgs, stampProblem } from './src/stamp';
+
+const digest = await fileDigest(bytes);        // the plaintext file
+if (stampProblem(ledger, sk, them, digest) === null) {
+  // Run the stamp circuit with prepareStamp(privateState, them) as private
+  // state and stampArgs(digest) as its arguments.
+}
+
+// Later, either member, from the same file:
+const { mine, theirs } = pairStamps(ledger, sk, them, digest);`}
+      />
+      <p className="doc-note">
+        Offer to stamp only when <C>hasStampCircuit()</C> and <C>stampLiveOn(cs)</C> are both true: before the maintenance update, the node refuses the
+        call. <C>pairNotes</C> and <C>noteLeft</C> never see a stamp, but code that iterates or counts the notes map should tell the two apart with{' '}
+        <C>noteCounts</C> or <C>isStampHex</C>. <C>firstBlockWith</C> reads past states from whoever serves <C>readAt</C>, normally the public indexer.
+        Those reads converge on the stamp’s block, so they show the indexer which stamp, and so which match, you are checking. To keep that private,
+        date a stamp from your own feed.
+      </p>
+
       <H2>The sync loop</H2>
       <p>
         <C>pendingActions</C> says what a client should do next: confirm any answered seal, and answer new inbox entries for each target it has sealed
@@ -1007,7 +1395,8 @@ const liveRoom: DocPage = {
   group: 'Operate',
   summary: 'A public demo room on Midnight Preview that anyone with Lace can join. Same contract as a real room, with a public operator key.',
   sections: ['Address', 'Why the operator key is public', 'Cast and seed story', 'Acting as the cast'],
-  keywords: 'open room operator key public admin secret sha256 cast seed room:act watch sync admit status note sybil demo midnight builders',
+  keywords:
+    'open room operator key public admin secret sha256 cast seed room:act watch sync admit status note chat conversation sybil demo midnight builders stamp verify maintenance',
   Body: () => (
     <>
       <H2>Address</H2>
@@ -1017,6 +1406,11 @@ const liveRoom: DocPage = {
           ['Version', ROOM_IS_V1 ? 'v1 (superseded)' : 'v2'],
           ['Network', 'Midnight Preview'],
           ['Deployed', `Block ${room.contract.blockHeight.toLocaleString('en-US')}`],
+          ...(STAMP_UPGRADE
+            ? ([
+                ['Stamp circuit', `Added in place at block ${STAMP_UPGRADE.blockHeight.toLocaleString('en-US')}, with one maintenance transaction`],
+              ] as [ReactNode, ReactNode][])
+            : []),
           ['Record', <L to={`${REPO}/blob/main/deployments/preview-room.json`}>deployments/preview-room.json</L>],
         ]}
       />
@@ -1081,8 +1475,16 @@ npm run room:act -- --sync acme              # @acme's client runs respond/confi
 npm run room:act -- --watch 10               # every cast client syncs for 10 minutes
 npm run room:act -- --admit probe            # self-admit a new handle
 npm run room:act -- --as acme --note alice --text 'Hi!' --contact t.me/acme   # after a match
-npm run room:act -- --status alice           # admirers and matches as @alice sees them`}
+npm run room:act -- --as acme --chat alice --text 'Hi again'   # read the conversation, then send a message
+npm run room:act -- --status alice           # admirers and matches as @alice sees them
+npm run stamp -- --as acme --for alice --file brief.pdf [--verify]   # after a match: stamp a file on chain, or check who stamped it`}
       />
+      <p>
+        <C>scripts/stamp.ts</C> needs one of the pair’s own keys, because only the pair can compute where a stamp lives. The file never leaves the
+        machine, and its digest is never posted. It checks the room on the indexer first and opens the wallet only when there is something to send.{' '}
+        <C>--verify</C> reads the indexer only: no wallet, no proof server, no transaction. It also dates the stamp, which shows the indexer which
+        stamp you are checking; <C>--no-date</C> skips that.
+      </p>
     </>
   ),
 };
@@ -1095,7 +1497,8 @@ const runLocally: DocPage = {
   group: 'Operate',
   summary: 'Compile the contract, run the tests, deploy to Preview, and start the site.',
   sections: ['Prerequisites', 'Compile and test', 'Deploy to Preview', 'Site and app', 'Repository layout'],
-  keywords: 'install compile test vitest simulator property attacks privacy ci deploy preview npm scripts node toolchain docker repository layout dev server vite',
+  keywords:
+    'install compile test vitest simulator property attacks privacy ci deploy preview npm scripts node toolchain docker repository layout dev server vite stamp stamp:upgrade dry-run maintenance key verifier key upgrade',
   Body: () => (
     <>
       <H2>Prerequisites</H2>
@@ -1132,6 +1535,14 @@ npm test               # ${TEST_COUNT} passing`}
           ['property.sim.test.ts', 'Random rooms: matches are exactly the mutual pairs'],
           ['privacy.sim.test.ts', 'No secret in public state, padding looks real, and the helper limit shown as real'],
           ['sdk.test.ts, codec.test.ts', 'SDK helpers, profile and note encoding'],
+          ['file.test.ts', 'Sealed attachments: type and macro checks, padding, the ref check, and the file host’s limits'],
+          ['chat.test.ts', 'Conversations: shared keys, every forged or malformed event refused, padding, gaps, and the relay transport'],
+          ['chatbook.test.ts', 'The app’s conversation book: unread by arrival, one subscription per pair, removed messages counted as missing'],
+          [
+            'stamp.sim.test.ts',
+            'Stamps: only for a recorded match, only under the caller’s own key, once per file and author; every byte of the digest matters; a stamp never disturbs notes, counters or other pairs; the public transcript holds exactly the match id, the stamp index and the fixed marker',
+          ],
+          ['stamp-engine.sim.test.ts', 'The app’s stamp flow through the real circuit: who stamped a file, from either seat; refusals; the feed shows a stamp as a stamp, never as a note'],
         ]}
       />
       <p>
@@ -1148,8 +1559,17 @@ npm run deploy:preview    # deploy and admit the demo directory
 npm run e2e:preview       # real-proof match plus the privacy checks
 
 # The open room (public operator key), seeded to mirror the Sandbox story
-npm run room:preview`}
+npm run room:preview
+
+# Add 'stamp' to a room deployed before it (maintenance key)
+npm run stamp:upgrade -- --dry-run   # every check, then what it would do; no transaction
+npm run stamp:upgrade                # insert stamp's verifier key, in one maintenance transaction`}
       />
+      <p>
+        <C>stamp:upgrade</C> adds the <C>stamp</C> circuit in place: same address, members, matches and notes. Before it sends anything, it checks that
+        every circuit already on chain has exactly the local verifier key, that <C>stamp</C> has no key yet, and that this machine holds the
+        contract’s maintenance key. Run <C>--dry-run</C> first. This is how the live v2 room gained <C>stamp</C>.
+      </p>
       <Callout title="Proof on Preview (v1)">
         On v1, the first contract’s end-to-end run passed all 11 checks: one-sided means no match, the admirer count went from 0 to 1, a bystander saw
         nothing, no new ledger value held a member key, the match was visible only to the pair, and a forged <C>confirm</C> failed. A person also matched
@@ -1175,9 +1595,11 @@ contract/witnesses.ts        private inputs (browser-safe)
 src/cleave.ts                SDK: keys, inbox scan, prepare calls, pendingActions
 src/profile.ts, note.ts      public profiles, sealed notes
 src/file.ts, file-format.ts  sealed attachments (PDF, .docx)
+src/chat.ts, relay.ts        conversations over public Nostr relays
+src/stamp.ts                 stamps: a file's SHA-256 recorded for the pair
 src/room-public.ts           the open room's label, cast and seed story
 src/session.ts, wallet.ts    Preview providers
-scripts/                     deployer wallet, funding, deploy, e2e, room
+scripts/                     deployer wallet, funding, deploy, e2e, room, stamp
 src/test/                    simulator harness and tests
 deployments/                 Preview records (v1 today; no secrets)
 ui/src/app/engine/           Sandbox engine and Live engine
@@ -1199,7 +1621,8 @@ const faq: DocPage = {
   group: 'Operate',
   summary: 'Short answers to the questions people ask first, plus the known limits.',
   sections: ['Questions', 'Limits and next steps'],
-  keywords: 'questions limits next steps lose key take back undo how many operator fake match forge three transactions wallet helper attach file resume pdf docx',
+  keywords:
+    'questions limits next steps lose key take back undo how many operator fake match forge three transactions wallet helper attach file resume pdf docx reply conversation messages chat relay stamp record on chain proof deployer maintenance key',
   Body: () => (
     <>
       <H2>Questions</H2>
@@ -1229,6 +1652,18 @@ const faq: DocPage = {
         sealed for the two of you and stored with the app’s file host, which can’t read it. Files are kept for 90 days. See{' '}
         <L to="/docs/how-it-works#attachments">Attachments</L>.
       </p>
+      <H3>Can we keep talking after the notes?</H3>
+      <p>
+        Yes. Notes are one each, but after a match the two of you can write to each other in Messages as much as you like. Messages are end-to-end
+        encrypted for the pair and travel over public Nostr relays, so they cost no fee and need no wallet approval. See{' '}
+        <L to="/docs/how-it-works#conversations">Conversations</L>.
+      </p>
+      <H3>Can I keep a record of a file on chain?</H3>
+      <p>
+        Yes, if you want one. After a match, either of you can stamp a file. It records, at a block, that you had a file with that SHA-256 and chose to
+        record it for the match. It does not prove the file was sent, received or read. The file and its digest are never posted, and only your match
+        can check the stamp. Unlike messages, a stamp is not deniable. See <L to="/docs/how-it-works#stamps">Stamps</L>.
+      </p>
       <H3>What does the room operator see?</H3>
       <p>
         The directory and profiles of the members they admitted. They can’t see seals or read notes. They can admit extra keys, and they can’t remove
@@ -1236,7 +1671,7 @@ const faq: DocPage = {
       </p>
       <H3>What if I lose my key?</H3>
       <p>
-        You can no longer read your inbox, confirm a match or read your notes, and no one can recover it for you. Your handle stays taken. Use Back up key
+        You can no longer read your inbox, confirm a match, or read your notes and conversations, and no one can recover it for you. Your handle stays taken. Use Back up key
         after joining. See <L to="/docs/quickstart#back-up-your-key">Back up your key</L>.
       </p>
       <H3>Why does a match take three transactions?</H3>
@@ -1260,6 +1695,11 @@ const faq: DocPage = {
           fix.
         </li>
         <li>A match takes three transactions, about 75 seconds on Preview. The client syncs in the background.</li>
+        <li>Conversations have no forward secrecy, and they last only as long as public relays keep them. Next: a ratchet, so a leaked key doesn’t open past messages.</li>
+        <li>
+          Stamps are permanent only as long as the deployer’s maintenance key isn’t used against them. That key added <C>stamp</C> to the live room, and
+          it could add a circuit that erases entries. Next: hand the authority to a multi-key committee, or to no one, once the contract is final.
+        </li>
       </ul>
       <p>
         Every limit, with the reason for it, is in the <L to={THREATS}>threat model</L>.

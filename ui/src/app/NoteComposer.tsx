@@ -131,7 +131,23 @@ export function FileChip({ file, onRemove }: { file: Attachment; onRemove?: () =
   );
 }
 
-const hasFiles = (e: { dataTransfer: DataTransfer | null }): boolean => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+export const hasFiles = (e: { dataTransfer: DataTransfer | null }): boolean => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+
+/** Reads a picked or dropped file and checks it from its bytes, so a renamed file never gets attached. Throws a sentence a person can act on. */
+export async function readAttachment(f: File): Promise<Attachment> {
+  // Refuse big files before reading them into memory.
+  if (f.size > FILE_MAX) throw new Error(`That file is ${mb(f.size)} MB. The limit is 2 MB.`);
+  let b: Uint8Array;
+  try {
+    b = new Uint8Array(await f.arrayBuffer());
+  } catch {
+    throw new Error('That file couldn’t be read. Try picking it again.');
+  }
+  const problems = attachmentProblems(b);
+  if (problems.length) throw new Error(problems.join(' '));
+  const kind = sniffKind(b)!;
+  return { name: cleanName(f.name, kind), kind, bytes: b };
+}
 
 /** Pick or drop one PDF or .docx. The bytes are checked here, so a renamed file never gets attached. */
 function AttachField({ file, onFile }: { file?: Attachment; onFile: (a: Attachment | undefined) => void }) {
@@ -160,18 +176,13 @@ function AttachField({ file, onFile }: { file?: Attachment; onFile: (a: Attachme
   const take = async (f?: File) => {
     setErr('');
     if (!f) return;
-    // Refuse big files before reading them into memory.
-    if (f.size > FILE_MAX) return setErr(`That file is ${mb(f.size)} MB. The limit is 2 MB.`);
-    let b: Uint8Array;
+    let a: Attachment;
     try {
-      b = new Uint8Array(await f.arrayBuffer());
-    } catch {
-      return setErr('That file couldn’t be read. Try picking it again.');
+      a = await readAttachment(f);
+    } catch (e) {
+      return setErr(e instanceof Error ? e.message : String(e));
     }
-    const problems = attachmentProblems(b);
-    if (problems.length) return setErr(problems.join(' '));
-    const kind = sniffKind(b)!;
-    onFile({ name: cleanName(f.name, kind), kind, bytes: b });
+    onFile(a);
     requestAnimationFrame(() => box.current?.querySelector<HTMLButtonElement>('.att-x')?.focus());
   };
 

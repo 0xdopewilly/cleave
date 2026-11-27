@@ -16,4 +16,4 @@ export const CompiledCleaveContract = CompiledContract.make('CleaveContract', Co
   CompiledContract.withCompiledFileAssets(zkConfigPath),
 );
 
-export type CleaveCircuitId = 'admit' | 'signal' | 'respond' | 'confirm' | 'leaveNote' | 'setProfile';
+export type CleaveCircuitId = 'admit' | 'signal' | 'respond' | 'confirm' | 'leaveNote' | 'setProfile' | 'stamp';

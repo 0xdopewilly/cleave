@@ -1,0 +1,1053 @@
+/* Conversations (Messages.tsx, Conversation.tsx): correspondence, not chat bubbles.
+   One reading column, turns by author with a margin rule (accent for them, ink for you),
+   the two sealed notes from the chain as the opening entries, day lines in mono. */
+
+/* ---------- the page fills the window ---------- */
+
+.app.shell .page.is-fill {
+  height: calc(100dvh - 62px);
+  max-width: 1240px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px clamp(20px, 3vw, 40px) 22px;
+}
+.app.shell .page.is-fill > :not(.page-in) {
+  flex: none;
+}
+.page-in.is-fill {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.page-in.is-fill > .msgs,
+.page-in.is-fill > .msgs-one,
+.page-in.is-fill > .msgs-solo {
+  flex: 1 1 0;
+  min-height: 0;
+}
+/* The empty state is as tall as what it says, not the whole window. */
+.page-in.is-fill > .msgs-empty {
+  flex: 0 0 auto;
+  padding-block: clamp(48px, 8vh, 96px);
+}
+
+/* Phone, one conversation: the whole screen, no bar above and no tab bar below, the composer at the bottom.
+   --vvh is the visual viewport's height (Conversation.tsx), so the soft keyboard shrinks the thread instead of
+   covering it. */
+.tabbar[hidden] {
+  display: none;
+}
+.app.shell.is-mobile.is-thread {
+  padding-bottom: 0;
+}
+.app.shell.is-mobile .page.is-thread {
+  height: var(--vvh, 100dvh);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+}
+.app.shell.is-mobile .page.is-thread > :not(.page-in) {
+  flex: none;
+  margin: 10px 12px 0;
+}
+.app.shell.is-mobile .page.is-thread > .page-in {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.msgs-one.is-phone {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+.app.shell.is-mobile .page.is-thread .convo-head {
+  padding-top: calc(10px + env(safe-area-inset-top));
+}
+
+/* ---------- two panes ---------- */
+
+.msgs {
+  display: grid;
+  grid-template-columns: minmax(240px, 288px) minmax(0, 1fr);
+  overflow: hidden;
+}
+/* A ?pair= that isn't a match: say so where the conversation would be. */
+.msgs-pane-note {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+}
+.msgs-pane,
+.msgs-one {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.msgs-solo {
+  overflow: hidden;
+  display: flex;
+}
+.msgs-solo.is-phone {
+  display: block;
+}
+.msgs-solo.is-phone .msgs-list {
+  background: transparent;
+}
+
+.msgs-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  background: color-mix(in oklab, var(--bg) 55%, var(--bg-raised));
+}
+.msgs > .msgs-list {
+  border-right: 1px solid var(--line);
+}
+.msgs-list-head {
+  display: grid;
+  gap: 8px;
+  padding: 24px 22px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.msgs-title {
+  font-family: var(--display);
+  font-size: 1.85rem;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+.msgs-rows {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  align-content: start;
+  gap: 2px;
+}
+.msgs-solo.is-phone .msgs-rows {
+  flex: none;
+  padding: 6px;
+  overflow: visible;
+}
+
+.mrow {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background-color 0.2s;
+}
+.mrow:hover {
+  background: color-mix(in oklab, var(--fg) 4%, transparent);
+}
+.mrow.is-on {
+  background: var(--bg-raised);
+  box-shadow:
+    var(--shadow-1),
+    inset 0 0 0 1px var(--line);
+}
+/* The open conversation's row carries a short accent tick at its edge. */
+.mrow.is-on::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 18px;
+  bottom: 18px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.mrow-t {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.mrow-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.mrow-who {
+  overflow: hidden;
+  font-size: 0.95rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mrow-at {
+  flex: none;
+  font-size: 0.68rem;
+  color: var(--fg-3);
+}
+.mrow-head {
+  overflow: hidden;
+  font-size: 0.8rem;
+  color: var(--fg-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mrow-prev {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 5px;
+  font-size: 0.87rem;
+  color: var(--fg-2);
+}
+.mrow-clip {
+  flex: none;
+  color: var(--fg-3);
+}
+.mrow-prev-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mrow-prev-t.is-hello {
+  color: var(--fg-3);
+}
+.mrow.is-unread .mrow-who {
+  font-weight: 600;
+  color: var(--fg);
+}
+.mrow.is-unread .mrow-prev-t {
+  color: var(--fg);
+}
+.mrow.is-unread .mrow-at {
+  color: var(--accent-ink);
+}
+.mrow-n {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  font-size: 0.68rem;
+  border-radius: var(--r-pill);
+  color: var(--on-accent);
+  background: var(--accent);
+}
+/* White on vermilion is 3.4:1 in Day; ink on it is 5.85:1, as in Night. */
+:root:not([data-theme='dark']) .side-n.is-mutual,
+:root:not([data-theme='dark']) .mrow-n {
+  color: #0b0b0c;
+}
+.msgs-note {
+  font-size: 0.78rem;
+  color: var(--fg-3);
+}
+
+/* ---------- empty: no match yet ---------- */
+
+.msgs-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+  padding: clamp(32px, 6vw, 72px) 24px;
+  text-align: center;
+}
+.msgs-empty-art {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 10px 16px;
+  font-size: 0.84rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+}
+.msgs-empty-join {
+  display: inline-flex;
+  align-items: center;
+}
+.msgs-empty-join i {
+  display: block;
+  width: 22px;
+  height: 0;
+  border-top: 1.5px dashed var(--line-3);
+}
+.msgs-empty-join b {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-3);
+}
+.msgs-empty-t {
+  max-width: 22ch;
+  font-family: var(--display);
+  font-size: clamp(1.6rem, 1.3rem + 1vw, 2.2rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+.msgs-empty-p {
+  max-width: 52ch;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+.msgs-empty .btn {
+  margin-top: 6px;
+}
+
+/* ---------- a conversation ---------- */
+
+.convo {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-raised);
+  /* The header and the turns size to the pane they are in, not to the window (see the @container rules below). */
+  container-type: inline-size;
+}
+.msgs-one.is-phone .convo {
+  background: var(--bg);
+}
+
+.convo-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.convo-back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-left: -8px;
+  border-radius: 50%;
+  color: var(--fg-2);
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.convo-back:hover {
+  color: var(--fg);
+  background: var(--bg-sunken);
+}
+.convo-id {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.convo-pair {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-family: var(--display);
+  font-size: 1.35rem;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+.convo-pair > span[data-seal] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.convo-pair .is-them {
+  color: var(--accent-ink);
+}
+.convo-pair .pair-join {
+  flex: none;
+}
+.convo-pair .pair-join i {
+  width: 14px;
+}
+.convo-pair .pair-join b {
+  width: 8px;
+  height: 8px;
+}
+.convo-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.convo-net .pulse-dot {
+  width: 6px;
+  height: 6px;
+}
+.convo-net.is-off {
+  color: #b45309;
+}
+.convo-match {
+  flex: none;
+  gap: 8px;
+}
+.convo-match-t {
+  display: inline;
+}
+
+.convo-main {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+.convo-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.convo-col {
+  max-width: 688px;
+  margin: 0 auto;
+  padding: 32px 24px 36px;
+  display: grid;
+  gap: 30px;
+}
+
+/* the opening: the two notes from the chain */
+.convo-origin {
+  display: grid;
+  gap: 14px;
+}
+.convo-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-ink);
+}
+/* The notes sit in the same column as the messages, so their margin rules line up with the turns' below. */
+.convo-notes {
+  display: grid;
+  border-block: 1px solid var(--line);
+}
+.cnote {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px 0 20px;
+}
+.cnote + .cnote {
+  border-top: 1px dashed var(--line-2);
+}
+.cnote-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+/* An inset ring: the avatar doesn't grow past its box, so both note heads start at the same x. */
+.cnote-head .app-ava.is-mutual {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.cnote-tag {
+  margin-left: auto;
+  flex: none;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.cnote-body {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin-left: 12px;
+  padding: 2px 0 2px 22px;
+  border-left: 2px solid var(--line-3);
+}
+.cnote.is-them .cnote-body {
+  border-left-color: var(--accent);
+}
+.cnote.is-them .att-badge {
+  color: var(--accent-ink);
+}
+.cnote-missing {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--fg-3);
+}
+.cnote-reach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  font-size: 0.86rem;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.cnote-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 0;
+  font-size: 0.78rem;
+  color: var(--fg-3);
+}
+.convo-origin-p {
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--fg-3);
+}
+
+/* the log */
+.convo-log {
+  display: grid;
+  gap: 26px;
+  min-width: 0;
+}
+.convo-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: var(--fg-3);
+}
+.convo-hello {
+  padding: 18px 0 4px;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+.convo-day {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 2px 0 -6px;
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.convo-day::before,
+.convo-day::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+/* Where the messages that were unread when you opened the thread begin. */
+.convo-day.is-new {
+  color: var(--accent-ink);
+}
+.convo-day.is-new::before,
+.convo-day.is-new::after {
+  background: color-mix(in oklab, var(--accent) 40%, transparent);
+}
+
+/* A turn is a dateline on the rule (who · when), then the messages: correspondence, not a chat client's avatar row. */
+.turn {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.turn-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin-left: 12px;
+  padding-left: 24px;
+}
+.turn-who {
+  overflow: hidden;
+  font-size: 0.92rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.turn .turn-who {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.02em;
+}
+.turn.is-them .turn-who,
+.cnote.is-them .turn-who {
+  color: var(--accent-ink);
+}
+.turn-dot,
+.turn-at {
+  flex: none;
+  font-size: 0.74rem;
+  color: var(--fg-3);
+}
+.turn-at {
+  font-size: 0.7rem;
+}
+.turn-body {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin-left: 12px;
+  padding: 2px 0 2px 22px;
+  border-left: 2px solid color-mix(in oklab, var(--fg) 55%, transparent);
+}
+.turn.is-them .turn-body {
+  border-left-color: var(--accent);
+}
+.msg {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.msg-t {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.msg.is-sending .msg-t,
+.msg.is-failed .msg-t {
+  color: var(--fg-2);
+}
+.msg .att-sealed {
+  max-width: 440px;
+}
+.turn.is-them .att-badge {
+  color: var(--accent-ink);
+}
+/* The file card already says it is sealed. */
+.msg .att-fine {
+  display: none;
+}
+.msg-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.69rem;
+  letter-spacing: 0.01em;
+  color: var(--fg-3);
+}
+.msg-state .spin {
+  width: 10px;
+  height: 10px;
+}
+.msg-state.is-bad {
+  color: #dc2626;
+}
+.msg-retry {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.msg-retry:hover {
+  color: var(--fg);
+}
+.convo-gap {
+  justify-self: start;
+  padding: 8px 12px;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--fg-2);
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+}
+
+/* New messages arrive with a small rise. */
+@keyframes convo-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.turn.is-new,
+.msg.is-new {
+  animation: convo-rise 0.45s var(--ease-out) both;
+}
+
+.convo-fresh {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  width: max-content;
+  height: 32px;
+  margin: 0 auto;
+  padding: 0 14px;
+  font-size: 0.72rem;
+  color: var(--bg);
+  background: var(--fg);
+  border-radius: var(--r-pill);
+  box-shadow: var(--shadow-2);
+  animation: convo-rise 0.3s var(--ease-out) both;
+}
+
+/* ---------- composer ---------- */
+
+.composer {
+  flex: none;
+  padding: 12px 24px 14px;
+  border-top: 1px solid var(--line);
+  background: inherit;
+}
+.composer-in {
+  max-width: 640px;
+  margin: 0 auto;
+  display: grid;
+  gap: 8px;
+}
+.composer-card {
+  display: grid;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.msgs-one.is-phone .composer-card {
+  background: var(--bg-raised);
+}
+.composer-card:focus-within {
+  border-color: var(--line-3);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--fg) 6%, transparent);
+}
+/* Where :has() works, the box shows focus as clearly as every other control. */
+.composer-card:has(.composer-ta:focus-visible) {
+  border-color: color-mix(in oklab, var(--fg) 60%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent);
+}
+.composer-card.is-over {
+  border-style: dashed;
+  border-color: var(--fg);
+}
+.composer-file {
+  padding: 10px 10px 0;
+}
+.composer-file .att {
+  background: var(--bg-raised);
+}
+.msgs-one.is-phone .composer-file .att {
+  background: var(--bg-sunken);
+}
+.composer-ta {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 14px 16px 6px;
+  font-family: var(--sans);
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  outline: none;
+  resize: none;
+}
+.composer-ta:focus-visible {
+  outline: none;
+}
+.composer-ta::placeholder {
+  color: var(--fg-3);
+}
+.composer-ta:disabled {
+  opacity: 0.6;
+}
+.composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 8px 8px 6px;
+}
+.composer-attach {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--fg-2);
+  border-radius: var(--r-pill);
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.composer-attach:hover {
+  color: var(--fg);
+  background: color-mix(in oklab, var(--fg) 6%, transparent);
+}
+.composer-attach:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.composer-hint,
+.composer-stage {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.68rem;
+  color: var(--fg-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-hint {
+  transition: opacity 0.2s;
+}
+.composer-card:not(:focus-within) .composer-hint {
+  opacity: 0;
+}
+.composer-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-2);
+}
+.composer-count {
+  flex: none;
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: var(--fg-3);
+}
+.composer-count.is-near {
+  color: var(--accent-ink);
+}
+.composer-count.is-over {
+  color: #dc2626;
+}
+.composer-send {
+  flex: none;
+  min-width: 76px;
+  margin-left: auto;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    box-shadow 0.2s;
+}
+/* Nothing to send yet: an outline, not a muddy grey pill. */
+.btn.solid.composer-send:disabled {
+  opacity: 1;
+  color: var(--fg-3);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.composer-count + .composer-send {
+  margin-left: 0;
+}
+.composer-err {
+  text-align: center;
+}
+
+/* ---------- the match page's way in ---------- */
+
+.pair-convo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  padding: 18px 20px;
+  box-shadow:
+    var(--shadow-1),
+    0 0 0 1px color-mix(in oklab, var(--accent) 26%, transparent);
+}
+.pair-convo-t {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.pair-convo-p {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.98rem;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pair-convo-r {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.pair-convo-n {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--accent-ink);
+}
+.pair-convo-t {
+  flex: 1;
+}
+
+/* ---------- the thread sized by its own pane ---------- */
+
+/* Narrow panes (phones, and windows where the list sits beside the thread): your own handle and the joint give
+   their room to the other person's handle, and the hint goes. */
+@container (max-width: 560px) {
+  .convo-me,
+  .convo-pair .pair-join {
+    display: none;
+  }
+  .btn.convo-match {
+    --h: 32px;
+    padding: 0 12px;
+  }
+  .composer-hint {
+    display: none;
+  }
+  .convo-col {
+    padding-inline: 18px;
+  }
+}
+
+/* Wide panes: the time sits in the margin, left of the rule, like a dateline in correspondence. Everything but the
+   day lines starts after that margin, so the notes' rules and the turns' rules stay on one line. */
+@container (min-width: 640px) {
+  .convo-col {
+    --margin: 76px;
+  }
+  .turn {
+    grid-template-columns: var(--margin) minmax(0, 1fr);
+    column-gap: 0;
+  }
+  .turn .turn-head {
+    display: contents;
+  }
+  .turn .turn-dot {
+    display: none;
+  }
+  .turn .turn-at {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    justify-self: end;
+    padding: 2px 14px 0 0;
+    white-space: nowrap;
+  }
+  .turn .turn-who {
+    grid-column: 2;
+    grid-row: 1;
+    margin-left: 36px;
+  }
+  .turn .turn-body {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .cnote {
+    padding-left: var(--margin);
+  }
+  .convo-kicker,
+  .convo-origin-p,
+  .convo-hello,
+  .convo-loading,
+  .cnote-wait,
+  .convo-gap {
+    margin-left: var(--margin);
+  }
+}
+
+/* ---------- narrow and phone ---------- */
+
+@media (max-width: 760px) {
+  .convo-head {
+    gap: 10px;
+    padding: 10px 14px 10px 12px;
+  }
+  .convo-back {
+    margin-left: -4px;
+  }
+  .convo-pair {
+    gap: 8px;
+    font-size: 1.1rem;
+  }
+  .convo-col {
+    padding: 22px 16px 28px;
+    gap: 26px;
+  }
+  .cnote {
+    padding-top: 14px;
+    padding-bottom: 16px;
+  }
+  .cnote-head {
+    flex-wrap: wrap;
+  }
+  .cnote-body,
+  .turn-body {
+    padding-left: 18px;
+  }
+  .msg-t {
+    font-size: 0.98rem;
+  }
+  .composer {
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  }
+  .composer-in {
+    gap: 6px;
+  }
+  .composer-ta {
+    padding: 12px 14px 4px;
+  }
+  .pair-convo {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 16px;
+  }
+  .pair-convo-r {
+    justify-content: space-between;
+  }
+  .pair-convo-r .btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .msgs-empty {
+    padding: 36px 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn.is-new,
+  .msg.is-new,
+  .convo-fresh {
+    animation: none;
+  }
+}

@@ -23,7 +23,7 @@ compact update 0.36.1
 git clone https://github.com/0xdopewilly/cleave && cd cleave
 npm ci                  # Node 22.12 or later
 npm run compile:fast    # compiles contract/cleave.compact, without proving keys
-npm test                # expected: 144 passing
+npm test                # expected: 246 passing, in 12 files
 ```
 
 To watch the contract refuse attacks, run only the attack files. Each test calls the compiled contract and checks the exact assert message:
@@ -40,21 +40,24 @@ This is a public GraphQL endpoint, so no key is needed. Paste this to see each t
 
 ```bash
 for h in \
-  546e14a2d4898229b1c59d571b0f17e44230f25e2e4fa1edf51e884ae50f4a81 \
-  2af1a20faacc45a56b29d59becf094f603bf271b4ff2a62317a6e5307ddd0da7 \
-  c763b30ab4dceca238eb5b7f007499b370ce024ab181d7b491adee41ffbb6c0c \
-  039fbe5c7fbea9c3309390bca3b724dfd0a7f0528bc2a4f62c9a1e935b64382c \
-  27a7a56dab4f342a475ac9c6bcfdbe8d614678bd3f7f53131826326fcf065368 \
-  408b2e4074a815cf61abdd3239413dba613e682e364bdb15d04178e2f7fe8c07
+  28708c7b3a2b93c4747051d0d70ab742e834fad6e8689a9e1058088f05ada670 \
+  2ea51bd2a7349e5087eed327d61028079a630a451f6799dd22843bf246b8742a \
+  cb8201175b195be56859b89a7ad657b9c2a30219bc0eccc77ac25389abdd98be \
+  2b46214d869d88a1ebfe11c11a57eaf06b0a3e66ca8b2ffcd79f56958172fc16 \
+  6ac88f02edeeaa5298c31c9962cd0897505352ae595bc4a2d4d783c4857c9098 \
+  f31cdb2bf823225f5d44ff08715539546006d17b4ff9c005d992f3e6bb4c6184 \
+  9b6c91c567207a1caf7c29364372c71f601395c223710ab9ca09c02948994e4f \
+  8b00268b30060a987a0ec2d4135be60e0c28a4e84c6503a35d0074a9e6af84f0 \
+  000a5ff01aa9cc4d446d41924454f0e08ecacbd7d6105c9e1a7a906d0dbd00ba
 do
   curl -s https://indexer.preview.midnight.network/api/v4/graphql \
     -H 'content-type: application/json' \
-    --data '{"query":"{ transactions(offset: {hash: \"'"$h"'\"}) { hash block { height } ... on RegularTransaction { fees { paidFees } transactionResult { status } } contractActions { address ... on ContractCall { entryPoint } } } }"}'
+    --data '{"query":"{ transactions(offset: {hash: \"'"$h"'\"}) { hash block { height } ... on RegularTransaction { fees { paidFees } transactionResult { status } } contractActions { __typename address ... on ContractCall { entryPoint } } } }"}'
   echo
 done
 ```
 
-Each line should show `"status":"SUCCESS"`, the block and the circuit (`entryPoint`) from the table in [the human-in-the-loop match](#a-human-in-the-loop-match-in-the-open-room) below.
+These are the v2 room's human match, from a browser `admit` to both notes with their sealed files ([table](#a-human-match-on-v2-with-sealed-files-both-ways)), then the maintenance update that added `stamp` and the first stamp ([table](#stamps-a-seventh-circuit-on-the-live-v2-room)). Each line should show `"status":"SUCCESS"` and the block. Calls show their circuit (`entryPoint`); the upgrade shows as a `ContractUpdate` on the same address. The v1 hashes are in [the v1 human-in-the-loop match](#a-human-in-the-loop-match-in-the-open-room).
 
 To see the most recent call on a contract:
 
@@ -200,6 +203,28 @@ Two honest notes:
 - **Timing gives this match away again.** A new member joined a quiet room, and a match and two notes followed within about two hours. The file host also saw when each file was uploaded, and from which address, a moment before each `leaveNote`. Both are limits we already state: [L4](THREAT-MODEL.md#l4-small-rooms-and-timing) and [Attachments](THREAT-MODEL.md#attachments) in the threat model.
 
 
+### Stamps: a seventh circuit on the live v2 room
+
+On 27 Nov 2026 the v2 room gained a `stamp` circuit without being redeployed. One maintenance transaction, signed by the contract's maintenance key (the deployer holds it), inserted the circuit's verifier key. The address, the 26 members, the 3 matches and every note stayed as they were, and the six existing circuits kept their exact verifier keys. Then @acme stamped the role brief it had sent @dappest. We checked both rows on the indexer with the query in [step 2](#2-look-up-our-transactions-on-the-preview-indexer-1-minute). Both show `SUCCESS`.
+
+| Block | Time (UTC) | What | Tx hash | Fee (specks) | ≈ DUST | Proving |
+|---|---|---|---|---|---|---|
+| 293,463 | 11:03 | Upgrade: insert the verifier key for `stamp` (a `ContractUpdate`; maintenance counter 0 → 1) | `8b00268b30060a987a0ec2d4135be60e0c28a4e84c6503a35d0074a9e6af84f0` | 917,881,371,428,572 | 0.92 | — |
+| 293,509 | 11:07 | `stamp`: @acme stamps its role brief for its match with @dappest | `000a5ff01aa9cc4d446d41924454f0e08ecacbd7d6105c9e1a7a906d0dbd00ba` | 257,618,057,142,858 | 0.26 | 0.8 s |
+
+What we checked:
+- **The old circuits are unchanged, byte for byte.** The new build (Compact 0.36.1) gives the same ZKIR, prover key and verifier key for all six existing circuits as the deployed v2 build: 24 files, compared with `cmp`. The ledger layout in `contract-info.json` is unchanged too. `stamp` adds no ledger field: stamps live in the `notes` map under their own domain tag.
+- **Before sending.** `npm run stamp:upgrade -- --dry-run` found that the six verifier keys on chain equal the local ones (`verifyContractState` agrees). It also found that the deployer's maintenance key is the committee's only key (threshold 1, counter 0).
+- **After.** The contract has seven entry points, and all seven keys equal the local build. The maintenance counter is 1. `npm run room:act -- --status acme` with the new build reads 26 members, 14 seals and 3 matches, and acme's match and notes as before.
+- **The stamp is there, for that file only.** `npm run stamp -- --as acme --for dappest --file <brief> --verify` found @acme's stamp in block 293,509 (11:07:48 UTC), and none by @dappest. The same check found nothing for a different digest, or for the brief with its last byte removed (exit code 1). A second stamp of the same file was refused ("already stamped") before the wallet opened.
+- **Only the pair can run this check.** A stamp sits at `H(8, s, author, SHA-256(file))`, and computing that needs the pair secret `s`. We ran the check with @acme's key. @dappest can run it with theirs.
+
+Two honest notes:
+- **This stamp is visibly tied to this match.** A `stamp` call discloses the pair's match id, as `leaveNote` does, and this match's `confirm` is in the table above. So anyone can tell that someone in the @dappest–@acme match stamped a file at 11:07. They can't tell who, or which file: we don't publish the file or its digest.
+- **The upgrade used the deployer's maintenance key.** The same key can add, replace or remove circuits. See [Stamps in the threat model](THREAT-MODEL.md#stamps).
+
+The stamp call took 129 s end to end. The proof took 0.8 s; most of the rest was the wallet balancing the fee, and it logged a sync error along the way.
+
 ---
 
 ## Where each claim is tested
@@ -216,3 +241,12 @@ Two honest notes:
 | The holes found before deploying v2 stay closed | all of `v2-fixes.sim.test.ts` |
 | Notes: only the pair can find and read them, at a fixed size | `stores notes at a fixed size that only the pair can find and read` (`privacy.sim.test.ts`); the `sealed notes` block (`codec.test.ts`) |
 | Profile decoding never throws on bad bytes | `profile decoding never throws` (`codec.test.ts`) |
+| Conversations: both members derive the same relay key and the same two message keys, and a third member opens nothing in their thread | the `chat keys` block, including `keeps a third member out: Carol's keys open nothing in Alice and Bob's thread` (`chat.test.ts`) |
+| Conversations: a relay can't forge or alter a message, and nothing malformed reaches the app | the `openChat refuses` block: a changed id, a bad signature, one flipped bit even re-signed, ciphertext moved under another `d` tag, another pair's key, and things that are not events at all, without throwing. `drops a forged copy that arrives first, still delivers the real event, …` (`chat.test.ts`) |
+| Conversations: a relay learns a message's size only to 256 bytes, and a gap in a thread shows | the `padding` block; `counts the seq numbers each side is missing` and `keeps the same seq from two devices and does not count it as missing` (`chat.test.ts`) |
+| Conversations: a hostile relay can't freeze the app, and a flapping one isn't redialed every second | `cuts off a relay that floods forged events after STRIKES_MAX, …`, `a relay that accepts, answers and hangs up is not redialed every second`, `probes a silent relay, …` and `asks again after the relay ends a subscription (CLOSED), …` (`chat.test.ts`) |
+| Conversations: a message your match planted as yours can't stop you sending, and a late or removed message isn't silently lost | `a message the other member wrote as you` (`chat.test.ts`); `counts a message that arrives late as unread, …` and `after a reload, counts a message removed from the relays as missing, …` (`chatbook.test.ts`) |
+| Conversations: events follow NIP-01 and BIP-340, so public relays accept them | `serializes as NIP-01 says and hashes that to the id`, `agrees with the BIP-340 test vector 0 (the signature scheme underneath)` and `makes a NIP-78 event: kind 30078, …` (`chat.test.ts`) |
+| A stamp needs a recorded match, is written under the caller's own key, and happens once per file and author | the `stamp` block (`stamp.sim.test.ts`) |
+| A stamp transaction shows only the match id, the stamp index and a fixed marker: never the digest, a key, a profile key or a nullifier | `shows exactly the pair's match id, the stamp index and the marker: …` (`stamp.sim.test.ts`) |
+| Stamps don't disturb notes, counters or other pairs | `changes no counter and leaves the pair's notes alone, …`, `a member of a different match cannot stamp for either pair` (`stamp.sim.test.ts`) |

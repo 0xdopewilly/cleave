@@ -10,12 +10,25 @@
 >
 > **What it is:** double-blind interest matching on Midnight. You seal for someone. If they seal for you too, you both find out. If they don't, nobody learns that you asked.
 >
-> - **App:** https://cleave-midnight.vercel.app/app. The Sandbox runs the compiled v2 contract in your browser, with no wallet.
+> - **Contract on Midnight Preview:** `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a` (the v2 room: 7 circuits, 26 members, 3 matches; every transaction we cite is in [EVIDENCE.md](EVIDENCE.md#v2-on-preview)).
+> - **App:** https://cleave-midnight.vercel.app/app. The Sandbox runs the compiled v2 contract in your browser, with no wallet. Live connects a Midnight wallet through `window.midnight` (Lace, or any DApp connector v4 wallet), calls the contract and reads the ledger back.
 > - **Video:** [[VIDEO LINK — to be added]]
 > - **Verify in 5 minutes** ([EVIDENCE.md](EVIDENCE.md) has every command):
->   1. `npm ci && npm run compile:fast && npm test` runs 144 tests against the compiled contract. You need no chain or wallet, only the Compact toolchain 0.36.1.
->   2. Paste one `curl` to look up our human-in-the-loop match on Preview: 6 transactions, from `admit` at block 282,684 to `confirm` at block 282,844 (fee 0.397 DUST). This is contract v1, now superseded.
->   3. Open the app, seal for someone, switch seats, and seal back.
+>   1. `npm ci && npm run compile:fast && npm test` runs 246 tests against the compiled contract and the client code. You need no chain or wallet, only the Compact toolchain 0.36.1.
+>   2. Paste one `curl` to look up our human match on the v2 room: a new member joins in the browser (block 290,758), seals, is sealed back, the match is confirmed, and both sides leave a note carrying a sealed file (block 292,098). Then the in-place upgrade that added `stamp` (block 293,463) and the first stamp (block 293,509).
+>   3. Open the app, seal for someone, switch seats, and seal back. Then open Messages.
+>
+> **What needs privacy, and what doesn't**
+>
+> | | Who can see it | Why |
+> |---|---|---|
+> | Who you sealed for | Only you. The other person learns it only by sealing for you too. | Asking first is the risk. A one-sided ask must leave no trace, even for the person it was about. |
+> | Who matched with whom | Only the two of them. Anyone can see that a match happened. | A room can show it is alive without showing who is talking. |
+> | Notes, files and messages after a match | Only the pair (encrypted under their shared secret). Outsiders see fixed-size ciphertext. | What comes next is between the two people. |
+> | A stamp of a file | Only the pair can tell who stamped which file. Anyone can see that someone in a match stamped something. | A record you choose to make, when deniable chat isn't enough. |
+> | Handles and profiles | Everyone in the room. | Public on purpose: you need someone to pick. |
+>
+> **No wallet where none is needed.** Browsing the room, the Sandbox (the whole contract in your browser), conversations, and checking a stamp need no wallet and no DUST. A wallet is needed only to write to the chain: join, seal, leave a note, stamp. Your member key is not your wallet; the wallet only proves and pays the fee. So a room that pays its members' fees is the next step, not a redesign ([BUSINESS.md](BUSINESS.md)).
 > - **Read next:**
 >   - [EVIDENCE.md](EVIDENCE.md): transactions, fees and the commands to re-run them.
 >   - [THREAT-MODEL.md](THREAT-MODEL.md): 8 attackers, what each can and can't do and why, and the limits we don't defend.
@@ -25,17 +38,16 @@
 >
 > | | v1 | v2 |
 > |---|---|---|
-> | Circuits | 4 | 6 (adds `setProfile` and `leaveNote`) |
+> | Circuits | 4 | 7: adds `setProfile` and `leaveNote`, and `stamp`, added to the live room in place with one maintenance transaction |
 > | Bugs found in our own code | — | 1 critical in v1: a forged one-sided match. Then 5 more in v2 before deploying (1 critical, 2 high, 1 medium, 1 low), found by 3 separate attack reviews. All are fixed, each with a regression test. |
 > | Limits we can't fix yet, written down | a short list | 11, in [THREAT-MODEL.md](THREAT-MODEL.md#deliberately-not-defended-and-limits) |
-> | Tests | 10, in 1 file | 144, in 8 files (simulator, property, privacy, attacks, v2 fixes, SDK, codec, attachments), plus CI on every push |
+> | Tests | 10, in 1 file | 246, in 12 files (simulator, property, privacy, attacks, v2 fixes, SDK, codec, attachments, conversations, the app's conversation book, stamps, the app's stamp flow), plus CI on every push |
 > | Membership proofs | current root only, so any join broke proofs in flight | past roots stay valid |
-> | Product | handles only | public profiles, a sealed note after a match (with an optional PDF or Word file, such as a resume), a 24-person demo cast |
+> | Product | handles only | public profiles, a sealed note after a match (with an optional PDF or Word file, such as a resume), end-to-end encrypted conversations between matches, optional on-chain stamps for files, a 24-person demo cast |
 >
-> **v2 on Preview:** room `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`, seeded with 24 members, 12 seals, 2 matches and 4 encrypted notes in 43 transactions ([EVIDENCE.md](EVIDENCE.md#v2-on-preview)).
+> **v2 on Preview:** room `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`, seeded with 24 members, 12 seals, 2 matches and 4 encrypted notes in 43 transactions, then a human match with sealed files both ways, and the first stamp ([EVIDENCE.md](EVIDENCE.md#v2-on-preview)).
 >
 > **Pending:**
-> - A human-in-the-loop match on the v2 room (the v1 one is in EVIDENCE.md).
 > - The video.
 
 Cleave is double-blind interest matching on [Midnight](https://midnight.network). You seal half of a signal for someone. It goes on a public chain, but nobody can read it, including the person it's for. If they never seal theirs, nothing ever happens. If they do, the two halves fit, and only the two of you can tell who it was between.
@@ -44,7 +56,7 @@ The flagship use is **hiring**: you can tell three companies you're open, and yo
 
 - **Live site:** https://cleave-midnight.vercel.app. The app is at [`/app`](https://cleave-midnight.vercel.app/app), the docs at [`/docs`](https://cleave-midnight.vercel.app/docs) and the deck at [`/deck`](https://cleave-midnight.vercel.app/deck).
 - **Sandbox:** the compiled contract runs in your browser through `compact-runtime`. No wallet needed.
-- **Live:** [`/app?mode=live`](https://cleave-midnight.vercel.app/app?mode=live) runs the **open room** on Preview. Connect Lace, pick a handle, join and seal. Every move is a real proof and a real transaction. The open room's operator key is public, `sha256("cleave:open-room:v2")`, so anyone can admit themselves. Real rooms keep it private, and the contract is the same. The v2 room is `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`.
+- **Live:** [`/app?mode=live`](https://cleave-midnight.vercel.app/app?mode=live) runs the **open room** on Preview. Connect Lace (or another Midnight wallet), pick a handle, join and seal. Every move is a real proof and a real transaction. The open room's operator key is public, `sha256("cleave:open-room:v2")`, so anyone can admit themselves. Real rooms keep it private, and the contract is the same. The v2 room is `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`.
 - **On Preview today (v1, superseded):**
   - the first contract, `84310b583f518243f5fe11c5b8c2a9ddc5af4362241264ac61a931f7c982472a`;
   - the v1 open room, `55560cdca7997139987bb31067066cefc9eea6dde3bf2b9adbefb512df4b8a90`.
@@ -79,6 +91,8 @@ Cleave is built so that **a target acting alone learns how many people sealed fo
 3. **Match.** When the second person seals, they answer every envelope addressed to them with `H(2, X, sk·X, s)`, keyed to the pair they are sealing for. The answer names the envelope `X` it answers. That is what stops the v1 forgery ([THREAT-MODEL.md](THREAT-MODEL.md#e1-a-member-could-forge-a-one-sided-match-critical-v1)). The member who shares `s` sees the answer and runs `confirm`. That circuit proves the caller sealed for the target, knows the envelope's one-time key, and that the target answered it. Then it records `H(5, s)`. The match lands no matter who sealed first. If the seals cross, `respond` catches the late one.
 4. **Note.** After a match, each side can leave one note (text plus a way to reach them). It is encrypted for the pair and stored at an index only the pair can compute.
 5. **Attachment.** A note can carry one PDF or Word file of up to 2 MB, such as a resume. It stays on your device until you send the note after a match. Then it is sealed for the pair, padded to 128 KiB steps and parked with a file host, and the note holds its hash, so nobody can swap it ([THREAT-MODEL.md](THREAT-MODEL.md#attachments)).
+6. **Conversation.** After the notes, the pair can keep writing, as much as they like. Messages are off chain: each one is sealed with AES-256-GCM under a key derived from `s`, padded to 256-byte steps, and published to five public Nostr relays as an event signed with a key both members share. Sending costs no DUST and needs no Lace approval. Only mutual pairs read a thread, so a message to someone who isn't a match is never read ([THREAT-MODEL.md](THREAT-MODEL.md#conversations)).
+7. **Stamp (optional).** A conversation is deniable on purpose. When one side wants the opposite, such as an offer letter or a signed agreement, they can stamp a file on chain. `stamp` writes a fixed marker at `H(8, s, author, SHA-256(file))`, only for a recorded match and only under the caller's own key. The other member hashes the file on their device and finds the stamp; nobody else can tell who stamped or which file. The circuit was added to the live room after deployment with one maintenance transaction, with the same address, members and matches ([THREAT-MODEL.md](THREAT-MODEL.md#stamps), [EVIDENCE.md](EVIDENCE.md#stamps-a-seventh-circuit-on-the-live-v2-room)).
 
 ### What each seat can see
 
@@ -100,6 +114,8 @@ Cleave is built so that **a target acting alone learns how many people sealed fo
 - **One-sided interest, against a target who has help.** A target working with a second key, or with anyone who sealed for the same person, can test whether that person sealed for them. In the open room anyone can make a second key, so there the promise holds only against a target acting alone ([L1](THREAT-MODEL.md#l1-a-second-key-or-a-helper-can-test-a-seal)).
 - **First to learn.** A modified client can seal back, read the other side's answer, and hold back its own ([L2](THREAT-MODEL.md#l2-the-first-to-learn-can-hold-back)).
 - **That a file was sent, from the file host.** The host can't read a sealed file or tie it to a person, but it sees its size to the nearest 128 KiB and when it was uploaded, moments before the note transaction. It can also withhold a file, and files expire after 90 days ([Attachments](THREAT-MODEL.md#attachments)).
+- **The shape of a conversation, from the relays.** A relay can't read a message or tell who is in the pair. Anyone can read, from the public relays, one key per pair, when each message was sent and its size in 256-byte steps. A relay also sees each client's IP address, the threads it reads, and which connection published each message, so it can tell which of the two members' connections wrote it. It can withhold messages, and it keeps them only as long as it chooses. Either member holds the pair's relay key, so either can replace or delete messages in the thread; the app shows a message it saw before as missing. Messages have no forward secrecy: a leaked member key opens every message still on the relays ([Conversations](THREAT-MODEL.md#conversations)).
+- **That someone in a match stamped a file.** A stamp shows its match id, as a note does, so anyone can count a match's stamps and see when each was made. Not who stamped, and not which file. Stamps rest on the deployer's maintenance key, which can add or remove circuits ([Stamps](THREAT-MODEL.md#stamps)).
 
 ## Midnight integration
 
@@ -114,7 +130,7 @@ The contract is [`contract/cleave.compact`](contract/cleave.compact): Compact la
 | **`Map` inbox, `Set` responses and matches, `Map` notes and profiles** | Stealth envelopes, answers that name their envelope, match ids, notes at pair-only indexes, and public profiles. None of these holds a member key. |
 | **`sealed ledger` admin and version** | Each room has an operator who admits members. The operator cannot see seals, but can admit extra keys ([THREAT-MODEL.md](THREAT-MODEL.md#4-the-operator-room-admin)). |
 | **`Counter.lessThan`** | The 1,024-member cap check proves only a true/false result, so two joins at once both land. |
-| **`transientHash` + `upgradeFromTransient`** | Hashes over field coordinates with domain tags 1–7. The proving backend can't hash a `JubjubPoint` directly. |
+| **`transientHash` + `upgradeFromTransient`** | Hashes over field coordinates with domain tags 1–8. The proving backend can't hash a `JubjubPoint` directly. |
 | **Proof server 9.0.2, Preview indexer v4, Lace DApp connector** | Real proofs on Preview. The site reads the contract state from the indexer and decodes it with the compiled `ledger()`. |
 
 ### Circuits
@@ -128,7 +144,7 @@ The contract is [`contract/cleave.compact`](contract/cleave.compact): Compact la
 | `leaveNote` | 2.1 MB | 0.8 s | ~17–19 s | 0.65 DUST |
 | `setProfile` | 2.1 MB | not yet run on Preview | | |
 
-Measured by `npm run room:preview` on 2026-11-27 (codespace proof server); every row's transaction is in [EVIDENCE.md](EVIDENCE.md#v2-on-preview). v1's answer and confirm proofs used 12.3 MB keys; v2's are 4.2 MB, about 3× faster to prove. The prover keys for all six v2 circuits add up to about 62 MB.
+Measured by `npm run room:preview` on 2026-11-27 (codespace proof server); every row's transaction is in [EVIDENCE.md](EVIDENCE.md#v2-on-preview). v1's answer and confirm proofs used 12.3 MB keys; v2's are 4.2 MB, about 3× faster to prove. The prover keys for all six v2 circuits add up to about 62 MB; `stamp`, added later, is 2.1 MB and proves in under a second.
 
 ## Proof on Preview
 
@@ -140,7 +156,7 @@ On **v2**: the open room `7e1651b9…393a` was deployed at block 287,005 and see
 
 ## Tests
 
-144 tests in [`src/test/`](src/test). They run the compiled contract with `compact-runtime`, with no proof server, node or indexer.
+246 tests in [`src/test/`](src/test). They run the compiled contract with `compact-runtime`, with no proof server, node or indexer. The conversation tests use a scripted relay, so they need no network either.
 
 | File | Covers |
 |---|---|
@@ -150,10 +166,15 @@ On **v2**: the open room `7e1651b9…393a` was deployed at block 287,005 and see
 | `property.sim.test.ts` | Random rooms: matches are exactly the mutual pairs, including when every one-sided sealer tries to forge |
 | `privacy.sim.test.ts` | No secret anywhere in public state; padding answers look real; the [L1](THREAT-MODEL.md#l1-a-second-key-or-a-helper-can-test-a-seal) limit shown as real |
 | `sdk.test.ts`, `codec.test.ts` | SDK helpers; profile and note encoding, including 500 random byte strings that must decode without throwing |
+| `file.test.ts` | Sealed attachments: type and macro checks, padding, the ref check, and the file host's limits |
+| `chat.test.ts` | Conversations: both members derive the same keys and nobody else can; every forged, altered or malformed event is refused; padding; gap counting; a planted message number can't block sending; the NIP-01 and BIP-340 format; the relay transport's dedupe, paging, reconnects and backoff, liveness probe, and cutting off a relay that floods forged events |
+| `chatbook.test.ts` | The app's conversation book (`ui/src/app/engine/chatbook.ts`) on the in-memory relay: a late message counts as unread, one subscription per pair, a message removed from the relays counts as missing after a reload, pausing the relays |
+| `stamp.sim.test.ts` | Stamps: only for a recorded match, only under the caller's own key, once per file and author; every byte of the digest matters; a stamp never disturbs notes, counters or other pairs; the transaction's public transcript holds exactly the match id, the stamp index and the fixed marker |
+| `stamp-engine.sim.test.ts` | The app's stamp flow on the Sandbox engine, through the real circuit: who stamped a file, from either seat; a one-byte-different file is not stamped; refusals; the feed labels a stamp as a stamp and never as a note |
 
 ```
 npm run compile        # or compile:fast (no ZK keys) for the simulator only
-npm test               # 144 passing
+npm test               # 246 passing
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) compiles with Compact 0.36.1, then type-checks, runs the tests and type-checks the UI on every push.
@@ -181,6 +202,9 @@ npm run e2e:preview       # real-proof match plus the privacy checks
 npm run room:preview
 npm run room:act -- --as acme --seal <handle>   # a cast member seals back, on chain
 npm run room:act -- --watch 10                  # keep the cast's clients answering and confirming for 10 minutes
+npm run room:act -- --as acme --chat <handle> --text 'Hi again'   # after a match: read the conversation, then send a message
+npm run stamp -- --as acme --for <handle> --file brief.pdf [--verify]   # after a match: stamp a file on chain, or check who stamped it
+npm run stamp:upgrade -- --dry-run      # the checks behind adding 'stamp' to a deployed room (maintenance key)
 
 # Site and app
 cd ui && npm install && npm run dev     # http://localhost:5173, /app, /app?mode=live, /docs, /deck
@@ -195,6 +219,8 @@ src/cleave.ts               SDK: keys, inbox scan, prepare signal/respond/confir
 src/profile.ts              public profiles: 256 bytes on chain, encode/decode
 src/note.ts                 sealed notes: AES-GCM for the pair, 256 bytes on chain
 src/file.ts, file-format.ts sealed attachments: PDF or .docx up to 2 MB, padded and AES-GCM for the pair
+src/chat.ts, relay.ts       conversations: messages sealed for the pair, carried by public Nostr relays
+src/stamp.ts                stamps: a file's SHA-256 recorded on chain for the pair, checkable only by the pair
 src/room-public.ts          the open room's name, label, demo cast and seed story
 src/session.ts, wallet.ts   Preview providers (proof server with 429 retry, level private state)
 scripts/                    deployer wallet, funding, deploy, real-proof e2e, open room
@@ -214,6 +240,8 @@ The UI is set in Funnel Display, Funnel Sans and Geist Mono, with Day and Night 
 - **"Show chain":** re-renders any screen as the ledger sees it.
 - **Hold to seal:** sealing is press-and-hold, because it can't be undone.
 - **Ledger feed:** shows exactly what the chain recorded, one transaction at a time, with its circuit and block. That is honest, but it also makes timing easy to read in a quiet room ([L4](THREAT-MODEL.md#l4-small-rooms-and-timing)).
+- **Messages:** every match is a conversation. The two notes from the chain open it, and the messages follow. Your latest message shows how many relays took it, and a gap in the other side's messages is shown, not hidden.
+- **Stamp on chain:** any file in a conversation or a note can be stamped with one press-and-hold and one Lace approval. When either of you opens a stamped file, the app hashes it and shows who stamped it, and in which block.
 
 ## Limits and next steps
 
@@ -223,6 +251,8 @@ The full list, with the reason for each, is in [THREAT-MODEL.md](THREAT-MODEL.md
 - **Transactions link to each other, and timing in a small room can name a sender.** Next steps: batching, random delays, cover traffic, and proving the pair nullifier by Merkle membership instead of disclosing it.
 - **Admission trusts the room operator.** Next step: credential-based self-admission, such as proof of an email domain or a signed attestation.
 - **Keys sit in plain text in browser storage, and a lost key can't be recovered.** Next steps: passphrase-wrapped storage, and rebuilding your seal list from the key alone.
+- **Conversations have no forward secrecy, and they last only as long as public relays keep them.** A leaked member key opens every message still on the relays. Next step: a ratchet, so a leaked key doesn't open past messages.
+- **Stamps are permanent only as long as the deployer's maintenance key isn't used against them.** That key added `stamp` to the live room, and it could add a circuit that erases entries. Next step: hand the authority to a multi-key committee, or to no one, once the contract is final.
 - **`transientHash` values aren't guaranteed stable across network upgrades.** The fix is moving to `persistentHash` over field encodings.
 - **A match takes three transactions**, about 75 s on Preview. The client syncs in the background.
 - **Members need Lace and a local proof server today.** Next steps: operator-sponsored fees and in-browser proving.

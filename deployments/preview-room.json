@@ -606,7 +606,28 @@
       "note": "seed: paolo leaves a note for quietledger"
     }
   ],
-  "acts": [],
+  "acts": [
+    {
+      "circuit": "stamp",
+      "as": "maintenance authority",
+      "txId": "00888623663a6e30eb616b545bf9f078db1b426cb6f3e3566f36d3102f40ad6708",
+      "txHash": "8b00268b30060a987a0ec2d4135be60e0c28a4e84c6503a35d0074a9e6af84f0",
+      "blockHeight": 293463,
+      "provingMs": 0,
+      "totalMs": 20033,
+      "note": "upgrade: insert the 'stamp' verifier key"
+    },
+    {
+      "circuit": "stamp",
+      "as": "acme",
+      "txId": "009b51dc628e49ae624cf6b54b6a3d0cac9f994ede8c92560eacab189345add6d4",
+      "txHash": "000a5ff01aa9cc4d446d41924454f0e08ecacbd7d6105c9e1a7a906d0dbd00ba",
+      "blockHeight": 293509,
+      "provingMs": 809,
+      "totalMs": 129063,
+      "note": "act: @acme stamps a file for @dappest"
+    }
+  ],
   "contract": {
     "address": "7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a",
     "txId": "00d0c4d5f4af930cd6dca1bf44d2c5a34ce8b6946b462de17e8ff1ae5d22e4d171",
