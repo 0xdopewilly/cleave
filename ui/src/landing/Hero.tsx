@@ -64,6 +64,9 @@ export function Hero() {
             <a href="/docs" className="btn lg" onClick={go('/docs')}>
               Read the docs
             </a>
+            <a href="https://youtu.be/IZ3ViNP6Efk" className="btn lg" target="_blank" rel="noreferrer">
+              Watch the film <span className="dim">5 min</span>
+            </a>
           </motion.div>
         </div>
       </div>

@@ -509,6 +509,8 @@ const SLIDES: ((n: number) => ReactNode)[] = [
             <br />
             github.com/0xdopewilly/cleave
             <br />
+            youtu.be/IZ3ViNP6Efk · the film
+            <br />
             room {short(ROOM, 4)} · Midnight Preview
           </p>
         </div>

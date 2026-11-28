@@ -13,7 +13,7 @@
 > - **Contract on Midnight Preview:** `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a` (the v2 room: 7 circuits, 26 members, 3 matches; every transaction we cite is in [EVIDENCE.md](EVIDENCE.md#v2-on-preview)).
 > - **App:** https://cleave-midnight.vercel.app/app. The Sandbox runs the compiled v2 contract in your browser, with no wallet. Live connects a Midnight wallet through `window.midnight` (Lace, or any DApp connector v4 wallet), calls the contract and reads the ledger back.
 > - **In the app:** find people by search and Open to filters, or by a profile link (`/u/<handle>`, with a QR code for events). Seal with press-and-hold. After a match: a sealed note with an optional PDF or Word file, free end-to-end encrypted messages, and an optional on-chain stamp. **Show chain** re-renders any screen as the ledger sees it, and **What is a room?** explains the room in one sheet.
-> - **Video:** [[VIDEO LINK]]
+> - **Video:** [https://youtu.be/IZ3ViNP6Efk](https://youtu.be/IZ3ViNP6Efk), the 5-minute launch film: what Cleave is, a live match on Preview, Try to cheat, and the proof.
 > - **Verify in 5 minutes** ([EVIDENCE.md](EVIDENCE.md) has every command):
 >   1. `npm ci && npm run compile:fast && npm test` runs 261 tests against the compiled contract and the client code. You need no chain or wallet, only the Compact toolchain 0.36.1.
 >   2. Paste one `curl` to look up our human match on the v2 room: a new member joins in the browser (block 290,758), seals, is sealed back, the match is confirmed, and both sides leave a note carrying a sealed file (block 292,098). Then the in-place upgrade that added `stamp` (block 293,463) and the first stamp (block 293,509).
@@ -57,7 +57,6 @@
 > **v2 on Preview:** room `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`, seeded with 24 members, 12 seals, 2 matches and 4 encrypted notes in 43 transactions, then a human match with sealed files both ways, and the first stamp ([EVIDENCE.md](EVIDENCE.md#v2-on-preview)).
 >
 > **Pending:**
-> - The video.
 > - The AKINDO submission.
 
 Cleave is double-blind interest matching on [Midnight](https://midnight.network). You seal half of a signal for someone. It goes on a public chain, but nobody can read it, including the person it's for. If they never seal theirs, nothing ever happens. If they do, the two halves fit, and only the two of you can tell who it was between.
