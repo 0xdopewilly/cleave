@@ -1,60 +1,78 @@
 # Cleave
 
-[![CI](https://github.com/0xdopewilly/cleave/actions/workflows/ci.yml/badge.svg)](https://github.com/0xdopewilly/cleave/actions/workflows/ci.yml)
-
 *cleave (v.): to split apart; to cling together.*
 
-**Shoot your shot. If it isn't mutual, nobody ever knows.**
+![Cleave. Shoot your shot. If it isn't mutual, nobody ever knows. Double-blind interest matching on Midnight.](docs/media/banner.png)
 
-> ## For judges
->
-> **What it is:** double-blind interest matching on Midnight. You seal for someone. If they seal for you too, you both find out. If they don't, nobody learns that you asked.
->
-> - **Contract on Midnight Preview:** `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a` (the v2 room: 7 circuits, 26 members, 3 matches; every transaction we cite is in [EVIDENCE.md](EVIDENCE.md#v2-on-preview)).
-> - **App:** https://cleave-midnight.vercel.app/app. The Sandbox runs the compiled v2 contract in your browser, with no wallet. Live connects a Midnight wallet through `window.midnight` (Lace, or any DApp connector v4 wallet), calls the contract and reads the ledger back.
-> - **In the app:** find people by search and Open to filters, or by a profile link (`/u/<handle>`, with a QR code for events). Seal with press-and-hold. After a match: a sealed note with an optional PDF or Word file, free end-to-end encrypted messages, and an optional on-chain stamp. **Show chain** re-renders any screen as the ledger sees it, and **What is a room?** explains the room in one sheet.
-> - **Video:** [https://youtu.be/IZ3ViNP6Efk](https://youtu.be/IZ3ViNP6Efk), the 5-minute launch film: what Cleave is, a live match on Preview, Try to cheat, and the proof.
-> - **Verify in 5 minutes** ([EVIDENCE.md](EVIDENCE.md) has every command):
->   1. `npm ci && npm run compile:fast && npm test` runs 299 tests against the compiled contract and the client code. You need no chain or wallet, only the Compact toolchain 0.36.1.
->   2. Paste one `curl` to look up our human match on the v2 room: a new member joins in the browser (block 290,758), seals, is sealed back, the match is confirmed, and both sides leave a note carrying a sealed file (block 292,098). Then the in-place upgrade that added `stamp` (block 293,463) and the first stamp (block 293,509).
->   3. Open the app, seal for someone, switch seats, and seal back. Then open Messages.
->
-> **What needs privacy, and what doesn't**
->
-> | | Who can see it | Why |
-> |---|---|---|
-> | Who you sealed for | Only you. The other person learns it only by sealing for you too. | Asking first is the risk. A one-sided ask must leave no trace, even for the person it was about. |
-> | Who matched with whom | Only the two of them. Anyone can see that a match happened. | A room can show it is alive without showing who is talking. |
-> | Notes, files and messages after a match | Only the pair (encrypted under their shared secret). Outsiders see fixed-size ciphertext. | What comes next is between the two people. |
-> | A stamp of a file | Only the pair can tell who stamped which file. Anyone can see that someone in a match stamped something. | A record you choose to make, when deniable chat isn't enough. |
-> | Handles and profiles | Everyone in the room. | Public on purpose: you need someone to pick. |
->
-> **No wallet where none is needed.** Browsing the room, the Sandbox (the whole contract in your browser), conversations, and checking a stamp need no wallet and no DUST. A wallet is needed only to write to the chain: join, seal, leave a note, stamp. Your member key is not your wallet; the wallet only proves and pays the fee. So a room that pays its members' fees is the next step, not a redesign ([BUSINESS.md](BUSINESS.md)).
->
-> **Where to look**
->
-> | | |
-> |---|---|
-> | The contract, compiled in CI with Compact 0.36.1 | [`contract/cleave.compact`](contract/cleave.compact): 7 circuits. Tags, nullifiers and match ids are hashes with domain tags 1–8. |
-> | Witnesses, the private inputs | [`contract/witnesses.ts`](contract/witnesses.ts) |
-> | Tests that drive the compiled contract through the simulator | [`src/test/`](src/test): 299 tests in 17 files |
-> | The wallet through `window.midnight`, contract calls, the ledger read back | [`ui/src/app/engine/live.ts`](ui/src/app/engine/live.ts), [`ui/src/app/ledger.ts`](ui/src/app/ledger.ts) |
-> | Transactions, fees and the commands to re-run them | [EVIDENCE.md](EVIDENCE.md) |
-> | 8 attackers, what each can and can't do, and the limits we don't defend | [THREAT-MODEL.md](THREAT-MODEL.md) |
-> | Who pays, who buys, and the pilots | [BUSINESS.md](BUSINESS.md) |
->
-> **What changed in Wave 3: v1 → v2**
->
-> | | v1 | v2 |
-> |---|---|---|
-> | Circuits | 4 | 7: adds `setProfile` and `leaveNote`, and `stamp`, added to the live room in place with one maintenance transaction |
-> | Bugs found in our own code | — | 1 critical in v1: a forged one-sided match. Then 5 more in v2 before deploying (1 critical, 2 high, 1 medium, 1 low), found by 3 separate attack reviews. All are fixed, each with a regression test. |
-> | Limits we can't fix yet, written down | a short list | 11, in [THREAT-MODEL.md](THREAT-MODEL.md#deliberately-not-defended-and-limits) |
-> | Tests | 10, in 1 file | 299, in 17 files (simulator, property, privacy, attacks, v2 fixes, seal recovery, SDK, codec, attachments, conversations, the app's conversation book, stamps, the app's stamp flow, the Try to cheat attacks), plus CI on every push |
-> | Membership proofs | current root only, so any join broke proofs in flight | past roots stay valid |
-> | Product | handles only | public profiles; member search with Open to filters; profile links (`/u/<handle>`) with a QR code; a sealed note after a match (with an optional PDF or Word file, such as a résumé); end-to-end encrypted conversations between matches; optional on-chain stamps for files; a 24-person demo cast |
->
-> **v2 on Preview:** room `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`, seeded with 24 members, 12 seals, 2 matches and 4 encrypted notes in 43 transactions, then a human match with sealed files both ways, and the first stamp ([EVIDENCE.md](EVIDENCE.md#v2-on-preview)). It now has 26 members: the cast, the founder, and one hidden test seat.
+**[App](https://cleave-midnight.vercel.app/app) · [Film (5 min)](https://youtu.be/IZ3ViNP6Efk) · [Docs](https://cleave-midnight.vercel.app/docs) · [Deck](https://cleave-midnight.vercel.app/deck) · [Evidence](EVIDENCE.md) · [Threat model](THREAT-MODEL.md)**
+
+[![CI](https://github.com/0xdopewilly/cleave/actions/workflows/ci.yml/badge.svg)](https://github.com/0xdopewilly/cleave/actions/workflows/ci.yml) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![Midnight Preview](https://img.shields.io/badge/Midnight-Preview-ff5a2e)](EVIDENCE.md#v2-on-preview) [![Tests: 299 passing](https://img.shields.io/badge/tests-299%20passing-brightgreen)](src/test)
+
+## For judges
+
+**Cleave is double-blind interest matching on Midnight.** You seal for someone. If they seal for you too, you both find out. If they don't, nobody learns that you asked.
+
+It runs on Midnight Preview. The v2 room has 7 circuits, 26 members and 3 matches, and every transaction we cite is in [EVIDENCE.md](EVIDENCE.md#v2-on-preview). Contract: `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`.
+
+### Check it in 5 minutes
+
+Three ways to check it. [EVIDENCE.md](EVIDENCE.md) has every command.
+
+1. **Run the tests.** This runs 299 tests against the compiled contract and the client code. You need no chain or wallet, only the Compact toolchain 0.36.1.
+   ```
+   npm ci && npm run compile:fast && npm test
+   ```
+2. **Look up the transactions.** Paste [one `curl`](EVIDENCE.md#2-look-up-our-transactions-on-the-preview-indexer-1-minute) to look up our human match on the v2 room: a new member joins in the browser (block 290,758), seals, is sealed back, the match is confirmed, and both sides leave a note carrying a sealed file (block 292,098). Then the in-place upgrade that added `stamp` (block 293,463) and the first stamp (block 293,509).
+3. **Open the app.** In [the app](https://cleave-midnight.vercel.app/app), seal for someone, switch seats, and seal back. Then open Messages. Then open **[Try to cheat](https://cleave-midnight.vercel.app/app?page=cheat)**: 8 real attacks against the real contract, run in your tab, each with the contract's exact answer. 5 are refused with their exact error, another pair's note can't be decrypted, and a target looking for who sealed for them gets a count and no names. The eighth is the known limit [L1](THREAT-MODEL.md#l1-a-second-key-or-a-helper-can-test-a-seal), shown honestly: it works, by design.
+
+### What needs privacy, and what doesn't
+
+| | Who can see it | Why |
+|---|---|---|
+| Who you sealed for | Only you. The other person learns it only by sealing for you too. | Asking first is the risk. A one-sided ask must leave no trace, even for the person it was about. |
+| Who matched with whom | Only the two of them. Anyone can see that a match happened. | A room can show it is alive without showing who is talking. |
+| Notes, files and messages after a match | Only the pair (encrypted under their shared secret). Outsiders see fixed-size ciphertext. | What comes next is between the two people. |
+| A stamp of a file | Only the pair can tell who stamped which file. Anyone can see that someone in a match stamped something. | A record you choose to make, when deniable chat isn't enough. |
+| Handles and profiles | Everyone in the room. | Public on purpose: you need someone to pick. |
+
+### Where to look
+
+| What | Where |
+|---|---|
+| The contract: 7 circuits, compiled in CI with Compact 0.36.1. Tags, nullifiers and match ids are hashes with domain tags 1–8. | [`contract/cleave.compact`](contract/cleave.compact) |
+| Witnesses, the private inputs | [`contract/witnesses.ts`](contract/witnesses.ts) |
+| 299 tests in 17 files that drive the compiled contract through the simulator | [`src/test/`](src/test) |
+| The wallet through `window.midnight`, contract calls, the ledger read back | [`live.ts`](ui/src/app/engine/live.ts), [`ledger.ts`](ui/src/app/ledger.ts) |
+| Transactions, fees and the commands to re-run them | [EVIDENCE.md](EVIDENCE.md) |
+| 8 attackers, what each can and can't do, and the limits we don't defend | [THREAT-MODEL.md](THREAT-MODEL.md) |
+| Who pays, who buys, and the pilots | [BUSINESS.md](BUSINESS.md) |
+
+## The film
+
+[![The Cleave launch film, 5 minutes. Opening frame: Every ask has a cost.](docs/media/film.jpg)](https://youtu.be/IZ3ViNP6Efk)
+
+[The 5-minute launch film](https://youtu.be/IZ3ViNP6Efk): what Cleave is, a live match on Preview, Try to cheat, and the proof.
+
+## The app
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/media/room.png" alt="The Room page in Night theme: a member search box, Open to chips with counts, and the first members of the demo cast, each with a Seal button." width="100%"><br><sub><b>Room.</b> Search and the Open to chips run on your device and send nothing.</sub></td>
+    <td width="50%" valign="top"><img src="docs/media/match.png" alt="The match reveal: a vermilion disc, &quot;It's mutual.&quot;, @dappest and @acme joined by a line, and the buttons Open your notes and Back to the room." width="100%"><br><sub><b>It's mutual.</b> Both sealed, so both see it. Everyone else sees one more match id.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/media/messages.png" alt="A conversation between @dappest and @acme: a message, then a reply from @acme carrying acme-role.pdf, with the line Stamped on chain by @acme and its block." width="100%"><br><sub><b>Messages.</b> Sealed for the pair and sent off chain. The file is stamped on chain by @acme.</sub></td>
+    <td width="50%" valign="top"><img src="docs/media/cheat.png" alt="The Try to cheat page after Run all 8: 5 refused, 1 can't decrypt, 1 count only, 1 works by design. The first attack, Forge a one-sided match, is refused with failed assert: Not mutual (yet)." width="100%"><br><sub><b>Try to cheat.</b> After Run all 8: each attack gets the contract's exact answer.</sub></td>
+  </tr>
+</table>
+
+The screenshots are from the Sandbox at [cleave-midnight.vercel.app/app](https://cleave-midnight.vercel.app/app), in the Night theme. The Sandbox runs the compiled v2 contract in your browser, with no wallet. Live connects a Midnight wallet through `window.midnight` (Lace, or any DApp connector v4 wallet), calls the contract and reads the ledger back.
+
+In the app, you find people by search and Open to filters, or by a profile link (`/u/<handle>`, with a QR code for events). You seal with press-and-hold. After a match there is a sealed note with an optional PDF or Word file, free end-to-end encrypted messages, and an optional on-chain stamp. **Show chain** re-renders any screen as the ledger sees it, and **What is a room?** explains the room in one sheet.
+
+**No wallet where none is needed.** Browsing the room, the Sandbox (the whole contract in your browser), conversations, and checking a stamp need no wallet and no DUST. A wallet is needed only to write to the chain: join, seal, leave a note, stamp. Your member key is not your wallet; the wallet only proves and pays the fee. So a room that pays its members' fees is the next step, not a redesign ([BUSINESS.md](BUSINESS.md)).
+
+## What Cleave is
 
 Cleave is double-blind interest matching on [Midnight](https://midnight.network). You seal half of a signal for someone. It goes on a public chain, but nobody can read it, including the person it's for. If they never seal theirs, nothing ever happens. If they do, the two halves fit, and only the two of you can tell who it was between.
 
@@ -63,12 +81,27 @@ The flagship use is **hiring**: you can tell three companies you're open, and yo
 - **Live site:** https://cleave-midnight.vercel.app. The app is at [`/app`](https://cleave-midnight.vercel.app/app), the docs at [`/docs`](https://cleave-midnight.vercel.app/docs) and the deck at [`/deck`](https://cleave-midnight.vercel.app/deck).
 - **Sandbox:** the compiled contract runs in your browser through `compact-runtime`. No wallet needed.
 - **Live:** [`/app?mode=live`](https://cleave-midnight.vercel.app/app?mode=live) runs the **open room** on Preview. Connect Lace (or another Midnight wallet), pick a handle, join and seal. Every move is a real proof and a real transaction. The open room's operator key is public, `sha256("cleave:open-room:v2")`, so anyone can admit themselves. Real rooms keep it private, and the contract is the same. The v2 room is `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`.
-- **On Preview today (v1, superseded):**
-  - the first contract, `84310b583f518243f5fe11c5b8c2a9ddc5af4362241264ac61a931f7c982472a`;
-  - the v1 open room, `55560cdca7997139987bb31067066cefc9eea6dde3bf2b9adbefb512df4b8a90`.
 
-  Both have the bugs that v2 fixes. Don't use them for anything real.
-- **Built for:** Midnight Buildathon on AKINDO, Wave 3. This is a new project, and all of it was built during Wave 3.
+## What changed in Wave 3
+
+Cleave was built for the Midnight Buildathon on AKINDO, Wave 3. This is a new project, and all of it was built during Wave 3. It went from v1 to v2 within the wave:
+
+| | v1 | v2 |
+|---|---|---|
+| Circuits | 4 | 7: adds `setProfile` and `leaveNote`, and `stamp`, added to the live room in place with one maintenance transaction |
+| Bugs found in our own code | — | 1 critical in v1: a forged one-sided match. Then 5 more in v2 before deploying (1 critical, 2 high, 1 medium, 1 low), found by 3 separate attack reviews. All are fixed, each with a regression test. |
+| Limits we can't fix yet, written down | a short list | 11, in [THREAT-MODEL.md](THREAT-MODEL.md#deliberately-not-defended-and-limits) |
+| Tests | 10, in 1 file | 299, in 17 files (simulator, property, privacy, attacks, v2 fixes, seal recovery, SDK, codec, attachments, conversations, the app's conversation book, stamps, the app's stamp flow, the Try to cheat attacks), plus CI on every push |
+| Membership proofs | current root only, so any join broke proofs in flight | past roots stay valid |
+| Product | handles only | public profiles; member search with Open to filters; profile links (`/u/<handle>`) with a QR code; a sealed note after a match (with an optional PDF or Word file, such as a résumé); end-to-end encrypted conversations between matches; optional on-chain stamps for files; a 24-person demo cast |
+
+**v2 on Preview:** room `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`, seeded with 24 members, 12 seals, 2 matches and 4 encrypted notes in 43 transactions, then a human match with sealed files both ways, and the first stamp ([EVIDENCE.md](EVIDENCE.md#v2-on-preview)). It now has 26 members: the cast, the founder, and one hidden test seat.
+
+**On Preview today (v1, superseded):**
+- the first contract, `84310b583f518243f5fe11c5b8c2a9ddc5af4362241264ac61a931f7c982472a`;
+- the v1 open room, `55560cdca7997139987bb31067066cefc9eea6dde3bf2b9adbefb512df4b8a90`.
+
+Both have the bugs that v2 fixes. Don't use them for anything real.
 
 ---
 
@@ -79,6 +112,27 @@ The textbook approach gives both people the same Diffie-Hellman secret `s = skA�
 Cleave is built so that **a target acting alone learns how many people sealed for them, never who**. "Acting alone" matters. See [the limits](#what-it-does-not-hide).
 
 ## How it works
+
+```mermaid
+sequenceDiagram
+    participant A as A (seals first)
+    participant L as Midnight ledger
+    participant B as B (the target)
+    A->>L: signal: membership proofs, envelope E = e·G,<br/>slot and pair nullifiers
+    L-->>B: B's client scans the inbox with skB:<br/>it finds a count, never who
+    alt B never seals for A
+        Note over A,B: Nothing else happens. Nobody learns that A asked.
+    else B seals for A
+        B->>L: signal: B's own seal, which also answers<br/>every envelope addressed to B, E included
+        L-->>A: A's client sees B's answer to E
+        A->>L: confirm: A sealed for B, knows e,<br/>and B answered E
+        Note over L: match id H(5, s) recorded.<br/>Only A and B can tell who it is between.
+        Note over A,B: Then: one sealed note each, messages off chain,<br/>and an optional stamp of a file
+    end
+```
+
+<details>
+<summary>The same flow, with the hashes</summary>
 
 ```
  A seals for B                B (any time later)              A's client (auto-sync)
@@ -91,6 +145,8 @@ Cleave is built so that **a target acting alone learns how many people sealed fo
  answers its own inbox        addressed to B with             who it is between
  entries for (A,B)            H(2, X, skB·X, s)
 ```
+
+</details>
 
 1. **Seal.** The sender proves in zero knowledge that they are in the member tree, without saying which leaf, and that the target is too. They spend one of eight slot nullifiers and a per-pair nullifier, and post a stealth envelope that only the target can find.
 2. **Silence.** The target's client finds envelopes addressed to them with `H(1, skB·E)`. That gives a count and nothing more. If they never seal back, nothing else happens.
