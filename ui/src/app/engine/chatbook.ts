@@ -284,7 +284,8 @@ export class ChatBook {
     if (this.disposed) return undefined;
     t.sent.set(ev.id, ev);
     t.msgs.set(ev.id, { id: ev.id, from: 'me', seq, at, text: text.trim(), ...(file ? { file } : {}), state: 'sending' });
-    this.raise(t, { me: seq });
+    // The number is remembered only once a relay has it (publish, or its echo): a message that never left this
+    // device must not count as missing after a reload.
     this.changed(t);
     void this.publish(t, ev);
     return ev.id;
@@ -368,11 +369,14 @@ export class ChatBook {
     if (me !== cur.me || them !== cur.them) this.o.seen.set(seenKey(t.keys.relayPk), { ...cur, me, them });
   }
 
-  /** The highest numbers in the thread as it stands. Mine through nextSeq, which ignores numbers the other side planted. */
+  /**
+   * The highest numbers in the thread as it stands. Mine through nextSeq, which ignores numbers the other side planted,
+   * over my messages a relay has: one still sending, or that failed, isn't anywhere to go missing from.
+   */
   private tops(t: Thread): { me: number; them: number } {
     let them = 0;
     for (const m of t.msgs.values()) if (m.from === 'them' && m.seq > them) them = m.seq;
-    return { me: nextSeq([...t.msgs.values()]) - 1, them };
+    return { me: nextSeq([...t.msgs.values()].filter((m) => m.from === 'them' || m.state === 'sent')) - 1, them };
   }
 
   private drop(t: Thread) {
@@ -477,6 +481,7 @@ export class ChatBook {
       // Our own message, back from a relay: a relay stored it. The count comes with publish()'s answer.
       if (had.state !== 'sent') {
         t.msgs.set(m.id, { ...had, state: 'sent' });
+        if (had.from === 'me') this.raise(t, { me: had.seq });
         this.changed(t);
       }
       return;
@@ -504,6 +509,8 @@ export class ChatBook {
     const state = n > 0 || m.state === 'sent' ? 'sent' : 'failed';
     const acks = Math.max(n, m.acks ?? 0);
     t.msgs.set(ev.id, { ...m, state, ...(acks ? { acks } : {}) });
+    // Only now is its number worth remembering: a relay holds it, so if it later vanishes, it is missing.
+    if (state === 'sent') this.raise(t, { me: m.seq });
     this.changed(t);
   }
 

@@ -1051,3 +1051,26 @@
     animation: none;
   }
 }
+
+/* ---------- fixes: redaction sized to its words, the invitation line wraps, a drafted note ---------- */
+
+/* A grid item stretches by default: the author's name (and its chain-view bar) is only as wide as the name. */
+.turn .turn-who {
+  justify-self: start;
+  max-width: 100%;
+}
+/* "Write to @x here. Encrypted end to end…" is a sentence to read, not a preview: it wraps. A preview keeps to a line. */
+.pair-convo-p:not(.is-last) {
+  white-space: normal;
+}
+.cnote-act {
+  color: var(--fg);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line-3);
+  cursor: pointer;
+}
+.cnote-act:hover {
+  text-decoration-color: currentColor;
+}

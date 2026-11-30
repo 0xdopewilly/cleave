@@ -5,11 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <!-- Requests carry the origin, never the page's path or query: an open profile (?u=) or a search (?q=) stays on this device. -->
     <meta name="referrer" content="strict-origin" />
-    <meta name="theme-color" content="#f4f4f1" />
+    <meta name="theme-color" content="#f4f4f1" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#09090a" media="(prefers-color-scheme: dark)" />
     <title>Cleave: shoot your shot</title>
     <meta name="description" content="Cleave is double-blind matching on Midnight. Seal your half. If it isn't mutual, nobody ever knows." />
-    <meta property="og:title" content="Cleave" />
-    <meta property="og:description" content="Shoot your shot. If it isn't mutual, nobody ever knows." />
+    <link rel="canonical" href="https://cleave-midnight.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Cleave" />
+    <meta property="og:url" content="https://cleave-midnight.vercel.app/" />
+    <meta property="og:title" content="Cleave: shoot your shot" />
+    <meta property="og:description" content="Double-blind matching on Midnight. Seal your half. If it isn't mutual, nobody ever knows." />
+    <meta property="og:image" content="https://cleave-midnight.vercel.app/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Cleave: Shoot your shot. If it isn't mutual, nobody ever knows. Beside it, a disc split into two halves." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Cleave: shoot your shot" />
+    <meta name="twitter:description" content="Double-blind matching on Midnight. Seal your half. If it isn't mutual, nobody ever knows." />
+    <meta name="twitter:image" content="https://cleave-midnight.vercel.app/og.png" />
+    <meta name="twitter:image:alt" content="Cleave: Shoot your shot. If it isn't mutual, nobody ever knows. Beside it, a disc split into two halves." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -19,24 +34,118 @@
     <meta name="apple-mobile-web-app-title" content="Cleave" />
     <meta name="application-name" content="Cleave" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta property="og:image" content="/icon-512.png" />
     <script>
-      // Pick the theme before first paint: a saved choice, else the system setting.
+      // Before first paint: pick the theme (a saved choice, else the system setting), and on the app's own paths
+      // (/app, /u/<handle>: the test App.tsx uses) turn on the launch splash, labelled with the room it opens.
       (function () {
-        var t;
+        var d = document.documentElement, t;
         try { t = localStorage.getItem('cleave-theme'); } catch (e) {}
         if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        document.documentElement.dataset.theme = t;
-        var m = document.querySelector('meta[name="theme-color"]');
-        if (m) m.setAttribute('content', t === 'dark' ? '#09090a' : '#f4f4f1');
+        d.dataset.theme = t;
+        // The page's theme may not be the system's: keep one theme-color, set to it (lib/theme.ts updates it on a switch).
+        var m = document.querySelectorAll('meta[name="theme-color"]');
+        for (var i = m.length - 1; i > 0; i--) m[i].remove();
+        if (m[0]) { m[0].removeAttribute('media'); m[0].setAttribute('content', t === 'dark' ? '#09090a' : '#f4f4f1'); }
+        var p = location.pathname;
+        if (p.indexOf('/app') === 0 || p.indexOf('/u/') === 0) {
+          // Same rule as readBoot() in AppView: a profile link opens the live room unless it asks for the Sandbox.
+          var q = new URLSearchParams(location.search), mode = q.get('mode');
+          d.dataset.splash = (p.indexOf('/u/') === 0 || q.has('u') ? mode !== 'sandbox' : mode === 'live') ? 'live' : 'sandbox';
+          d.classList.add('splash-hold');
+        }
       })();
     </script>
     <style>
       html,body{margin:0;background:#f4f4f1}
       html[data-theme='dark'],html[data-theme='dark'] body{background:#09090a}
+      html{scrollbar-gutter:stable}
+
+      /* Launch splash (app paths only). The halves of the mark slide in and lock, the wordmark and the room follow,
+         then it dissolves into the app. Only transform and opacity move, so it plays on the compositor and stays smooth
+         while the bundle parses and the Sandbox seeds its room on the main thread. */
+      #splash{display:none}
+      html[data-splash] #splash{display:flex}
+      html.splash-hold{overflow:hidden}
+      #splash{
+        --sp-bg:#f4f4f1;--sp-ink:#0b0b0c;--sp-quiet:#68696e;--sp-hl:#0b0b0c;--sp-hr:#ff4a1c;--sp-d:64px;
+        position:fixed;top:0;bottom:0;left:0;right:0;z-index:2147483647;
+        align-items:center;justify-content:center;
+        box-sizing:border-box;
+        padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        background:var(--sp-bg);
+        transition:opacity .3s cubic-bezier(.4,0,.2,1);
+        /* The 4 s cap, on the compositor too (opacity only, so it stays there): it fades even if a long task holds the script below. */
+        animation:sp-cap .3s cubic-bezier(.4,0,.2,1) 4s forwards;
+        -webkit-user-select:none;user-select:none;forced-color-adjust:none;
+      }
+      html[data-theme='dark'] #splash{--sp-bg:#09090a;--sp-ink:#ededee;--sp-quiet:#85858d;--sp-hl:#f4f4f1}
+      @media (min-width:761px){#splash{--sp-d:76px}}
+      #splash.is-out{opacity:0;animation:none}
+      #splash.is-out,#splash.is-capped{pointer-events:none}
+      .sp-lockup{display:flex;flex-direction:column;align-items:center;gap:calc(var(--sp-d)*.34);transition:transform .3s cubic-bezier(.4,0,.2,1)}
+      #splash.is-out .sp-lockup{transform:scale(.97)}
+      /* The mark, as in icon.svg: a disc of diameter D split by a gap of D/9.5, the left half set a hair high, the right
+         low. After the lock, if the app is still on its way, the halves slowly close up and part again. */
+      .sp-mark{display:flex;justify-content:space-between;width:calc(var(--sp-d)*1.1053);height:var(--sp-d)}
+      .sp-mark i{display:block;width:calc(var(--sp-d)/2);height:var(--sp-d);will-change:transform,opacity}
+      .sp-mark .sp-l{--sp-y:calc(var(--sp-d)*-.046);--sp-x:calc(var(--sp-d)*.034);background:var(--sp-hl);border-radius:999px 0 0 999px;transform:translateY(var(--sp-y));animation:sp-l .64s cubic-bezier(.22,1,.36,1.12) both,sp-breathe 2.6s cubic-bezier(.65,0,.35,1) 1.5s infinite}
+      .sp-mark .sp-r{--sp-y:calc(var(--sp-d)*.046);--sp-x:calc(var(--sp-d)*-.034);background:var(--sp-hr);border-radius:0 999px 999px 0;transform:translateY(var(--sp-y));animation:sp-r .64s cubic-bezier(.22,1,.36,1.12) both,sp-breathe 2.6s cubic-bezier(.65,0,.35,1) 1.5s infinite}
+      @keyframes sp-l{from{opacity:0;transform:translate(calc(var(--sp-d)*-.9),var(--sp-y))}}
+      @keyframes sp-r{from{opacity:0;transform:translate(calc(var(--sp-d)*.9),var(--sp-y))}}
+      @keyframes sp-breathe{0%,100%{transform:translateY(var(--sp-y))}45%,60%{transform:translateX(var(--sp-x))}}
+      .sp-word{animation:sp-rise .5s cubic-bezier(.16,1,.3,1) .3s both}
+      .sp-word svg{display:block;width:calc(var(--sp-d)*.9928);height:calc(var(--sp-d)*.2425);fill:var(--sp-ink)}
+      .sp-room{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 34px);display:flex;justify-content:center;animation:sp-fade .5s ease-out .45s both}
+      .sp-room svg{display:block;height:8.25px;fill:var(--sp-quiet)}
+      .sp-room .sp-live{width:118.14px}
+      .sp-room .sp-sandbox{width:50.6px}
+      html[data-splash='live'] .sp-sandbox,html[data-splash='sandbox'] .sp-live{display:none}
+      @keyframes sp-rise{from{opacity:0;transform:translateY(calc(var(--sp-d)*.09))}}
+      @keyframes sp-fade{from{opacity:0}}
+      @keyframes sp-cap{to{opacity:0}}
+      @media (prefers-reduced-motion:reduce){
+        .sp-mark .sp-l,.sp-mark .sp-r,.sp-word,.sp-room{animation:sp-fade .24s ease-out both}
+        #splash.is-out .sp-lockup{transform:none}
+      }
     </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <div class="sp-lockup">
+        <div class="sp-mark"><i class="sp-l"></i><i class="sp-r"></i></div>
+        <!-- "Cleave" in Funnel Display 600 as outlines: the web fonts arrive with the bundle, and this shows before it. -->
+        <div class="sp-word"><svg viewBox="11 -210 876 214" aria-hidden="true" focusable="false"><path d="m114 4q-30 0-54-13q-23-13-35-37q-13-23-13-55q0-32 13-55q12-24 35-36q24-14 54-14q25 0 44 9q19 8 31 24q12 15 16 37h-39q-4-17-17-26q-14-10-35-10q-30 0-47 19q-17 19-17 52q0 33 17 52q17 19 47 19q21 0 35-9q13-10 17-27h39q-4 22-16 38q-12 15-31 23q-19 9-44 9zm102-4v-210h37v210zm132 3q-24 0-42-9q-18-10-28-28q-9-18-9-42q0-24 9-41q10-17 27-27q18-9 41-9q23 0 40 9q16 9 25 25q9 17 9 40v13h-116q3 19 14 29q11 10 30 10q13 0 22-5q8-5 12-16h38q-6 24-25 38q-19 13-47 13zm-42-95h78q-2-15-12-23q-9-8-26-8q-16 0-26 8q-11 8-14 23zm176 95q-26 0-41-13q-15-13-15-34q0-22 16-34q15-12 43-12h46v-6q0-27-32-27q-27 0-33 19h-37q5-24 23-36q18-13 47-13q33 0 50 15q17 15 17 43v58h18v37h-38v-24h-10q-8 13-22 20q-12 7-32 7zm6-29q12 0 22-4q10-5 15-13q6-8 6-18v-3h-44q-25 0-25 18q0 10 7 15q7 5 19 5zm151 26l-64-150h39l44 108h2l43-108h39l-65 150zm175 3q-24 0-42-9q-18-10-27-28q-10-18-10-42q0-24 10-41q9-17 27-27q17-9 41-9q23 0 39 9q17 9 26 25q9 17 9 40v13h-116q2 19 13 29q12 10 30 10q14 0 22-5q9-5 12-16h38q-5 24-24 38q-19 13-48 13zm-42-95h79q-2-15-12-23q-10-8-26-8q-17 0-27 8q-10 8-14 23z"/></svg></div>
+      </div>
+      <!-- The room it opens, in Geist Mono caps, outlined for the same reason. -->
+      <div class="sp-room">
+        <svg class="sp-live" viewBox="4 -73 1074 75" aria-hidden="true" focusable="false"><path d="m26-8l-13-53l1 0v61h-9v-71h13l14 56h-4l14-56h13v71h-9v-61l1 0l-13 53zm50 8v-9h17v-53h-17v-9h44v9h-17v53h17v9zm69 0v-71h17q9 0 16 4q7 4 10 12q4 8 4 20q0 11-4 19q-3 8-10 12q-7 4-16 4zm9-9h7q10 0 16-7q5-6 5-19q0-14-5-20q-6-7-16-7h-7zm57 9v-71h12l26 63l-1 0v-63h9v71h-12l-26-63l1 0v63zm69 0v-9h17v-53h-17v-9h44v9h-17v53h17v9zm90 2q-8 0-14-5q-6-4-9-12q-3-8-3-20q0-12 3-20q3-9 9-13q6-5 14-5q7 0 12 3q5 3 8 8q4 6 5 13l-10 0q-1-6-5-10q-4-5-10-5q-5 0-9 4q-3 3-5 9q-2 7-2 16q0 9 2 15q2 6 6 9q3 3 9 3q5 0 8-2q3-2 5-7q2-5 3-10h-17v-9h26v36h-9l0-17l2 1q-1 5-3 9q-3 4-7 6q-3 3-9 3zm44-2v-71h9v34l-4-3h38l-4 3v-34h9v71h-9v-35l4 4h-38l4-4v35zm87 0v-62h-21v-9h52v9h-21v62zm120 0v-71h22q7 0 13 3q5 2 8 7q3 5 3 12q0 7-3 12q-3 5-8 7q-6 3-13 3h-13v27zm9-36h12q8 0 11-4q4-3 4-9q0-6-4-10q-3-3-11-3h-12zm57 36v-71h22q11 0 17 6q7 5 7 15q0 5-2 9q-3 4-6 6q-4 2-8 3l0-2q7 1 11 4q3 3 4 10l2 20h-10l-2-19q0-3-1-5q-1-2-4-3q-3-1-7-1h-14v28zm9-37h13q7 0 10-3q4-4 4-10q0-6-4-9q-3-3-10-3h-13zm61 37v-71h43v9h-34v22h33v9h-33v22h35v9zm83 0l-21-71h10l18 64h-2l18-64h10l-21 71zm52 0v-9h17v-53h-17v-9h44v9h-17v53h17v9zm69 0v-71h43v9h-34v22h33v9h-33v22h35v9zm70 0l-8-71h10l6 64h-1l7-56h10l7 56h-1l6-64h10l-8 71h-13l-7-54h2l-7 54z"/></svg>
+        <svg class="sp-sandbox" viewBox="4 -73 460 75" aria-hidden="true" focusable="false"><path d="m31 2q-8 0-13-4q-6-3-10-8q-3-6-4-13l10-1q1 6 3 9q2 4 6 6q3 1 8 1q5 0 8-1q3-1 5-3q2-2 2-6q0-3-2-6q-1-2-5-4q-4-2-12-4q-8-2-12-5q-5-2-7-6q-2-4-2-9q0-6 3-11q3-5 8-7q5-3 13-3q7 0 12 3q6 3 9 8q3 6 3 12l-10 1q0-4-2-8q-2-3-5-5q-3-2-7-2q-7 0-10 4q-4 2-4 7q0 3 1 6q2 2 5 3q4 2 10 4q9 2 14 5q5 3 7 7q3 4 3 10q0 6-4 10q-2 5-8 7q-6 3-13 3zm39-2l22-71h12l22 71h-10l-18-62l-18 62zm12-19l3-9h26l3 9zm61 19v-71h12l26 63l-1 0v-63h9v71h-12l-26-63l1 0v63zm70 0v-71h17q9 0 16 4q7 4 10 12q4 8 4 20q0 11-4 19q-3 8-10 12q-7 4-16 4zm9-9h7q10 0 16-7q5-6 5-19q0-14-5-20q-6-7-16-7h-7zm59 9v-71h20q12 0 18 5q6 5 6 14q0 5-2 8q-2 4-6 6q-4 2-9 2v-1q6 0 11 2q4 3 6 6q3 4 3 9q0 10-7 15q-6 5-18 5zm9-9l14 0q7 0 10-3q4-3 4-8q0-6-4-8q-4-4-10-4h-14zm0-32h11q7 0 11-2q3-3 3-8q0-5-3-8q-4-3-11-3h-11zm80 43q-8 0-14-5q-6-4-9-12q-3-9-3-20q0-12 3-21q3-8 9-12q6-5 14-5q8 0 14 5q6 4 9 12q3 9 3 21q0 11-3 20q-3 8-9 12q-6 5-14 5zm0-10q5 0 9-3q4-3 5-9q2-6 2-15q0-10-2-16q-1-6-5-9q-4-4-9-4q-5 0-9 4q-4 3-5 9q-2 6-2 16q0 9 2 15q1 6 5 9q4 3 9 3zm43 8l19-36l-19-35h11l14 28l14-28h11l-19 35l19 36h-11l-14-28l-14 28z"/></svg>
+      </div>
+    </div>
+    <script>
+      // The splash leaves when the app says it is ready (src/lib/splash.ts fires "cleave:ready"), never before the lock
+      // has played, and after 4 s whatever happens (the CSS cap above covers a blocked main thread). It dissolves over the
+      // app, which is already laid out underneath with its scrollbar gutter reserved, so nothing moves when it goes.
+      (function () {
+        var s = document.getElementById('splash'), d = document.documentElement;
+        if (!d.dataset.splash) { s.remove(); return; }
+        var t0 = performance.now(), reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var MIN = reduce ? 500 : 900, MAX = 4000, OUT = 300, left = false, cap = setTimeout(leave, MAX);
+        function leave() {
+          if (left) return;
+          left = true;
+          clearTimeout(cap);
+          removeEventListener('cleave:ready', ready);
+          d.classList.remove('splash-hold');
+          // From 4 s the CSS cap is already fading it: let that finish rather than start a second fade over it.
+          var at = performance.now() - t0, capped = at > MAX - 20;
+          s.classList.add(capped ? 'is-capped' : 'is-out');
+          setTimeout(function () { s.remove(); delete d.dataset.splash; }, Math.max(OUT, capped ? MAX + OUT + 40 - at : 0) + 40);
+        }
+        function ready() { var r = MIN - (performance.now() - t0); if (r > 0) setTimeout(leave, r); else leave(); }
+        addEventListener('cleave:ready', ready);
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

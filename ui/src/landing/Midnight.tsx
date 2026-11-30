@@ -20,10 +20,12 @@ function Num({ value }: { value: number | undefined }) {
 }
 
 function LiveCard() {
-  const { status, stats } = useLedgerStats();
+  const ref = useRef<HTMLDivElement>(null);
+  // Decoding the counters needs the onchain runtime (WASM), so the read starts only as this card comes near.
+  const { status, stats } = useLedgerStats(ref);
   const short = `${(room.contract.address as string).slice(0, 8)}…${(room.contract.address as string).slice(-4)}`;
   return (
-    <div className="bento-card live-card">
+    <div className="bento-card live-card" ref={ref}>
       <div className="bc-top">
         <span className="chip">
           <span className={`pulse-dot${status === 'live' ? '' : ' is-idle'}`} />
@@ -135,7 +137,7 @@ const CIRCUITS = [
   { c: 'stamp', key: '2.1 MB', t: '0.8 s', fee: '0.26' },
 ];
 /** Test count, kept in step with README.md and the docs. */
-const TESTS = '261';
+const TESTS = '299';
 
 // The v2 room's human match, then the first stamp: EVIDENCE.md, "A human match on v2" and "Stamps".
 const TXS = [
@@ -221,7 +223,7 @@ export function Midnight() {
             </table>
             <h3 className="bc-title">Seven circuits</h3>
             <p className="bc-text">
-              Compact 0.28, proof server 9.0.2, {TESTS} tests. <span className="mono">stamp</span> joined the live room in place, with one maintenance
+              Compact language 0.28 (toolchain 0.36.1), proof server 9.0.2, {TESTS} tests. <span className="mono">stamp</span> joined the live room in place, with one maintenance
               transaction.
             </p>
           </div>

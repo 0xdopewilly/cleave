@@ -21,8 +21,8 @@ Notation: `skX` is member X's secret scalar, `pkX = skX·G`, and `s = skA·pkB =
 | 1 | **One-sided interest**: who sealed for whom, when it was never returned | The whole product. Leaking it is the failure we exist to prevent. |
 | 2 | **Mutual interest**: who matched with whom | Should be known to the pair only. |
 | 3 | **Match soundness**: a match means both people sealed | A forged match exposes the victim and gives the forger their note and contact. |
-| 4 | **Member secret key** `sk`, and each seal's one-time key `e` | With `sk`, anyone can act as you and list everyone you sealed for. |
-| 5 | **Note contents** (text, contact and any attached file) | Written for one person. A file such as a resume can name you outright. |
+| 4 | **Member secret key** `sk`, from which each seal's one-time key `e` is derived ([One-time keys](#one-time-keys)) | With `sk`, anyone can act as you and list everyone you sealed for. |
+| 5 | **Note contents** (text, contact and any attached file) | Written for one person. A file such as a résumé can name you outright. |
 | 6 | **Directory and profiles** | A handle and profile should belong to the key it lists. |
 | 7 | **Room availability** | People should be able to join, seal and confirm. |
 | 8 | **Conversations**: the messages a matched pair sends after the notes, and who wrote each | Written for one person. Unlike a note, there can be as many as the pair likes. |
@@ -158,7 +158,7 @@ This includes a malicious extension, script injection on our site, a bad depende
 **Can:**
 - Read local storage. It holds the secret key in hex, the target and one-time key of every seal you made, and your note drafts, all in plain text. The **Back up key** file holds the same data. A file attached to a draft is on the device unencrypted too.
 - So they can see every seal you made, including one-sided ones. They can act as you, read your notes, and read and write your conversations.
-- Even `sk` alone is enough to rebuild your seal list: check `H(4, sk, pkX)` against `spent` for every member X.
+- Even `sk` alone is enough to rebuild your seal list: check `H(4, sk, pkX)` against `spent` for every member X. Each seal's one-time key is derived from `sk` too ([One-time keys](#one-time-keys)).
 
 **Cannot be stopped after the fact.** The contract has no key rotation and no revocation. See [L7](#l7-keys-lost-or-stolen).
 
@@ -294,7 +294,7 @@ In a closed room the operator decides who is in. They can admit extra keys ([L1]
 ### L7. Keys lost or stolen
 
 - **Lost key.** You cannot scan your inbox, confirm, or read your notes and conversations. Your handle and seat cannot be reused. Nobody can recover them.
-- **Old backup.** A backup made before a seal lacks that seal's one-time key. You can still answer the other side, because `respond` needs only `sk`. But you cannot confirm on your own envelope. The SDK does not rebuild the seal list from `sk` yet.
+- **Old backup.** A backup made before a seal has no record of it, but it doesn't need one: the seal's one-time key is derived from `sk` and the target, so the client rebuilds the record from `sk` when the envelope is in that member's inbox, and can still confirm ([One-time keys](#one-time-keys)). Seals made before that change used a random one-time key, which an old backup lacks. For those you can still answer the other side, because `respond` needs only `sk`, so the other member's client records the match. You cannot confirm on your own envelope.
 - **Stolen key.** It reveals your whole seal list and lets the thief act as you. It also opens every conversation of yours still on the relays ([Conversations](#conversations)). It cannot be revoked.
 
 ### L8. Profiles and notes are public-chain data
@@ -330,9 +330,29 @@ If fee payments do link, then every seal links to that member's public `admit`, 
 
 ---
 
+## One-time keys
+
+**Derived, not drawn** (a client change; the contract is unchanged). The client derives each seal's one-time key instead of drawing it at random:
+
+```
+e = SHA-512("cleave:eph:v1" ‖ sk ‖ pkT.x ‖ pkT.y ‖ ctr) mod r
+```
+
+`ctr` is raised in the negligible case `e = 0`.
+
+**Why.** `confirm` needs `e`, and a random `e` lived only in the browser that sealed. A tab closed mid-flight, another tab overwriting storage, or an old backup lost it for good. The pair nullifier stopped the seal from being redone, so that pair could never match.
+
+**Privacy.** `e` is still a private witness and never reaches the ledger. Without `sk`, `e` is a PRF output, so the envelope `E = e·G` and its tag `H(1, e·pkT)` are as indistinguishable from random to everyone else, the target included, as before. Determinism only means that the same `(sk, target)` always gives the same `E`. The contract already allows one seal per `(sk, target)`, through the pair nullifier `H(4, sk, pkT)`, itself a deterministic function of the same inputs, and it refuses a reused envelope. So no second envelope can repeat the first or link to it. A key reused in another room was already linkable through its public key and pair nullifiers; `E` adds nothing.
+
+**For the key holder.** `sk` now also determines every `e`, so the key backup stays the one secret to protect. `sk` already gave its holder every pair nullifier, match id and note key.
+
+**Recovery.** A client that finds its pair nullifier for a member spent, but has no record of the seal, rebuilds the record from `sk` when `E = e·G` is in that member's inbox. For older seals with a random one-time key it still posts `respond`, which needs no `e`, so the other member's client records the match.
+
+---
+
 ## Attachments
 
-A note can carry one file: a PDF or a Word (`.docx`) file of up to 2 MB, such as a resume. A file is far too big for the chain, so it is sealed on the device and parked with a file host. The client code is in [`src/file.ts`](src/file.ts) and [`src/file-format.ts`](src/file-format.ts). The host is [`ui/api/file.ts`](ui/api/file.ts).
+A note can carry one file: a PDF or a Word (`.docx`) file of up to 2 MB, such as a résumé. A file is far too big for the chain, so it is sealed on the device and parked with a file host. The client code is in [`src/file.ts`](src/file.ts) and [`src/file-format.ts`](src/file-format.ts). The host is [`ui/api/file.ts`](ui/api/file.ts).
 
 ### How a file is sealed
 
@@ -344,7 +364,7 @@ ref  = the first 16 bytes of SHA-256(blob)
 
 - `s` is the pair secret the notes use, under its own salt, so a file key is never a note key. Through `info`, each side of the pair gets its own key.
 - The header holds a format version, the kind, the cleaned file name and the exact size. All of it is inside the ciphertext.
-- Padding to 128 KiB steps leaves a sealed file one of 17 sizes. A 300 KB resume and a 350 KB one look the same.
+- Padding to 128 KiB steps leaves a sealed file one of 17 sizes. A 300 KB résumé and a 350 KB one look the same.
 - The ref, the kind and the size in KiB go inside the author's note (note format v2), which is encrypted for the pair and stored on chain by `leaveNote`. So only the pair learns that a file exists. The ref is both the file's address on the host and the check that it is the right file.
 
 ### When it leaves the device
@@ -500,7 +520,7 @@ So a stamp is permanent as long as the deployer's key is not used against it. Ma
 | Data | On your device only | On chain, public | On chain, readable only by the pair | Notes |
 |---|---|---|---|---|
 | Secret key `sk` | ✓ (local storage, backup file) | | | Plain text today |
-| One-time key `e` for each seal | ✓ | | | Needed to confirm |
+| One-time key `e` for each seal | ✓ (derived from `sk` and the target) | | | Needed to confirm. Never disclosed ([One-time keys](#one-time-keys)) |
 | Who you sealed for | ✓ | as `H(4, sk, target)`, which needs `sk` to read | | [L1](#l1-a-second-key-or-a-helper-can-test-a-seal), [L3](#l3-transactions-link-to-each-other) |
 | Note draft, before a match | ✓ | | | Never sent unless the seal becomes mutual |
 | File attached to a draft, before a match | ✓ | | | Never uploaded unless the seal becomes mutual and you send the note |

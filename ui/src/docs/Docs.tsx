@@ -8,13 +8,14 @@ import { docsGo, lockScroll } from './route';
 import { scrollToHash } from '../components/Nav';
 import './docs.css';
 
-const EDIT = 'https://github.com/0xdopewilly/cleave/blob/main/README.md';
+/** The docs are written in pages.tsx, so that is the file to edit. */
+const EDIT = 'https://github.com/0xdopewilly/cleave/blob/main/ui/src/docs/pages.tsx';
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-function SideNav({ current, onPick, idPrefix }: { current: DocPage | undefined; onPick?: () => void; idPrefix: string }) {
+function SideNav({ current, onPick, idPrefix, label }: { current: DocPage | undefined; onPick?: () => void; idPrefix: string; label: string }) {
   return (
     <LayoutGroup id={idPrefix}>
-      <nav className="docs-sidenav" aria-label="Docs">
+      <nav className="docs-sidenav" aria-label={label}>
         {GROUPS.map((g) => (
           <div key={g} className="docs-group">
             <p className="docs-group-title label">{g}</p>
@@ -209,6 +210,15 @@ export default function Docs() {
   }, [page]);
   useEffect(() => () => void (document.title = 'Cleave: shoot your shot'), []);
 
+  // index.html names the home page as canonical; a docs page is its own.
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!link) return;
+    const home = link.href;
+    link.href = `${new URL(home).origin}${path.replace(/\/+$/, '') || '/docs'}`;
+    return () => void (link.href = home);
+  }, [path]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement)?.tagName);
@@ -262,7 +272,7 @@ export default function Docs() {
               exit={{ opacity: 0, y: -6, clipPath: 'inset(0 0 100% 0 round 18px)', transition: { duration: 0.28, ease: [0.65, 0, 0.35, 1] } }}
               transition={{ duration: 0.5, ease: EASE_OUT }}
             >
-              <SideNav current={page} idPrefix="docs-sheet" onPick={() => setMenu(false)} />
+              <SideNav current={page} idPrefix="docs-sheet" label="Docs pages, menu" onPick={() => setMenu(false)} />
             </motion.div>
           </>
         )}
@@ -271,7 +281,7 @@ export default function Docs() {
       <div className="docs-grid wrap">
         <aside className="docs-side" data-lenis-prevent>
           <SearchButton onOpen={() => setSearch(true)} />
-          <SideNav current={page} idPrefix="docs-side" />
+          <SideNav current={page} idPrefix="docs-side" label="Docs pages" />
         </aside>
 
         <main className="docs-main">

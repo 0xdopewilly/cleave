@@ -14,8 +14,11 @@ const nm = (p: string) => path.resolve(here, 'node_modules', p);
 // Live mode proves with the wallet, and FetchZkConfigProvider downloads the
 // circuit keys from <origin>/zk/<tag>/{keys,zkir,compiler}/. <tag> is a hash of
 // the files themselves, so a browser can never mix keys from two builds (a v1
-// admit.bzkir cached for a day once made a v2 join fail its proof check), and the
-// files can be cached forever. In dev they are served from the compiler output
+// admit.bzkir cached for a day once made a v2 join fail its proof check), and a
+// file never changes under its URL. vercel.json still has browsers revalidate them
+// (a 304, not a second download) rather than keep them a year: a header rule can't
+// tell a 200 from a 404, and a deploy missing a file would otherwise leave its 404
+// cached for a year under the same tag. In dev they are served from the compiler output
 // (../contract/managed/cleave); in a build they are copied into dist/zk/<tag>.
 // The landing page never requests them.
 const ZK_SRC = path.resolve(here, '../contract/managed/cleave');
@@ -124,6 +127,29 @@ function fileHostDev(): Plugin {
   };
 }
 
+// Every page sets its first screen in the three latin variable fonts. Discovered only from the CSS, they arrive after
+// the first render and the text reflows when they swap in (a 0.25 layout shift on /app). Preloading them from the HTML
+// starts the download with the page. The hrefs are the emitted, hashed names, so the preload is the request the CSS uses.
+const PRELOAD_FONTS = /^assets\/(funnel-display|funnel-sans|geist-mono)-latin-wght-normal-[\w-]+\.woff2$/;
+
+function preloadFonts(): Plugin {
+  return {
+    name: 'cleave-preload-fonts',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        const files = Object.keys(ctx.bundle ?? {}).filter((f) => PRELOAD_FONTS.test(f));
+        return files.sort().map((f) => ({
+          tag: 'link',
+          attrs: { rel: 'preload', href: `/${f}`, as: 'font', type: 'font/woff2', crossorigin: '' },
+          injectTo: 'head' as const,
+        }));
+      },
+    },
+  };
+}
+
 export default defineConfig({
   define: { __ZK_TAG__: JSON.stringify(ZK_TAG) },
   resolve: {
@@ -153,7 +179,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react(), wasm(), zkAssets(), fileHostDev()],
+  plugins: [react(), wasm(), zkAssets(), fileHostDev(), preloadFonts()],
   optimizeDeps: {
     esbuildOptions: { target: 'esnext' },
     exclude: ['@midnightntwrk/ledger-v9', '@midnightntwrk/onchain-runtime-v4', '@midnight-ntwrk/midnight-js-protocol'],

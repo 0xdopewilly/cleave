@@ -13,8 +13,8 @@ const short = (h: string, tail = 6) => `${h.slice(0, 8)}…${h.slice(-tail)}`;
 /** The v2 open room on Preview. */
 const ROOM = '7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a';
 /** Test count, kept in step with the landing page (ui/src/landing/Midnight.tsx). */
-const TESTS = '261';
-const TEST_FILES = '13';
+const TESTS = '299';
+const TEST_FILES = '17';
 
 // The v2 room's human match, then the in-place upgrade and the first stamp:
 // EVIDENCE.md, "A human match on v2" and "Stamps". Fees are the indexer's paidFees, in DUST.
@@ -28,6 +28,25 @@ const RUN = [
   { b: 292098, c: 'leaveNote', what: '@acme’s note back, carrying a sealed role brief', fee: '0.26', h: '9b6c91c567207a1caf7c29364372c71f601395c223710ab9ca09c02948994e4f' },
   { b: 293463, c: 'ContractUpdate', what: 'Maintenance update adds stamp. Same address.', fee: '0.92', h: '8b00268b30060a987a0ec2d4135be60e0c28a4e84c6503a35d0074a9e6af84f0' },
   { b: 293509, c: 'stamp', what: '@acme stamps its role brief', fee: '0.26', h: '000a5ff01aa9cc4d446d41924454f0e08ecacbd7d6105c9e1a7a906d0dbd00ba', m: true },
+];
+
+// Who sees what (slide 6). Each row: the event, then what each seat learns.
+const SEATS = ['You', 'Them', 'Chain', 'Everyone'];
+const SEES: [string, string, string, string, string][] = [
+  ['You sealed for @acme', 'yes', 'a count', 'envelope', 'a move'],
+  ['Who sealed for you', 'a count', '—', 'tags', '—'],
+  ['Both sealed', '✓ @acme', '✓ you', 'match id', 'a match'],
+  ['Never returned', 'only you', 'not alone *', 'not readable', 'not readable'],
+  ['Which member acted', 'you', 'unknown', 'membership proof', 'unknown, except by timing'],
+];
+
+// What needs privacy (slide 7): the thing, who can see it, and why. The last row is the public one.
+const WHY: [string, string, string][] = [
+  ['Who you sealed for', 'Only you. The other person learns it only by sealing for you too.', 'Asking first is the risk. A one-sided ask must leave no trace, even for the person it was about.'],
+  ['Who matched with whom', 'Only the two of them. Anyone can see that a match happened.', 'A room can show it is alive without showing who is talking.'],
+  ['Notes, files and messages after a match', 'Only the pair. Outsiders see fixed-size ciphertext.', 'What comes next is between the two people.'],
+  ['A stamp of a file', 'Only the pair can tell who stamped which file. Anyone can see that someone in a match stamped something.', 'A record you choose to make, when deniable chat isn’t enough.'],
+  ['Handles and profiles', 'Everyone in the room.', 'Public on purpose: you need someone to pick.'],
 ];
 
 /** The mark, large: a disc cut in half. Apart on the cover, closed and vermilion once it's mutual. */
@@ -181,41 +200,16 @@ const SLIDES: ((n: number) => ReactNode)[] = [
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td>You sealed for @acme</td>
-            <td>yes</td>
-            <td>a count</td>
-            <td className="mono">envelope</td>
-            <td>a move</td>
-          </tr>
-          <tr>
-            <td>Who sealed for you</td>
-            <td>a count</td>
-            <td>—</td>
-            <td className="mono">tags</td>
-            <td>—</td>
-          </tr>
-          <tr>
-            <td>Both sealed</td>
-            <td className="is-m">✓ @acme</td>
-            <td className="is-m">✓ you</td>
-            <td className="mono">match id</td>
-            <td>a match</td>
-          </tr>
-          <tr>
-            <td>Never returned</td>
-            <td>only you</td>
-            <td>not alone *</td>
-            <td>not readable</td>
-            <td>not readable</td>
-          </tr>
-          <tr>
-            <td>Which member acted</td>
-            <td>you</td>
-            <td>unknown</td>
-            <td className="mono">membership proof</td>
-            <td>unknown, except by timing</td>
-          </tr>
+          {SEES.map(([what, ...cells]) => (
+            <tr key={what}>
+              <td>{what}</td>
+              {cells.map((c, k) => (
+                <td key={k} data-label={SEATS[k]} className={c.startsWith('✓') ? 'is-m' : k === 2 && c !== 'not readable' ? 'mono' : undefined}>
+                  {c}
+                </td>
+              ))}
+            </tr>
+          ))}
         </tbody>
       </table>
       <p className="label dk-note">
@@ -244,31 +238,13 @@ const SLIDES: ((n: number) => ReactNode)[] = [
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td>Who you sealed for</td>
-            <td>Only you. The other person learns it only by sealing for you too.</td>
-            <td>Asking first is the risk. A one-sided ask must leave no trace, even for the person it was about.</td>
-          </tr>
-          <tr>
-            <td>Who matched with whom</td>
-            <td>Only the two of them. Anyone can see that a match happened.</td>
-            <td>A room can show it is alive without showing who is talking.</td>
-          </tr>
-          <tr>
-            <td>Notes, files and messages after a match</td>
-            <td>Only the pair. Outsiders see fixed-size ciphertext.</td>
-            <td>What comes next is between the two people.</td>
-          </tr>
-          <tr>
-            <td>A stamp of a file</td>
-            <td>Only the pair can tell who stamped which file. Anyone can see that someone in a match stamped something.</td>
-            <td>A record you choose to make, when deniable chat isn’t enough.</td>
-          </tr>
-          <tr className="is-public">
-            <td>Handles and profiles</td>
-            <td>Everyone in the room.</td>
-            <td>Public on purpose: you need someone to pick.</td>
-          </tr>
+          {WHY.map(([what, who, why], k) => (
+            <tr key={what} className={k === WHY.length - 1 ? 'is-public' : undefined}>
+              <td>{what}</td>
+              <td data-label="Who can see it">{who}</td>
+              <td data-label="Why">{why}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
       <p className="label dk-note">
@@ -307,7 +283,7 @@ const SLIDES: ((n: number) => ReactNode)[] = [
           </span>
         ))}
         <span className="is-plain">
-          Compact 0.28 · proof server 9.0.2 · {TESTS} tests in {TEST_FILES} files
+          Compact language 0.28 (toolchain 0.36.1) · proof server 9.0.2 · {TESTS} tests in {TEST_FILES} files
         </span>
       </div>
     </Slide>
@@ -330,11 +306,19 @@ const SLIDES: ((n: number) => ReactNode)[] = [
         <tbody>
           {RUN.map((t) => (
             <tr key={t.h}>
-              <td className="mono">#{t.b.toLocaleString('en-US')}</td>
-              <td className={`mono${t.m ? ' is-m' : ''}`}>{t.c}</td>
+              <td className="mono" data-label="Block">
+                #{t.b.toLocaleString('en-US')}
+              </td>
+              <td className={`mono${t.m ? ' is-m' : ''}`} data-label="Call">
+                {t.c}
+              </td>
               <td>{t.what}</td>
-              <td className="mono">{short(t.h)}</td>
-              <td className="mono">{t.fee}</td>
+              <td className="mono" data-label="Tx">
+                {short(t.h)}
+              </td>
+              <td className="mono" data-label="DUST">
+                {t.fee}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -505,13 +489,21 @@ const SLIDES: ((n: number) => ReactNode)[] = [
         <div className="dk-cover-side">
           <Disc step="mutual" />
           <p className="mono dk-links">
-            cleave-midnight.vercel.app
+            <a href="https://cleave-midnight.vercel.app/">cleave-midnight.vercel.app</a>
             <br />
-            github.com/0xdopewilly/cleave
+            <a href="https://github.com/0xdopewilly/cleave" target="_blank" rel="noreferrer">
+              github.com/0xdopewilly/cleave
+            </a>
             <br />
-            youtu.be/IZ3ViNP6Efk · the film
+            <a href="https://youtu.be/IZ3ViNP6Efk" target="_blank" rel="noreferrer">
+              youtu.be/IZ3ViNP6Efk
+            </a>{' '}
+            · the film
             <br />
-            room {short(ROOM, 4)} · Midnight Preview
+            <a href="https://github.com/0xdopewilly/cleave/blob/main/EVIDENCE.md#v2-on-preview" target="_blank" rel="noreferrer">
+              room {short(ROOM, 4)}
+            </a>{' '}
+            · Midnight Preview
           </p>
         </div>
       </div>
@@ -519,26 +511,108 @@ const SLIDES: ((n: number) => ReactNode)[] = [
   ),
 ];
 
+/** The slide a URL points at: /deck#3 is the third slide. */
+function slideFromHash(): number {
+  const n = Number.parseInt(window.location.hash.slice(1), 10);
+  return Number.isFinite(n) ? Math.min(SLIDES.length, Math.max(1, n)) - 1 : 0;
+}
+
+// Slides are laid out at no less than 1440 x 900 px (the PDF export is 1600 x 900) and scaled to fill the window, so
+// they hold together at any desktop size: one axis is exactly the design size, the other gets the extra room.
+// Phones, and windows where that scale would make text too small to read, get a reflowed, scrolling layout instead.
+const DESIGN_W = 1440;
+const DESIGN_H = 900;
+type Fit = { compact: true } | { compact: false; s: number; w: number; h: number };
+
+function measure(): Fit {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const s = Math.min(vw / DESIGN_W, vh / DESIGN_H);
+  if (vw <= 820 || vh <= 560 || s < 0.66) return { compact: true };
+  return { compact: false, s, w: vw / s, h: vh / s };
+}
+
+function useFit(): Fit {
+  const [fit, setFit] = useState<Fit>(measure);
+  useEffect(() => {
+    let raf = 0;
+    const on = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => setFit(measure()));
+    };
+    window.addEventListener('resize', on);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', on);
+    };
+  }, []);
+  return fit;
+}
+
+/** Whether `el`, or a box around it inside the slide, can scroll sideways right now. */
+function scrollsSideways(el: Element | null): boolean {
+  for (; el && !el.classList.contains('dk-slide'); el = el.parentElement) {
+    if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+  }
+  return false;
+}
+
+/** The room the nav pill takes at the bottom of the window, in screen px: its 58 px, its 20 px offset, and a gap. */
+const NAV_SPACE = 88;
+
 export default function Deck() {
   const print = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('print');
-  const [i, setI] = useState(0);
+  const [i, setI] = useState(slideFromHash);
   const [dir, setDir] = useState(1);
-  const touch = useRef<number | null>(null);
+  const fit = useFit();
+  const touch = useRef<{ x: number; y: number } | null>(null);
   const go = useCallback((d: number) => {
     setDir(d);
     setI((v) => Math.min(SLIDES.length - 1, Math.max(0, v + d)));
   }, []);
+  const at = useRef(i);
+  at.current = i;
+  const jump = useCallback((k: number) => {
+    setDir(k >= at.current ? 1 : -1);
+    setI(k);
+  }, []);
+
+  // Each slide has its own address (#1 to #14): a refresh, or a shared link, opens the same slide. replaceState keeps
+  // the Back button for leaving the deck rather than stepping through every slide.
+  useEffect(() => {
+    if (print) return;
+    const want = `#${i + 1}`;
+    if (window.location.hash !== want) history.replaceState(history.state, '', want);
+  }, [i, print]);
+  // index.html names the home page as canonical; the deck is its own page.
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!link) return;
+    const home = link.href;
+    link.href = `${new URL(home).origin}/deck`;
+    return () => void (link.href = home);
+  }, []);
+  useEffect(() => {
+    if (print) return;
+    const onHash = () => jump(slideFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [jump, print]);
 
   useEffect(() => {
     if (print) return;
     const onKey = (e: KeyboardEvent) => {
+      // Space on a focused button or link presses it; don't also turn the page.
+      if (e.key === ' ' && (e.target as HTMLElement)?.closest?.('button, a')) return;
       if (['ArrowRight', 'PageDown', ' '].includes(e.key)) go(1);
       if (['ArrowLeft', 'PageUp'].includes(e.key)) go(-1);
+      if (e.key === 'Home') jump(0);
+      if (e.key === 'End') jump(SLIDES.length - 1);
       if (e.key === 'Escape') navigate('/');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go, print]);
+  }, [go, jump, print]);
 
   if (print)
     return (
@@ -549,15 +623,34 @@ export default function Deck() {
       </main>
     );
 
+  const style = fit.compact
+    ? undefined
+    : ({
+        width: fit.w,
+        height: fit.h,
+        transform: `scale(${fit.s})`,
+        // Kept in screen px however far the slide is scaled: room for the nav pill, and the smallest text size.
+        '--dk-pb': `${Math.max(64, NAV_SPACE / fit.s)}px`,
+        '--dk-min': `${11 / fit.s}px`,
+      } as React.CSSProperties);
+
   return (
     <main
-      className="dk"
-      onTouchStart={(e) => (touch.current = e.touches[0]!.clientX)}
+      className={`dk ${fit.compact ? 'is-compact' : 'is-fit'}`}
+      onTouchStart={(e) => {
+        // A swipe that starts on something that scrolls sideways (a wide table) is for that, not for turning the page.
+        const t = e.touches[0]!;
+        touch.current = scrollsSideways(e.target as Element) ? null : { x: t.clientX, y: t.clientY };
+      }}
       onTouchEnd={(e) => {
-        if (touch.current === null) return;
-        const dx = e.changedTouches[0]!.clientX - touch.current;
-        if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
+        const from = touch.current;
         touch.current = null;
+        if (!from) return;
+        const t = e.changedTouches[0]!;
+        const dx = t.clientX - from.x;
+        const dy = t.clientY - from.y;
+        // Clearly sideways only: a vertical scroll through a long slide never turns it.
+        if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) go(dx < 0 ? 1 : -1);
       }}
     >
       <AnimatePresence mode="popLayout" custom={dir} initial={false}>
@@ -570,22 +663,30 @@ export default function Deck() {
           exit={{ x: dir * -32, opacity: 0, transition: { duration: 0.3, ease: [0.65, 0, 0.35, 1] } }}
           transition={{ duration: 0.6, ease: EASE_OUT }}
         >
-          {SLIDES[i]!(i + 1)}
+          <div className="dk-fit" style={style}>
+            {SLIDES[i]!(i + 1)}
+          </div>
         </motion.div>
       </AnimatePresence>
-      <nav className="dk-nav">
+      <nav className="dk-nav" aria-label="Slides">
         <button className="dk-arrow" onClick={() => go(-1)} disabled={i === 0} aria-label="Previous slide">
           <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden>
             <path d="M10 6H2M5.5 2.5 2 6l3.5 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
-        <div className="dk-dots">
-          {SLIDES.map((_, k) => (
-            <button key={k} className={k === i ? 'is-on' : k < i ? 'is-past' : ''} aria-label={`Slide ${k + 1}`} onClick={() => (setDir(k > i ? 1 : -1), setI(k))}>
-              {k === i && <motion.span layoutId="dk-dot" className="dk-dot-on" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
-            </button>
-          ))}
-        </div>
+        {fit.compact ? (
+          <span className="dk-count mono" aria-live="polite">
+            {String(i + 1).padStart(2, '0')} <span>/ {SLIDES.length}</span>
+          </span>
+        ) : (
+          <div className="dk-dots">
+            {SLIDES.map((_, k) => (
+              <button key={k} className={k === i ? 'is-on' : k < i ? 'is-past' : ''} aria-label={`Slide ${k + 1}`} aria-current={k === i ? 'step' : undefined} onClick={() => jump(k)}>
+                {k === i && <motion.span layoutId="dk-dot" className="dk-dot-on" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+              </button>
+            ))}
+          </div>
+        )}
         <button className="dk-arrow" onClick={() => go(1)} disabled={i === SLIDES.length - 1} aria-label="Next slide">
           <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden>
             <path d="M2 6h8M6.5 2.5 10 6l-3.5 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />

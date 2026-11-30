@@ -9,7 +9,7 @@
 //
 // Protocol, with skA and skB secret scalars, pkX = skX·G, and s = skA·pkB = skB·pkA:
 //
-//   signal (A → B)  A picks a fresh ephemeral e and posts the envelope E = e·G
+//   signal (A → B)  A derives a one-time key e from skA and pkB; posts E = e·G
 //                   with inbox tag H(1, e·pkB). B finds it by computing
 //                   H(1, skB·E): "someone sealed for me", never who. A also
 //                   answers envelopes X addressed to A by posting

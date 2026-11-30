@@ -15,7 +15,7 @@
 > - **In the app:** find people by search and Open to filters, or by a profile link (`/u/<handle>`, with a QR code for events). Seal with press-and-hold. After a match: a sealed note with an optional PDF or Word file, free end-to-end encrypted messages, and an optional on-chain stamp. **Show chain** re-renders any screen as the ledger sees it, and **What is a room?** explains the room in one sheet.
 > - **Video:** [https://youtu.be/IZ3ViNP6Efk](https://youtu.be/IZ3ViNP6Efk), the 5-minute launch film: what Cleave is, a live match on Preview, Try to cheat, and the proof.
 > - **Verify in 5 minutes** ([EVIDENCE.md](EVIDENCE.md) has every command):
->   1. `npm ci && npm run compile:fast && npm test` runs 261 tests against the compiled contract and the client code. You need no chain or wallet, only the Compact toolchain 0.36.1.
+>   1. `npm ci && npm run compile:fast && npm test` runs 299 tests against the compiled contract and the client code. You need no chain or wallet, only the Compact toolchain 0.36.1.
 >   2. Paste one `curl` to look up our human match on the v2 room: a new member joins in the browser (block 290,758), seals, is sealed back, the match is confirmed, and both sides leave a note carrying a sealed file (block 292,098). Then the in-place upgrade that added `stamp` (block 293,463) and the first stamp (block 293,509).
 >   3. Open the app, seal for someone, switch seats, and seal back. Then open Messages.
 >
@@ -37,7 +37,7 @@
 > |---|---|
 > | The contract, compiled in CI with Compact 0.36.1 | [`contract/cleave.compact`](contract/cleave.compact): 7 circuits. Tags, nullifiers and match ids are hashes with domain tags 1–8. |
 > | Witnesses, the private inputs | [`contract/witnesses.ts`](contract/witnesses.ts) |
-> | Tests that drive the compiled contract through the simulator | [`src/test/`](src/test): 261 tests in 13 files |
+> | Tests that drive the compiled contract through the simulator | [`src/test/`](src/test): 299 tests in 17 files |
 > | The wallet through `window.midnight`, contract calls, the ledger read back | [`ui/src/app/engine/live.ts`](ui/src/app/engine/live.ts), [`ui/src/app/ledger.ts`](ui/src/app/ledger.ts) |
 > | Transactions, fees and the commands to re-run them | [EVIDENCE.md](EVIDENCE.md) |
 > | 8 attackers, what each can and can't do, and the limits we don't defend | [THREAT-MODEL.md](THREAT-MODEL.md) |
@@ -50,14 +50,11 @@
 > | Circuits | 4 | 7: adds `setProfile` and `leaveNote`, and `stamp`, added to the live room in place with one maintenance transaction |
 > | Bugs found in our own code | — | 1 critical in v1: a forged one-sided match. Then 5 more in v2 before deploying (1 critical, 2 high, 1 medium, 1 low), found by 3 separate attack reviews. All are fixed, each with a regression test. |
 > | Limits we can't fix yet, written down | a short list | 11, in [THREAT-MODEL.md](THREAT-MODEL.md#deliberately-not-defended-and-limits) |
-> | Tests | 10, in 1 file | 261, in 13 files (simulator, property, privacy, attacks, v2 fixes, SDK, codec, attachments, conversations, the app's conversation book, stamps, the app's stamp flow, the Try to cheat attacks), plus CI on every push |
+> | Tests | 10, in 1 file | 299, in 17 files (simulator, property, privacy, attacks, v2 fixes, seal recovery, SDK, codec, attachments, conversations, the app's conversation book, stamps, the app's stamp flow, the Try to cheat attacks), plus CI on every push |
 > | Membership proofs | current root only, so any join broke proofs in flight | past roots stay valid |
-> | Product | handles only | public profiles; member search with Open to filters; profile links (`/u/<handle>`) with a QR code; a sealed note after a match (with an optional PDF or Word file, such as a resume); end-to-end encrypted conversations between matches; optional on-chain stamps for files; a 24-person demo cast |
+> | Product | handles only | public profiles; member search with Open to filters; profile links (`/u/<handle>`) with a QR code; a sealed note after a match (with an optional PDF or Word file, such as a résumé); end-to-end encrypted conversations between matches; optional on-chain stamps for files; a 24-person demo cast |
 >
-> **v2 on Preview:** room `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`, seeded with 24 members, 12 seals, 2 matches and 4 encrypted notes in 43 transactions, then a human match with sealed files both ways, and the first stamp ([EVIDENCE.md](EVIDENCE.md#v2-on-preview)).
->
-> **Pending:**
-> - The AKINDO submission.
+> **v2 on Preview:** room `7e1651b91961d22eca07fdd3b88d7ceaaccdebc6ff1cd83c0915c8f8e002393a`, seeded with 24 members, 12 seals, 2 matches and 4 encrypted notes in 43 transactions, then a human match with sealed files both ways, and the first stamp ([EVIDENCE.md](EVIDENCE.md#v2-on-preview)). It now has 26 members: the cast, the founder, and one hidden test seat.
 
 Cleave is double-blind interest matching on [Midnight](https://midnight.network). You seal half of a signal for someone. It goes on a public chain, but nobody can read it, including the person it's for. If they never seal theirs, nothing ever happens. If they do, the two halves fit, and only the two of you can tell who it was between.
 
@@ -99,7 +96,7 @@ Cleave is built so that **a target acting alone learns how many people sealed fo
 2. **Silence.** The target's client finds envelopes addressed to them with `H(1, skB·E)`. That gives a count and nothing more. If they never seal back, nothing else happens.
 3. **Match.** When the second person seals, they answer every envelope addressed to them with `H(2, X, sk·X, s)`, keyed to the pair they are sealing for. The answer names the envelope `X` it answers. That is what stops the v1 forgery ([THREAT-MODEL.md](THREAT-MODEL.md#e1-a-member-could-forge-a-one-sided-match-critical-v1)). The member who shares `s` sees the answer and runs `confirm`. That circuit proves the caller sealed for the target, knows the envelope's one-time key, and that the target answered it. Then it records `H(5, s)`. The match lands no matter who sealed first. If the seals cross, `respond` catches the late one.
 4. **Note.** After a match, each side can leave one note (text plus a way to reach them). It is encrypted for the pair and stored at an index only the pair can compute.
-5. **Attachment.** A note can carry one PDF or Word file of up to 2 MB, such as a resume. It stays on your device until you send the note after a match. Then it is sealed for the pair, padded to 128 KiB steps and parked with a file host, and the note holds its hash, so nobody can swap it ([THREAT-MODEL.md](THREAT-MODEL.md#attachments)).
+5. **Attachment.** A note can carry one PDF or Word file of up to 2 MB, such as a résumé. It stays on your device until you send the note after a match. Then it is sealed for the pair, padded to 128 KiB steps and parked with a file host, and the note holds its hash, so nobody can swap it ([THREAT-MODEL.md](THREAT-MODEL.md#attachments)).
 6. **Conversation.** After the notes, the pair can keep writing, as much as they like. Messages are off chain: each one is sealed with AES-256-GCM under a key derived from `s`, padded to 256-byte steps, and published to five public Nostr relays as an event signed with a key both members share. Sending costs no DUST and needs no Lace approval. Only mutual pairs read a thread, so a message to someone who isn't a match is never read ([THREAT-MODEL.md](THREAT-MODEL.md#conversations)).
 7. **Stamp (optional).** A conversation is deniable on purpose. When one side wants the opposite, such as an offer letter or a signed agreement, they can stamp a file on chain. `stamp` writes a fixed marker at `H(8, s, author, SHA-256(file))`, only for a recorded match and only under the caller's own key. The other member hashes the file on their device and finds the stamp; nobody else can tell who stamped or which file. The circuit was added to the live room after deployment with one maintenance transaction, with the same address, members and matches ([THREAT-MODEL.md](THREAT-MODEL.md#stamps), [EVIDENCE.md](EVIDENCE.md#stamps-a-seventh-circuit-on-the-live-v2-room)).
 
@@ -167,7 +164,7 @@ On **v1** (superseded): a human-in-the-loop match in the open room (blocks 282,6
 
 ## Tests
 
-261 tests in [`src/test/`](src/test). They run the compiled contract with `compact-runtime`, with no proof server, node or indexer. The conversation tests use a scripted relay, so they need no network either.
+299 tests in [`src/test/`](src/test). They run the compiled contract with `compact-runtime`, with no proof server, node or indexer. The conversation tests use a scripted relay, so they need no network either.
 
 | File | Covers |
 |---|---|
@@ -183,10 +180,13 @@ On **v1** (superseded): a human-in-the-loop match in the open room (blocks 282,6
 | `stamp.sim.test.ts` | Stamps: only for a recorded match, only under the caller's own key, once per file and author; every byte of the digest matters; a stamp never disturbs notes, counters or other pairs; the transaction's public transcript holds exactly the match id, the stamp index and the fixed marker |
 | `stamp-engine.sim.test.ts` | The app's stamp flow on the Sandbox engine, through the real circuit: who stamped a file, from either seat; a one-byte-different file is not stamped; refusals; the feed labels a stamp as a stamp and never as a note |
 | `cheat.sim.test.ts` | The in-app Try to cheat page: each attack runs through the same code the page uses and must end with the exact refusal (or, for the known limit L1, the exact result), with the ledger unchanged; each cited assert must sit at its linked line in the contract |
+| `recovery.sim.test.ts` | A seal whose one-time key was lost (tab closed mid-transaction, two tabs, an old backup) can still match: the key is rebuilt from the member key, and older seals recover through `respond` |
+| `explain.test.ts` | Every wallet, indexer, circuit-file and contract error becomes one plain sentence; after a transaction is submitted it never says nothing was sent |
+| `guards.test.ts`, `indexer.test.ts` | One sync at a time and in-order reads; indexer error handling, including dating a stamp |
 
 ```
 npm run compile        # or compile:fast (no ZK keys) for the simulator only
-npm test               # 261 passing
+npm test               # 299 passing
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) compiles with Compact 0.36.1, then type-checks, runs the tests and type-checks the UI on every push.
@@ -265,7 +265,7 @@ The full list, with the reason for each, is in [THREAT-MODEL.md](THREAT-MODEL.md
 - **The open room admits anyone.** It is a demo. Real rooms keep the admin secret private.
 - **Transactions link to each other, and timing in a small room can name a sender.** Next steps: batching, random delays, cover traffic, and proving the pair nullifier by Merkle membership instead of disclosing it.
 - **Admission trusts the room operator.** Next step: credential-based self-admission, such as proof of an email domain or a signed attestation.
-- **Keys sit in plain text in browser storage, and a lost key can't be recovered.** Next steps: passphrase-wrapped storage, and rebuilding your seal list from the key alone.
+- **Keys sit in plain text in browser storage, and a lost key can't be recovered.** Next step: passphrase-wrapped storage. Each seal's one-time key is now derived from the key, so the key alone rebuilds a seal the browser lost track of ([One-time keys](THREAT-MODEL.md#one-time-keys)).
 - **Conversations have no forward secrecy, and they last only as long as public relays keep them.** A leaked member key opens every message still on the relays. Next step: a ratchet, so a leaked key doesn't open past messages.
 - **Stamps are permanent only as long as the deployer's maintenance key isn't used against them.** That key added `stamp` to the live room, and it could add a circuit that erases entries. Next step: hand the authority to a multi-key committee, or to no one, once the contract is final.
 - **`transientHash` values aren't guaranteed stable across network upgrades.** The fix is moving to `persistentHash` over field encodings.

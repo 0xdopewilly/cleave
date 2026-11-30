@@ -11,6 +11,8 @@ import { SeatProfile } from './ProfileForm';
 import { ChainSwitch, follow } from '../components/Nav';
 import { Arrow, Mark, ThemeToggle } from '../components/Brand';
 import { EASE_OUT } from '../lib/motion';
+import { useLaunchReady } from '../lib/splash';
+import { ChainLegend, useChainView } from '../lib/chain';
 import { Avatar, HalfGlyph, Roll } from './bits';
 import { touchFirst, useMedia } from '../lib/media';
 import { Onboard, forgetOnboardDraft } from './Onboard';
@@ -92,7 +94,7 @@ const PAGES: { k: Page; label: string; title: string; sub: string; icon: React.R
     k: 'ledger',
     label: 'Ledger',
     title: 'Ledger',
-    sub: 'Every move in the room, exactly as the chain recorded it. There are no names in it.',
+    sub: 'Every move in the room, as the chain records it. Handles and profiles are public on purpose. Seals, matches and notes are values no one can link to a member.',
     icon: (
       <svg {...ICO}>
         <rect x="3.2" y="3.2" width="13.6" height="13.6" rx="3" stroke="currentColor" strokeWidth="1.5" />
@@ -240,7 +242,13 @@ export default function AppView() {
     if (linkNote && 'handle' in linkNote) setWant(linkNote.handle);
     setLinkNote(null);
   };
-  const go = (p: Page, h: string | null = null) => {
+  const watchingRef = useRef(false);
+  /**
+   * Moves to a page (and a pair on Matches or Messages). Each move is a history entry, so Back and Forward walk
+   * through the app's pages; `replace` is for moves the app makes by itself (opening the newest conversation, a pair
+   * that stopped being valid), which must not leave a step to go back to.
+   */
+  const go = (p: Page, h: string | null = null, { replace = false }: { replace?: boolean } = {}) => {
     if (p === page && h === pair) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -250,12 +258,18 @@ export default function AppView() {
     setDir(to > from ? 1 : -1);
     setPageState(p);
     setPairState(hasPair(p) ? h : null);
+    // A new page leaves any open profile behind; the URL effect below adds u= back if one stays open.
+    const next = urlFor({ mode, watch: watchingRef.current, page: p, pair: hasPair(p) ? h : null, u: null, q: filter.query });
+    if (next !== window.location.pathname + window.location.search) {
+      if (replace) window.history.replaceState({ cleave: 1 }, '', next);
+      else window.history.pushState({ cleave: 1 }, '', next);
+    }
     window.scrollTo({ top: 0 });
   };
   const openPair = (h: string) => go('matches', h);
   const openChat = (h: string) => go('messages', h);
 
-  const { engine, view, error } = useEngine(mode);
+  const { engine, view, error, retry } = useEngine(mode);
   const [target, setTarget] = useState<DirectoryRow | null>(null);
   const [reveal, setReveal] = useState<string | null>(null);
   const [profileFor, setProfileFor] = useState<string | null>(null);
@@ -292,19 +306,48 @@ export default function AppView() {
     setGuideGone(guideKey);
   };
   const [toast, setToast] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const mobile = useMedia('(max-width: 760px)');
   const shellShown = joined || (isLive && spectate);
+  // The launch splash holds until the room is up: the Sandbox seeded (in short chunks, so the page stays responsive), or
+  // Live's first ledger read; or until either has failed. It gives up by itself after 4 s.
+  useLaunchReady(view.ready || !!error || !!live?.error);
 
   // Test seats admitted from the command line stay out of the room's list.
   const people = useMemo(() => view.directory.filter((d) => d.isYou || !isHidden(d.handle)), [view.directory]);
+  // The chain's count is the headline; the list can be shorter by the test seats it leaves out.
+  const memberCount = Math.max(view.stats.members, people.length);
+  const hiddenSeats = memberCount - people.length;
 
-  // The URL follows the screen (replaceState: no history entries). The search reaches it once it settles.
+  // The URL follows the screen. Page moves push history entries in go(); everything else here (an open profile, the
+  // search once it settles) replaces the current entry, so Back is never a profile closing or a letter typed.
   const watching = isLive && spectate && !joined;
+  watchingRef.current = watching;
   useEffect(() => {
     const next = urlFor({ mode, watch: watching, page, pair, u: profileFor ?? want, q: filter.query });
     if (next !== window.location.pathname + window.location.search) window.history.replaceState({}, '', next);
   }, [mode, watching, page, pair, profileFor, want, filter.query]);
+
+  // Back and Forward: the page and pair come from the URL again, and so does an open profile.
+  useEffect(() => {
+    const onPop = () => {
+      const p = readPage();
+      const h = readPair();
+      setPageState((cur) => {
+        const from = PAGES.findIndex((x) => x.k === cur);
+        const to = PAGES.findIndex((x) => x.k === p);
+        setDir(to >= from ? 1 : -1);
+        return p;
+      });
+      setPairState(h);
+      const u = new URLSearchParams(window.location.search).get('u');
+      if (u && /^[a-z0-9_.-]{2,24}$/.test(u)) setWant(u);
+      else setProfileFor(null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // A profile that was asked for opens once the room is read and on screen: at once for a member or a watcher,
   // after joining for someone who pressed "Join the room to seal". A handle the room doesn't have gets a calm note.
@@ -398,6 +441,88 @@ export default function AppView() {
     else if (!isLive) setHome((h) => h ?? view.me);
   }, [joined, isLive, view.me]);
 
+  // Switching seats (Sandbox): a pair page open for the old seat may mean nothing in the new one (or be the new seat
+  // itself). It goes back to the list, in place, so "Back to @you" lands on a page that exists.
+  const lastMe = useRef(view.me);
+  useEffect(() => {
+    if (lastMe.current === view.me) return;
+    lastMe.current = view.me;
+    if (pair && (pair === view.me || !view.matches.includes(pair))) go(page, null, { replace: true });
+    // Only when the seat changes.
+  }, [view.me]);
+
+  // The Sandbox lives in this tab: a reload starts a fresh room. Once there is something to lose (a match, a
+  // conversation), the browser asks before leaving.
+  const sandboxStake = !isLive && joined && (view.matches.length > 0 || !!view.chats?.some((c) => !!c.last));
+  useEffect(() => {
+    if (!sandboxStake) return;
+    const ask = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [sandboxStake]);
+
+  // The tab's title names the page, with unread messages first, as mail does: "(2) Messages · Cleave".
+  const unreadNow = unreadTotal(view);
+  const titlePage = shellShown ? (PAGES.find((x) => x.k === page)?.title ?? 'Room') : 'Get your seat';
+  useEffect(() => {
+    const before = document.title;
+    return () => {
+      document.title = before;
+    };
+  }, []);
+  useEffect(() => {
+    document.title = `${unreadNow > 0 ? `(${unreadNow}) ` : ''}${titlePage} · Cleave`;
+  }, [unreadNow, titlePage]);
+
+  // "Start over?" is asked on the Seat page: leaving the page drops the question.
+  useEffect(() => setConfirmReset(false), [page, joined]);
+
+  // Chain view belongs to the room's screens: leaving them (Start over, signing out) turns it off, so the front door
+  // never shows hatched bars with no legend and no switch.
+  const chainView = useChainView();
+  useEffect(() => {
+    if (!shellShown && chainView.on) chainView.set(false);
+  }, [shellShown, chainView.on]);
+
+  // Focus after joining: the room's title, so the keyboard starts at the top of the room, not at <body>.
+  const wasShown = useRef(shellShown);
+  useEffect(() => {
+    if (shellShown && !wasShown.current) requestAnimationFrame(() => document.querySelector<HTMLElement>('.page-title')?.focus({ preventScroll: true }));
+    wasShown.current = shellShown;
+  }, [shellShown]);
+
+  /** After a sheet or the reveal closes, focus may have nowhere to go back to (the Seal button became "Sealed"). */
+  // It waits until that sheet (or the reveal) has finished leaving: focus inside a leaving dialog is lost too. If
+  // another dialog has opened meanwhile (the reveal after a match, or the next sheet), that dialog has focus: leave it.
+  const refocus = (h: string | null | undefined, leaving: '.sheet-backdrop' | '.reveal' = '.sheet-backdrop') => {
+    const gone = [...document.querySelectorAll(leaving)];
+    const fix = () => {
+      const open = [...document.querySelectorAll('.sheet-backdrop, .reveal')].filter((d) => !gone.includes(d));
+      if (open.length) return;
+      const a = document.activeElement;
+      if (a && a !== document.body && a.isConnected && !a.closest('.sheet-backdrop, .reveal')) return;
+      const row = h ? [...document.querySelectorAll<HTMLElement>('.dir-row')].find((r) => r.querySelector('.dir-open')?.getAttribute('aria-label') === `Open @${h}’s profile`) : null;
+      const el =
+        row?.querySelector<HTMLElement>('.dir-act button') ??
+        row?.querySelector<HTMLElement>('.dir-open') ??
+        document.querySelector<HTMLElement>('main .page-title') ??
+        document.getElementById('main');
+      el?.focus({ preventScroll: true });
+    };
+    let tries = 0;
+    const tick = () => {
+      if (gone.some((d) => d.isConnected) && tries++ < 20) {
+        window.setTimeout(tick, 100);
+        return;
+      }
+      fix();
+    };
+    window.setTimeout(tick, 120);
+  };
+
   const onSeal = useCallback(
     async (t: string, stage: (s: SealStage) => void) => {
       if (!engine) throw new Error('Not ready');
@@ -428,6 +553,7 @@ export default function AppView() {
         engine={engine}
         view={view}
         error={error}
+        retry={retry}
         want={want}
         onWatch={() => {
           // Watching shows the profile you came for again, without the seal.
@@ -459,9 +585,9 @@ export default function AppView() {
   const status = (
     <span
       className={`shell-status mono${view.ready ? ' is-ready' : ''}${isLive ? ' is-live' : ''}`}
-      title={isLive ? 'Midnight Preview, read from the public indexer' : 'The contract runs in this tab. Block numbers are simulated.'}
+      title={isLive ? 'Midnight Preview, read from the public indexer' : 'The contract runs in this tab, and the room lives only here: a reload starts a fresh one. Block numbers are simulated.'}
     >
-      <span className={`pulse-dot${view.ready ? '' : ' is-idle'}`} />
+      <span className={`pulse-dot${view.ready && !(isLive && live?.stale) ? '' : ' is-idle'}`} />
       {isLive ? 'Live · Preview' : 'Sandbox'}
       {view.ready && !mobile && (
         <span className="dim">
@@ -481,6 +607,21 @@ export default function AppView() {
       ))}
     </div>
   );
+
+  // Live: what the status pill can't say in a word. Reads that keep failing (what's on screen isn't updating), and
+  // transactions sent that the indexer hasn't shown yet.
+  const lastReadAt = live?.lastRead ? new Date(live.lastRead).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+  const liveNotes =
+    isLive && live && (live.stale || (live.confirming?.length ?? 0) > 0) ? (
+      <span className="live-notes" role="status">
+        {live.stale && <span className="live-note is-stale">Not updating{lastReadAt ? `, last read ${lastReadAt}` : ''}. Retrying.</span>}
+        {live.confirming?.map((c, i) => (
+          <span key={`${c.label}:${c.since}:${i}`} className="live-note">
+            <span className="spin" /> {c.label}: confirming
+          </span>
+        ))}
+      </span>
+    ) : null;
 
   // Live: the room could not be read (indexer down, or an older room). Say so instead of loading forever.
   const readError = isLive && !view.ready && !error ? live?.error : undefined;
@@ -524,21 +665,18 @@ export default function AppView() {
     </div>
   );
 
-  // On a phone the toast rises from above the tab bar, so it never covers the page title.
+  // The toast rises from the bottom (above the tab bar on a phone, bottom right on a desktop), so it never covers a
+  // page title, and it sits above sheets. It only informs: clicks pass through it to the Seal button or Send beneath.
   const toastEl = (
     <AnimatePresence>
       {toast && (
         <motion.div
           className="toast"
           role="status"
-          initial={{ opacity: 0, y: mobile ? 16 : -16, scale: 0.96 }}
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: mobile ? 10 : -10, scale: 0.98 }}
+          exit={{ opacity: 0, y: 10, scale: 0.98 }}
           transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-          onClick={() => {
-            setToast(null);
-            go('matches', null);
-          }}
         >
           <HalfGlyph state="half" />
           <span>
@@ -554,6 +692,8 @@ export default function AppView() {
   const directory = (
     <Directory
       people={people}
+      total={memberCount}
+      hiddenSeats={hiddenSeats}
       ready={view.ready}
       readError={readError}
       isLive={isLive}
@@ -593,18 +733,14 @@ export default function AppView() {
           </>
         ) : linkNote.here ? (
           <>
-            <b>
-              <span data-seal>@{linkNote.handle}</span> is in the room now.
-            </b>{' '}
+            <b>@{linkNote.handle} is in the room now.</b>{' '}
             <button type="button" className="link-note-act" onClick={() => openFromNote(linkNote.handle)}>
               Open their profile
             </button>
           </>
         ) : (
           <>
-            <b>
-              No member called <span data-seal>@{linkNote.handle}</span> in this room yet.
-            </b>{' '}
+            <b>No member called @{linkNote.handle} in this room yet.</b>{' '}
             {isLive ? (
               <>
                 They may not have joined, or the link has a typo.
@@ -616,7 +752,7 @@ export default function AppView() {
                       <span key={p.handle}>
                         {i > 0 && (i === near.length - 1 ? ' or ' : ', ')}
                         <button type="button" className="link-note-act" onClick={() => openFromNote(p.handle)}>
-                          <span data-seal>@{p.handle}</span>
+                          @{p.handle}
                         </button>
                       </span>
                     ))}
@@ -692,12 +828,12 @@ export default function AppView() {
                       <Avatar handle={r.handle} mutual size={36} />
                       <span className="plist-t">
                         <b data-seal>@{r.handle}</b>
-                        <span className={ns.hot ? 'is-hot' : ''}>
+                        <span className={ns.hot ? 'is-hot' : ''} data-seal>
                           {ns.hot && <i className="hot-dot" aria-hidden />}
                           {ns.t}
                         </span>
                       </span>
-                      <span className="btn sm accent plist-go">
+                      <span className="btn sm accent plist-go" data-seal>
                         Open <Arrow />
                       </span>
                     </button>
@@ -724,15 +860,15 @@ export default function AppView() {
                       <Avatar handle={r.handle} mutual={r.mutual} size={36} />
                       <span className="plist-t">
                         <b data-seal>@{r.handle}</b>
-                        {/* Sealed in chain view too: a public headline would name whom you sealed for, which the chain never links to you. */}
-                        <span data-seal={hasNote ? undefined : ''}>{hasNote ? 'Note ready' : profileOf(r.profile).headline || 'No headline yet'}</span>
+                        {/* Sealed in chain view too: a public headline here would name whom you sealed for, which the chain never links to you. */}
+                        <span data-seal>{hasNote ? 'Note ready' : profileOf(r.profile).headline || 'No headline yet'}</span>
                       </span>
                       {r.mutual ? (
-                        <span className="status-pill is-mutual">
+                        <span className="status-pill is-mutual" data-seal>
                           <HalfGlyph state="mutual" /> Mutual
                         </span>
                       ) : (
-                        <span className="status-pill">
+                        <span className="status-pill" data-seal>
                           <HalfGlyph state="half" /> Waiting
                         </span>
                       )}
@@ -792,7 +928,8 @@ export default function AppView() {
             {view.feed.slice(0, 30).map((f) => (
               <motion.li
                 key={f.id}
-                className={`feed-item${f.mine ? ' is-mine' : ''}`}
+                className={`feed-item${f.mine ? ' is-mine' : ''}${f.history ? ' is-history' : ''}`}
+                title={f.history ? 'An earlier move, from before this page opened' : undefined}
                 layout="position"
                 initial={{ opacity: 0, clipPath: 'inset(0 100% 0 0)' }}
                 animate={{ opacity: 1, clipPath: 'inset(0 0% 0 0)' }}
@@ -812,11 +949,20 @@ export default function AppView() {
                         </span>
                       ))}
                 </span>
-                {f.mine && (
-                  <span className="feed-mine" title="Only you can tell this one is yours">
-                    {mobile ? 'yours' : 'yours · only you can tell'}
-                  </span>
-                )}
+                {/* Which rows are yours is this device's knowledge, not the ledger's: chain view hatches the tag. A join or a
+                    profile edit carries your public profile key, so anyone can link it to your handle: it says "yours"
+                    and no more. The rest (seals, answers, matches, notes, stamps) nobody else can trace to you. */}
+                {f.history && !f.mine && <span className="feed-earlier">earlier move</span>}
+                {f.mine &&
+                  (f.circuit === 'admit' || f.circuit === 'setProfile' ? (
+                    <span className="feed-mine" data-seal title="Yours. It carries your public profile key, so anyone can tell it is yours.">
+                      yours
+                    </span>
+                  ) : (
+                    <span className="feed-mine" data-seal title="Yours. Only you can tell: nothing in it points to you.">
+                      {mobile ? 'yours' : 'yours · only you can tell'}
+                    </span>
+                  ))}
               </motion.li>
             ))}
           </AnimatePresence>
@@ -857,7 +1003,9 @@ export default function AppView() {
               </svg>
             </span>
             <div className="seat-key-t">
-              <p className="seat-key-fp mono">{me ? me.fp : '····'}</p>
+              <p className="seat-key-fp mono">
+                <span data-seal>{me ? me.fp : '····'}</span>
+              </p>
               <p className="seat-role">
                 Public key of <span data-seal>@{view.me}</span>. The secret half never leaves this device.
               </p>
@@ -897,20 +1045,42 @@ export default function AppView() {
             />
           )}
           {isLive && !joined && <RestoreKey engine={engine} />}
-          {!isLive && joined && (
-            <button
-              className="btn sm"
-              onClick={() => {
-                // A fresh room starts at the room, not on this page.
-                go('room');
-                void engine?.reset();
-              }}
-              disabled={!view.ready || view.busy}
-            >
+          {!isLive && joined && !confirmReset && (
+            <button className="btn sm" onClick={() => setConfirmReset(true)} disabled={!view.ready || view.busy}>
               Start over
             </button>
           )}
         </div>
+        {!isLive && joined && confirmReset && (
+          <div className="signout" role="group" aria-labelledby="reset-t">
+            <p className="signout-t" id="reset-t">
+              Start the Sandbox over?
+            </p>
+            <p className="signout-d">
+              This tab’s room is rebuilt from the start: your seat, your seals{view.matches.length ? `, your ${view.matches.length === 1 ? 'match' : `${view.matches.length} matches`}` : ''}, notes,
+              drafts and messages are gone, and no one in it remembers you. Nothing on Midnight changes.
+            </p>
+            <div className="signout-row">
+              <button
+                type="button"
+                className="btn solid sm"
+                autoFocus
+                onClick={() => {
+                  setConfirmReset(false);
+                  // A fresh room starts at the room, not on this page.
+                  go('room');
+                  void engine?.reset();
+                }}
+                disabled={!view.ready || view.busy}
+              >
+                Start over
+              </button>
+              <button type="button" className="btn sm ghost" onClick={() => setConfirmReset(false)}>
+                Keep my seat
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="card seat-conn">
@@ -1031,6 +1201,7 @@ export default function AppView() {
             joined={joined}
             room={ROOM}
             onOpen={openChat}
+            onAutoOpen={(h) => go('messages', h, { replace: true })}
             onBack={() => go('messages', null)}
             onOpenPair={openPair}
             onRoom={() => go('room')}
@@ -1049,11 +1220,16 @@ export default function AppView() {
               )}
               {page === 'room' ? (
                 <div className="page-title-row">
-                  <h1 className="page-title">{cur.title}</h1>
+                  <h1 className="page-title" tabIndex={-1}>
+                    {cur.title}
+                  </h1>
+                  {!isLive && mobile && <span className="sandbox-tab mono">Sandbox · lives in this tab</span>}
                   <RoomInfo room={ROOM} isLive={isLive} address={live?.room} onJoin={isLive && !joined ? takeSeat : undefined} />
                 </div>
               ) : (
-                <h1 className="page-title">{cur.title}</h1>
+                <h1 className="page-title" tabIndex={-1}>
+                  {cur.title}
+                </h1>
               )}
               <p className="page-sub">{cur.sub}</p>
             </header>
@@ -1064,15 +1240,15 @@ export default function AppView() {
     </AnimatePresence>
   );
 
+  // One meaning per badge: the room's member count (the chain's number), your mutuals, your unread messages.
+  // Who sealed for you is a count on the Matches page and a toast, never this badge.
   const badge = (k: Page) =>
     k === 'room'
       ? view.ready
-        ? view.directory.length
+        ? memberCount
         : null
       : k === 'matches'
-        ? view.matches.length
-          ? view.matches.length
-          : view.sealedForMe || null
+        ? view.matches.length || null
         : k === 'messages'
           ? unread || null
           : null;
@@ -1102,20 +1278,47 @@ export default function AppView() {
           go('seat');
         }}
       />
-      <SealSheet target={target} engine={engine} slotsLeft={view.slotsLeft} onClose={() => setTarget(null)} onSeal={onSeal} live={isLive ? { stage: live?.txStage, since: live?.txSince } : undefined} />
+      <SealSheet
+        target={target}
+        engine={engine}
+        slotsLeft={view.slotsLeft}
+        onClose={() => {
+          refocus(target?.handle);
+          setTarget(null);
+        }}
+        onSeal={onSeal}
+        live={isLive ? { stage: live?.txStage, since: live?.txSince } : undefined}
+      />
       {joined && <ShareSheet open={shareOpen} handle={view.me} room={ROOM} isLive={isLive} onClose={() => setShareOpen(false)} />}
       <Reveal
         me={view.me}
         them={reveal}
         block={view.block}
         simulated={!isLive}
-        onClose={() => setReveal(null)}
+        onClose={() => {
+          refocus(reveal, '.reveal');
+          setReveal(null);
+        }}
         onOpen={(h) => {
           setReveal(null);
           openPair(h);
         }}
       />
     </>
+  );
+
+  // A keyboard's first Tab: straight to the page, past the navigation.
+  const skip = (
+    <a
+      className="skip-link"
+      href="#main"
+      onClick={(e) => {
+        e.preventDefault();
+        document.getElementById('main')?.focus();
+      }}
+    >
+      Skip to content
+    </a>
   );
 
   // ---------- phone ----------
@@ -1126,6 +1329,7 @@ export default function AppView() {
   if (mobile) {
     return (
       <div className={`app shell is-mobile${phoneThread ? ' is-thread' : ''}`}>
+        {skip}
         {/* A phone thread gives the whole screen to the conversation; its header has the relay status and the way back. */}
         {!phoneThread && (
           <header className="m-bar">
@@ -1144,9 +1348,14 @@ export default function AppView() {
               Room {ROOM_NUMBER} <span className="dim">· {ROOM_NAME}</span>
             </span>
             {status}
+            {/* Day/Night and chain view, where a phone's thumb finds them, not only on the Seat page. */}
+            <ChainSwitch compact />
+            <ThemeToggle />
           </header>
         )}
-        <main className={`page${phoneThread ? ' is-thread' : ''}`}>
+        <main id="main" tabIndex={-1} className={`page${phoneThread ? ' is-thread' : ''}`}>
+          <ChainLegend />
+          {liveNotes && <div className="live-notes-bar">{liveNotes}</div>}
           {errorEl}
           {watchBanner}
           {awayBanner}
@@ -1186,6 +1395,7 @@ export default function AppView() {
 
   return (
     <div className="app shell">
+      {skip}
       <aside className="side">
         <a
           className="side-brand"
@@ -1205,6 +1415,8 @@ export default function AppView() {
             <span className="side-room-n">{ROOM_NAME}</span>
           </span>
           {status}
+          {!isLive && <span className="side-room-tab">Lives in this tab. A reload starts a fresh room.</span>}
+          {liveNotes}
         </div>
 
         <nav className="side-nav" aria-label="App">
@@ -1235,7 +1447,9 @@ export default function AppView() {
               <Avatar handle={view.me} size={34} />
               <span className="side-me-t">
                 <b data-seal>@{view.me}</b>
-                <span className="mono">key {me ? me.fp : '····'}</span>
+                <span className="mono">
+                  key <span data-seal>{me ? me.fp : '····'}</span>
+                </span>
               </span>
             </button>
           ) : (
@@ -1285,7 +1499,8 @@ export default function AppView() {
             {modeSeg}
           </div>
         </header>
-        <main className={`page${isMessages ? ' is-fill' : ''}`}>
+        <main id="main" tabIndex={-1} className={`page${isMessages ? ' is-fill' : ''}`}>
+          <ChainLegend />
           {errorEl}
           {watchBanner}
           {awayBanner}

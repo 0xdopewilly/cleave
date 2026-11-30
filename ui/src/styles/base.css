@@ -350,18 +350,34 @@ ol {
 
 /* ---------- the chain view ---------- */
 
-/* With "Show chain" on, the page shows what the ledger shows: no names and no accent.
-   Sealed values turn into redaction bars of the same width. */
-html[data-chain='on'] {
+/* With "Show chain" on, the page shows what Midnight's public ledger holds. Handles, profiles, key fingerprints, the
+   directory and the room's counts are public on purpose and stay readable. What never reaches the ledger (who sealed
+   for whom, who matched, notes, files, messages, which member this device is) is marked [data-seal] and turns into a
+   hatched bar of the same size. Vermilion only ever means "mutual", so it goes too. */
+:root[data-chain='on'],
+:root[data-chain='on'][data-theme] {
   --mutual: var(--fg);
+  --accent: var(--fg);
+  --accent-ink: var(--fg);
+  --accent-soft: color-mix(in oklab, var(--fg) 8%, transparent);
+  --on-accent: var(--bg);
 }
-html[data-chain='on'] [data-seal] {
+/* Marked [data-seal] by shared components but public in most places: handles in directory rows, profile cards and the
+   profile preview, and avatars (a handle's initials). Private contexts hatch them again below. */
+html[data-chain='on'] [data-seal]:not(.app-ava, :is(.dir-handle, .pprev-h, .pf-handle) > *),
+html[data-chain='on'] :is(.pair, .plist, .mrow, .convo, .side-me, .seat-away, .reveal, .msgs-note, .seal-sheet, .stamp-sheet) :is(.app-ava, .pf-handle > *)[data-seal],
+/* The pair page's two profile cards are the match itself: everything that names either side is hatched. */
+html[data-chain='on'] .pair :is(.pf-fp, .pf-headline, .pf-about, .pf-card .ot-chips, .pf-card a, .demo-tag),
+/* Contacts in notes, and "you" tags: which member is on this device is not on the ledger. */
+html[data-chain='on'] :is(.pair-contact, .cnote-reach) .copy-chip,
+html[data-chain='on'] .you-tag {
   color: transparent !important;
   /* Hatched, not solid: it should read as "masked", not as a rendering fault. */
   background:
     repeating-linear-gradient(-45deg, color-mix(in oklab, var(--fg) 42%, transparent) 0 1.5px, transparent 1.5px 5px),
     color-mix(in oklab, var(--fg) 10%, transparent) !important;
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 26%, transparent) !important;
+  border-color: transparent !important;
   border-radius: 3px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -369,29 +385,47 @@ html[data-chain='on'] [data-seal] {
     color 0.3s,
     background-color 0.3s;
 }
+/* Inside a hatched block, nothing shows through: nested text, icons, chips and buttons all go. */
+html[data-chain='on'] [data-seal]:not(.app-ava, :is(.dir-handle, .pprev-h, .pf-handle) > *) *,
+html[data-chain='on'] .pair :is(.pf-fp, .pf-headline, .pf-about, .pf-card .ot-chips, .pf-card a, .demo-tag) *,
+html[data-chain='on'] :is(.pair-contact, .cnote-reach) .copy-chip * {
+  color: transparent !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+/* Hatched avatars stay discs. */
+html[data-chain='on'] :is(.pair, .plist, .mrow, .convo, .side-me, .seat-away, .reveal, .msgs-note, .seal-sheet, .stamp-sheet) .app-ava[data-seal] {
+  border-radius: 50%;
+}
+/* Rows and rings that say "mutual" or "you" by their colour alone go plain too. */
+html[data-chain='on'] .app-ava.is-mutual {
+  box-shadow: none !important;
+}
+html[data-chain='on'] .dir-row.is-you {
+  background: none !important;
+}
+html[data-chain='on'] .dir-row.is-mutual::before {
+  display: none;
+}
 
-/* The legend that says what chain view is, while it is on. */
+/* The legend that says what chain view is, while it is on (ChainLegend in lib/chain.tsx). It sits in the page's flow,
+   so it never covers a control; the app shell keeps it in view under its top bar on a desktop. */
 .chain-legend {
-  position: fixed;
-  left: 50%;
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  z-index: 60;
-  transform: translateX(-50%);
-  width: min(640px, calc(100vw - 32px));
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 14px;
-  padding: 12px 12px 12px 16px;
+  padding: 10px 10px 10px 16px;
   border-radius: 14px;
   background: var(--bg-raised);
   border: 1px solid var(--line-2, var(--line));
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
   animation: chain-legend-in 0.35s var(--ease-out, ease-out) both;
 }
 .chain-legend p {
   margin: 0;
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   line-height: 1.45;
   color: var(--fg-2);
 }
@@ -400,6 +434,7 @@ html[data-chain='on'] [data-seal] {
   font-weight: 600;
 }
 .chain-legend-swatch {
+  flex: none;
   width: 34px;
   height: 14px;
   border-radius: 3px;
@@ -407,6 +442,11 @@ html[data-chain='on'] [data-seal] {
     repeating-linear-gradient(-45deg, color-mix(in oklab, var(--fg) 42%, transparent) 0 1.5px, transparent 1.5px 5px),
     color-mix(in oklab, var(--fg) 10%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 26%, transparent);
+}
+.chain-legend-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .chain-legend-off {
   font: inherit;
@@ -419,37 +459,85 @@ html[data-chain='on'] [data-seal] {
   cursor: pointer;
   white-space: nowrap;
 }
-.chain-legend-off:hover {
+.chain-legend-fold {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.chain-legend-off:hover,
+.chain-legend-fold:hover {
+  color: var(--fg);
   background: var(--bg-sunken);
 }
-.chain-legend-off:focus-visible {
+.chain-legend-off:focus-visible,
+.chain-legend-fold:focus-visible {
   outline: 2px solid var(--fg);
   outline-offset: 2px;
 }
-/* Phones: sit above the bottom tab bar, and drop the swatch to save width. */
+/* Folded: one line. */
+.chain-legend.is-folded {
+  padding-block: 6px;
+}
+.chain-legend.is-folded p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (max-width: 760px) {
   .chain-legend {
-    bottom: calc(96px + env(safe-area-inset-bottom));
     grid-template-columns: minmax(0, 1fr) auto;
-    padding: 10px 10px 10px 14px;
+    gap: 10px;
+    padding: 10px 8px 10px 14px;
   }
-  .chain-legend-swatch {
+  .chain-legend > .chain-legend-swatch {
     display: none;
   }
   .chain-legend p {
-    font-size: 0.78rem;
+    font-size: 0.8rem;
+  }
+  .chain-legend:not(.is-folded) .chain-legend-acts {
+    flex-direction: column-reverse;
+    gap: 4px;
+  }
+  .chain-legend.is-folded .chain-legend-short {
+    display: none;
   }
 }
 @keyframes chain-legend-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 8px);
+    transform: translateY(-6px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .chain-legend {
     animation: none;
   }
+}
+
+/* The skip link: off screen until a keyboard focuses it. */
+.skip-link {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 120;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 0.9rem;
+  font-weight: 500;
+  transform: translateY(-160%);
+  transition: transform 0.2s;
+}
+.skip-link:focus-visible {
+  transform: none;
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
 }
 
 /* ---------- theme switch ---------- */
@@ -503,4 +591,36 @@ html.theme-vt::view-transition-new(root) {
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ---------- 404 ---------- */
+
+.not-found {
+  min-height: 70vh;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 18px;
+  padding-top: 120px;
+  padding-bottom: 80px;
+}
+.not-found-t {
+  font-family: var(--display);
+  font-size: clamp(2.2rem, 1.6rem + 3vw, 4rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+}
+.not-found .lead code {
+  font-size: 0.9em;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  overflow-wrap: anywhere;
+}
+.not-found-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
 }

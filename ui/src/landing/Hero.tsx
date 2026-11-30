@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { animate, motion, useMotionValue, useMotionValueEvent, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react';
-import { useLedgerStats } from '../lib/stats';
+import { useBlockHeight } from '../lib/stats';
 import { follow } from '../components/Nav';
 import { Arrow } from '../components/Brand';
 import { EASE_OUT, haptic, prefersReducedMotion } from '../lib/motion';
@@ -13,7 +13,9 @@ const LINES = [
 
 export function Hero() {
   const ref = useRef<HTMLElement>(null);
-  const { status, stats } = useLedgerStats();
+  const chipRef = useRef<HTMLDivElement>(null);
+  // The chip's block height is one small indexer query, polled only while the chip is on screen.
+  const { status, block } = useBlockHeight(chipRef);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end start'] });
 
   const go = (href: string) => (e: React.MouseEvent) => {
@@ -24,12 +26,12 @@ export function Hero() {
   return (
     <section className="hero" ref={ref}>
       <div className="wrap hero-grid">
-        <motion.div className="hero-chip" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.05 }}>
+        <motion.div className="hero-chip" ref={chipRef} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.05 }}>
           <a className="chip" href="/app?mode=live" onClick={go('/app?mode=live')}>
             <span className={`pulse-dot${status === 'live' ? '' : ' is-idle'}`} />
-            {status === 'live' && stats?.block ? (
+            {status === 'live' && block ? (
               <>
-                Live on Midnight Preview <span className="dim">· block {stats.block.toLocaleString()}</span>
+                Live on Midnight Preview <span className="dim">· block {block.toLocaleString()}</span>
               </>
             ) : (
               'Live on Midnight Preview'
@@ -53,7 +55,8 @@ export function Hero() {
         </h1>
 
         <div className="hero-side">
-          <motion.p className="lead" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, ease: EASE_OUT, delay: 0.45 }}>
+          {/* Visible from the first paint (it is the page's largest text block, so its paint is the LCP): it only rises into place. */}
+          <motion.p className="lead" initial={{ y: 14 }} animate={{ y: 0 }} transition={{ duration: 0.9, ease: EASE_OUT, delay: 0.2 }}>
             Cleave is double-blind matching on Midnight. Seal half a signal for someone. If they never seal theirs, it stays sealed for good. If they do, the
             halves fit, and only the two of you can tell.
           </motion.p>

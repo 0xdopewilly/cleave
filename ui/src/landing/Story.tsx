@@ -1,4 +1,4 @@
-import { ROOM_CAST, ROOM_NAME } from '../../../src/room-public';
+import { ROOM_NAME } from '../../../src/room-public';
 import { useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
@@ -178,12 +178,15 @@ const MEMBERS = [
 
 const VIEWER = ['@you', '@acme', '@you'];
 
+/** The open room's member count on Preview: the 24-person cast, the founder's seat and one hidden test seat (EVIDENCE.md). */
+const ROOM_MEMBERS = 26;
+
 function Panel({ step, p }: { step: number; p: MotionValue<number>[] }) {
   return (
     <div className="panel" data-step={step}>
       <div className="panel-bar">
         <span className="panel-room">
-          <Mark size={15} /> {ROOM_NAME} <span className="dim">· {ROOM_CAST.length} members</span>
+          <Mark size={15} /> {ROOM_NAME} <span className="dim">· {ROOM_MEMBERS} members</span>
         </span>
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.span

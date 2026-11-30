@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { EASE_OUT } from '../lib/motion';
 import { CopyChip, HalfGlyph, ProfileCard } from './bits';
@@ -7,8 +7,9 @@ import { emptyNote, noteProblems, profileOf, type Note } from './profileKit';
 import type { Attachment, Engine, EngineView, FileRef } from './engine/types';
 import { FILE_KINDS, describeFile } from '../../../src/file-format';
 import { TxStage } from './Since';
-import { Stamp, keepFile, keptFile, keptKey, onKept, stampsOn } from './Stamp';
+import { MidName, Stamp, keepFile, keptFile, keptKey, onKept, stampsOn } from './Stamp';
 import { Arrow } from '../components/Brand';
+import { useChainView } from '../lib/chain';
 
 // Where a match leads: the two of you, side by side, and the notes you wrote each other.
 // Notes go on chain encrypted with a key only this pair can work out, so this page is the
@@ -16,6 +17,21 @@ import { Arrow } from '../components/Brand';
 // uploaded only when the note is sent, and opened (fetched, checked, decrypted) on this device.
 
 const blank = (n?: Note) => !n || (!n.text.trim() && !n.contact.trim());
+
+/** A handle that may wrap only after its dots, dashes and underscores, never in the middle of a word. */
+export function Breakable({ handle }: { handle: string }) {
+  const parts = handle.split(/(?<=[._-])/);
+  return (
+    <>
+      {parts.map((x, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {x}
+        </Fragment>
+      ))}
+    </>
+  );
+}
 
 export function introText(me: string, them: string, room: string, note?: Note): string {
   const say = note?.text.trim();
@@ -44,6 +60,7 @@ export function PairView({
   const pair = (view.pairs ?? []).find((p) => p.handle === them);
   const isMatch = view.matches.includes(them);
   const isLive = view.mode === 'live';
+  const chain = useChainView().on;
 
   const [notes, setNotes] = useState<{ mine?: Note; theirs?: Note } | null>(null);
   const [draft, setDraft] = useState<Note | undefined>(() => engine?.draftNote(them));
@@ -254,14 +271,16 @@ export function PairView({
           <HalfGlyph state="mutual" /> It’s mutual · only you two see this
         </span>
         <h1 className="pair-title">
-          <span data-seal>@{view.me}</span>
+          <span data-seal>
+            @<Breakable handle={view.me} />
+          </span>
           <span className="pair-join" aria-hidden>
             <i />
             <b />
             <i />
           </span>
           <span data-seal className="is-them">
-            @{them}
+            @<Breakable handle={them} />
           </span>
         </h1>
       </header>
@@ -270,10 +289,16 @@ export function PairView({
         <motion.section className="card pair-convo" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE_OUT, delay: 0.02 }}>
           <div className="pair-convo-t">
             <span className="label">{chatLast ? 'Your conversation' : 'Start the conversation'}</span>
-            <p className="pair-convo-p">
-              {chatLast
-                ? `${chatLast.from === 'me' ? 'You' : `@${them}`}: ${chatLast.text.replace(/\s+/g, ' ').trim() || 'Sent a file'}`
-                : `Write to @${them} here. Encrypted end to end, off chain, no fee.`}
+            <p className={`pair-convo-p${chatLast ? ' is-last' : ''}`}>
+              {chatLast ? (
+                <span data-seal>
+                  {chatLast.from === 'me' ? 'You' : `@${them}`}: {chatLast.text.replace(/\s+/g, ' ').trim() || 'Sent a file'}
+                </span>
+              ) : (
+                <>
+                  Write to <span data-seal>@{them}</span> here. Encrypted end to end, off chain, no fee.
+                </>
+              )}
             </p>
           </div>
           <div className="pair-convo-r">
@@ -284,7 +309,9 @@ export function PairView({
               </span>
             )}
             <button className="btn solid sm" onClick={onConversation}>
-              {chatLast ? 'Open conversation' : `Write to @${them}`} <Arrow />
+              {/* Chain view: a button can't carry a hatched name well, so it stops naming who this is to. */}
+              {chatLast ? 'Open conversation' : chain ? 'Write a message' : `Write to @${them}`}{' '}
+              <Arrow />
             </button>
           </div>
         </motion.section>
@@ -304,7 +331,11 @@ export function PairView({
               </p>
             ) : theirs ? (
               <motion.div key="t" className="pair-theirs" initial={{ opacity: 0, clipPath: 'inset(0 0 100% 0)' }} animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0)' }} transition={{ duration: 0.5, ease: EASE_OUT }}>
-                {theirs.text.trim() && <blockquote className="pair-quote">{theirs.text}</blockquote>}
+                {theirs.text.trim() && (
+                  <blockquote className="pair-quote" data-seal>
+                    {theirs.text}
+                  </blockquote>
+                )}
                 {theirs.contact.trim() && (
                   <div className="pair-contact">
                     <span className="label">Reach them</span>
@@ -338,7 +369,9 @@ export function PairView({
         <motion.section className="card pair-intro" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE_OUT, delay: 0.16 }}>
           <div className="pair-intro-t">
             <span className="label">Say hello</span>
-            <p className="pair-intro-p">{intro}</p>
+            <p className="pair-intro-p" data-seal>
+              {intro}
+            </p>
           </div>
           <button className="btn solid sm" onClick={copyIntro}>
             {copied ? 'Copied' : 'Copy intro'}
@@ -359,10 +392,17 @@ function Quote({ note, empty, hasFile = false }: { note?: Note; empty: string; h
   if (blank(note)) return hasFile ? null : <p className="pair-wait">{empty}</p>;
   return (
     <div className="pair-mine">
-      {note!.text.trim() && <blockquote className="pair-quote">{note!.text}</blockquote>}
+      {note!.text.trim() && (
+        <blockquote className="pair-quote" data-seal>
+          {note!.text}
+        </blockquote>
+      )}
       {note!.contact.trim() && (
         <p className="pair-reach">
-          <span className="label">Reach me</span> <span className="mono">{note!.contact}</span>
+          <span className="label">Reach me</span>{' '}
+          <span className="mono" data-seal>
+            {note!.contact}
+          </span>
         </p>
       )}
     </div>
@@ -483,10 +523,10 @@ export function SealedFile({
         <span className="att-main">
           <FileBadge kind={file.kind} />
           <span className="att-t">
-            <b className="att-name" title={shown}>
-              {shown}
-            </b>
-            <span className="att-meta mono">{describeFile(file)}</span>
+            <MidName name={shown} className="att-name" />
+            <span className="att-meta mono" data-seal>
+              {describeFile(file)}
+            </span>
           </span>
         </span>
         <span className="att-acts">

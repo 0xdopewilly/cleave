@@ -16,11 +16,54 @@ const LINKS: Link[] = [
 ];
 
 export function scrollToHash(hash: string) {
-  const el = document.querySelector(hash);
+  let el: Element | null = null;
+  try {
+    el = document.querySelector(hash);
+  } catch {
+    return; // not a valid selector, so not one of our anchors
+  }
   if (!el) return;
-  const lenis = (window as unknown as { __lenis?: { scrollTo: (t: Element, o?: object) => void } }).__lenis;
-  if (lenis) lenis.scrollTo(el, { offset: -88, duration: 1.3 });
-  else window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 88, behavior: 'smooth' });
+  // The target says how much room it needs above it (its scroll-margin-top: the docs' headings clear the sticky bar
+  // on phones); anything without one clears the nav pill.
+  const offset = parseFloat(getComputedStyle(el).scrollMarginTop) || 88;
+  const lenis = (window as unknown as { __lenis?: { scrollTo: (t: Element, o?: object) => void; resize: () => void } }).__lenis;
+  // Lenis caps a scroll at the page height it last measured; on a fresh load the page is still growing, so measure now.
+  lenis?.resize();
+  if (lenis) lenis.scrollTo(el, { offset: -offset, duration: 1.3 });
+  else glide(el, offset);
+}
+
+/**
+ * Native smooth scroll to `el`, re-aimed if it stops short. Motion restores the scroll position after it measures an
+ * element that comes into view mid-glide (window.scrollTo(0, y)), which cancels a native smooth scroll part way; and a
+ * section above can still grow on a fresh load. So when the page comes to rest away from the target, glide again,
+ * a few times at most, and never after the reader scrolls themselves.
+ */
+function glide(el: Element, offset: number) {
+  const target = () => Math.min(el.getBoundingClientRect().top + window.scrollY - offset, document.documentElement.scrollHeight - window.innerHeight);
+  let user = false;
+  const mark = () => (user = true);
+  const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+  events.forEach((e) => window.addEventListener(e, mark, { passive: true, once: true }));
+  const done = () => events.forEach((e) => window.removeEventListener(e, mark));
+  let tries = 3;
+  let last = -1;
+  let still = 0;
+  const started = performance.now();
+  window.scrollTo({ top: target(), behavior: 'smooth' });
+  const watch = () => {
+    if (user || performance.now() - started > 4000) return done();
+    const y = window.scrollY;
+    still = Math.abs(y - last) < 0.5 ? still + 1 : 0;
+    last = y;
+    if (still >= 8) {
+      if (Math.abs(target() - y) <= 4 || tries-- <= 0) return done();
+      still = 0;
+      window.scrollTo({ top: target(), behavior: 'smooth' });
+    }
+    requestAnimationFrame(watch);
+  };
+  requestAnimationFrame(watch);
 }
 
 /** Follow a site link: hashes scroll on the landing page, routes go through the router. */
@@ -68,8 +111,22 @@ export function Nav() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
+  const [tucked, setTucked] = useState(false);
 
-  useMotionValueEvent(scrollY, 'change', (y) => setScrolled(y > 24));
+  useMotionValueEvent(scrollY, 'change', (y) => {
+    setScrolled(y > 24);
+    // In the docs on a phone, the pill and the docs bar would take a fifth of the screen. Reading down, the pill
+    // slides away and the bar moves up (docs.css); any scroll back up brings it back.
+    if (!path.startsWith('/docs') || window.innerWidth > 900 || y < 120) return setTucked(false);
+    const prev = scrollY.getPrevious() ?? y;
+    if (y > prev + 4) setTucked(true);
+    else if (y < prev - 4) setTucked(false);
+  });
+  useEffect(() => setTucked(false), [path]);
+  useEffect(() => {
+    document.documentElement.classList.toggle('nav-tucked', tucked && !open);
+    return () => document.documentElement.classList.remove('nav-tucked');
+  }, [tucked, open]);
 
   // Lock the page behind the open menu, and close it on Escape or a route change.
   useEffect(() => {
@@ -92,7 +149,7 @@ export function Nav() {
   };
 
   return (
-    <header className={`site-nav${scrolled || open ? ' is-scrolled' : ''}${open ? ' is-open' : ''}`}>
+    <header className={`site-nav${scrolled || open ? ' is-scrolled' : ''}${open ? ' is-open' : ''}${tucked && !open ? ' is-tucked' : ''}`}>
       <nav className="nav-pill" aria-label="Main">
         <a href="/" className="nav-brand" onClick={go('/')} aria-label="Cleave, home">
           <Mark />

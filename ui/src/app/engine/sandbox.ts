@@ -48,9 +48,18 @@ const WRITES: Record<CircuitName, readonly SnapPart[]> = {
 
 /** Members that exist for testing and stay out of the directory. */
 const HIDDEN = new Set(['probe']);
-/** Cast members who seal for a newcomer a few seconds after they join, if they are in the cast. Others with "Hiring" fill in. */
-const ADMIRERS = ['acme', 'quietledger'];
-const ADMIRER_DELAYS = [2600, 7800];
+/**
+ * Who seals for a newcomer: about half the cast, picked once per browser tab so the room behaves the same after
+ * "Start over". Members open to hiring always do (their teams are looking), members open to co-founding usually do,
+ * everyone else sometimes. The rest never do, so sealing for them shows the other half of the story: nothing happens.
+ */
+const ADMIRER_SHARE = 0.5;
+/** Always among the admirers, and the first to seal: the Sandbox's tip names it. */
+const FIRST_ADMIRER = 'acme';
+/** When each admirer seals, in ms after you join: quick at first so the count visibly rises, then further apart. */
+const ADMIRER_DELAYS = [2400, 5200, 8400, 12_000, 16_000, 20_500, 25_500, 31_000, 37_000, 43_500, 50_500, 58_000, 66_000, 74_500, 83_500];
+/** Where the tab's admirer seed is kept, so a reload or "Start over" in the same tab picks the same people. */
+const SALT_KEY = 'cleave-sandbox-salt';
 /** How long a cast member takes to post their note after a match with you. */
 const REPLY_MS = 3200;
 /** How long a cast member takes to answer a message: 1.5 to 3 s. */
@@ -91,6 +100,36 @@ const short = (u: Uint8Array) => M.toHex(u).slice(0, 4) + '…' + M.toHex(u).sli
 const shortHex = (x: string) => `${x.slice(0, 4)}…${x.slice(-4)}`;
 const fp = (p: JubjubPoint) => p.x.toString(16).padStart(8, '0').slice(0, 4) + '·' + p.y.toString(16).slice(-4);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Hands the main thread back for a moment: seeding the room is many transactions, and the page should stay responsive. */
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/** A number for this browser tab, kept in session storage when there is one (plain object types: this also runs under Node). */
+function tabSalt(): number {
+  const store = (globalThis as { sessionStorage?: { getItem(k: string): string | null; setItem(k: string, v: string): void } }).sessionStorage;
+  try {
+    const had = store?.getItem(SALT_KEY);
+    if (had && /^\d{1,10}$/.test(had)) return Number(had) >>> 0;
+  } catch {
+    /* storage blocked: a fresh number below */
+  }
+  const s = crypto.getRandomValues(new Uint32Array(1))[0]!;
+  try {
+    store?.setItem(SALT_KEY, String(s));
+  } catch {
+    /* storage blocked: the number lasts as long as this engine */
+  }
+  return s;
+}
+
+/** FNV-1a over `salt:text`, as a number in [0, 1). */
+function unit(salt: number, text: string): number {
+  let h = 0x811c9dc5 ^ salt;
+  for (const ch of `${salt}:${text}`) {
+    h ^= ch.codePointAt(0)!;
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0) / 0x1_0000_0000;
+}
 
 /** Fills in missing fields, so a partial profile from a form never crashes the encoder. */
 function normProfile(p: Partial<Profile> | undefined): Profile {
@@ -261,6 +300,10 @@ export class SandboxEngine implements Engine {
   private digests = new WeakMap<Uint8Array, Promise<Uint8Array>>();
   /** How long the last init() took to build and seed the room, in ms. */
   initMs = 0;
+  /** True while init() seeds the room: every transaction then yields to the page before the next. */
+  private seeding = false;
+  /** This tab's seed for who seals for a newcomer. */
+  private salt = tabSalt();
 
   constructor() {
     this.view = this.computeView();
@@ -288,6 +331,8 @@ export class SandboxEngine implements Engine {
     this.relay.close();
     this.bus = new MemoryBus();
     this.relay = new MemoryTransport({ bus: this.bus, latencyMs: 60 });
+    this.seeding = true;
+    await tick();
     this.sim = (await Sim.deploy({
       contract: new Contract<CleavePrivateState>(witnesses),
       ledger: decodeLedger,
@@ -311,6 +356,7 @@ export class SandboxEngine implements Engine {
       if (a && b) await this.leaveNoteRaw(a, b, n.note);
     }
     await this.seedChats();
+    this.seeding = false;
     this.initMs = Math.round(performance.now() - t0);
     this.ready = true;
     this.emit();
@@ -347,6 +393,7 @@ export class SandboxEngine implements Engine {
     const bits = gained(before, after);
     this.block += 1 + ((Math.random() * 3) | 0);
     this.feed = [{ id: ++this.feedId, block: this.block, circuit, bits, author }, ...this.feed].slice(0, 40);
+    if (this.seeding) await tick();
   }
 
   private async act(seat: Seat, prepared: CleavePrivateState, circuit: 'signal' | 'respond' | 'confirm') {
@@ -742,8 +789,8 @@ export class SandboxEngine implements Engine {
 
   /**
    * Your seat: a fresh key made in this tab and admitted by the room's operator with your public profile,
-   * exactly as on Preview. Then the room comes alive around you: a couple of members quietly seal for the
-   * newcomer. You see the count rise and never who, which is the whole point.
+   * exactly as on Preview. Then the room comes alive around you: over the next minute about half the members quietly
+   * seal for the newcomer. You see the count rise and never who, which is the whole point.
    */
   async join(handle: string, profile: Profile): Promise<void> {
     const h = handle.trim().replace(/^@/, '').toLowerCase();
@@ -769,7 +816,7 @@ export class SandboxEngine implements Engine {
     if (gen !== this.gen) return;
     // The room notices you. Each of these is a real seal in the contract, made with another member's key.
     this.admirers(h).forEach((a, i) =>
-      this.later(ADMIRER_DELAYS[i] ?? 9000, async () => {
+      this.later(ADMIRER_DELAYS[i] ?? ADMIRER_DELAYS[ADMIRER_DELAYS.length - 1]! + (i - ADMIRER_DELAYS.length + 1) * 9000, async () => {
         await this.signalRaw(a, h);
         // Your client syncs, so if you had already sealed for them, it records the match now.
         const from = this.seats.get(a);
@@ -779,22 +826,32 @@ export class SandboxEngine implements Engine {
     );
   }
 
-  /** Who seals for a newcomer: the preferred handles if the cast has them, then members open to hiring, then anyone with a seal left. */
+  /**
+   * Who seals for a newcomer, in the order they do: about half the cast with a seal left, fixed for this tab.
+   * Members open to hiring always, then a score per member from the tab's seed, which favours co-founders. One of the
+   * first rows after @acme is always in, so a newcomer who seals near the top of the list can find a fit.
+   */
   private admirers(newcomer: string): string[] {
     const idx = this.idx();
-    const cast = ROOM_CAST.filter((c) => c.handle !== newcomer && !HIDDEN.has(c.handle) && this.seats.has(c.handle));
-    const order = [
-      ...ADMIRERS.filter((h) => cast.some((c) => c.handle === h)),
-      ...cast.filter((c) => c.profile.openTo.includes('hire')).map((c) => c.handle),
-      ...cast.map((c) => c.handle),
-    ];
-    const out: string[] = [];
-    for (const h of order) {
-      if (out.includes(h) || this.keys.slotsLeft(idx, this.seats.get(h)!) === 0) continue;
-      out.push(h);
-      if (out.length === ADMIRER_DELAYS.length) break;
+    const cast = ROOM_CAST.filter(
+      (c) => c.handle !== newcomer && !HIDDEN.has(c.handle) && this.seats.has(c.handle) && this.keys.slotsLeft(idx, this.seats.get(c.handle)!) > 0,
+    );
+    const want = Math.round(cast.length * ADMIRER_SHARE);
+    const score = (c: (typeof cast)[number]) =>
+      unit(this.salt, c.handle) - (c.handle === FIRST_ADMIRER ? 3 : c.profile.openTo.includes('hire') ? 2 : c.profile.openTo.includes('cofound') ? 0.25 : 0);
+    const ranked = [...cast].sort((a, b) => score(a) - score(b));
+    const out = ranked.slice(0, want);
+    // The first rows the eye lands on: at least one of them (besides @acme) seals for you.
+    const top = cast.filter((c) => c.handle !== FIRST_ADMIRER).slice(0, 3);
+    if (top.length && !top.some((c) => out.includes(c)) && out.length) {
+      const swapIn = [...top].sort((a, b) => score(a) - score(b))[0]!;
+      const swapOut = [...out].reverse().find((c) => !c.profile.openTo.includes('hire'));
+      if (swapOut) out.splice(out.indexOf(swapOut), 1, swapIn);
     }
-    return out;
+    // @acme first, then the rest in an order of their own, so the count rises as the list's rows do not.
+    return out
+      .map((c) => c.handle)
+      .sort((a, b) => (a === FIRST_ADMIRER ? -1 : b === FIRST_ADMIRER ? 1 : unit(this.salt + 1, a) - unit(this.salt + 1, b)));
   }
 
   private later(ms: number, fn: () => Promise<void>) {

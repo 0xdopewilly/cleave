@@ -25,9 +25,11 @@ export function LivePanel({ engine, view, onMutual, bar = true }: { engine: Engi
   if (!live) return null;
 
   const owed = live.pending.confirm + live.pending.respond;
+  const confirming = live.confirming ?? [];
 
   const sync = async () => {
-    if (!engine?.sync) return;
+    // One check at a time: the engine joins a second call to the first, and the button says it is busy.
+    if (!engine?.sync || live.syncing) return;
     setErr('');
     try {
       const r = await engine.sync();
@@ -117,7 +119,7 @@ export function LivePanel({ engine, view, onMutual, bar = true }: { engine: Engi
   }
 
   // Without the status bar this is an action area only: nothing to do, nothing to show.
-  if (!bar && !body && !live.txInFlight && !(live.joined && owed > 0) && !err && !live.error) return null;
+  if (!bar && !body && !live.txInFlight && !(live.joined && owed > 0) && !confirming.length && !live.stale && !err && !live.error) return null;
 
   return (
     <section className={`live-panel${bar ? '' : ' no-bar'}`}>
@@ -127,7 +129,12 @@ export function LivePanel({ engine, view, onMutual, bar = true }: { engine: Engi
         <span>{live.wallet === 'connected' ? `Lace · ${short(live.address)}` : live.wallet === 'no-wallet' ? 'No wallet' : 'Lace not connected'}</span>
         <span className="dim">room {short(live.room)}</span>
         {live.joined && <span>@{live.handle}</span>}
-        {live.lastRead && <span className="dim">read {new Date(live.lastRead).toLocaleTimeString()}</span>}
+        {live.lastRead && (
+          <span className="dim" title={live.stale ? 'The last few reads of the indexer failed. This is the room as of the time shown.' : undefined}>
+            read {new Date(live.lastRead).toLocaleTimeString()}
+            {live.stale ? ' · not updating' : ''}
+          </span>
+        )}
         {live.joined && engine?.exportIdentity && (
           <button className="btn sm live-backup" onClick={() => download(`cleave-key-${live.handle ?? 'member'}.json`, engine.exportIdentity!())}>
             <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden>
@@ -157,17 +164,40 @@ export function LivePanel({ engine, view, onMutual, bar = true }: { engine: Engi
       </AnimatePresence>
 
       <AnimatePresence>
+        {confirming.length > 0 && !live.txInFlight && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            {confirming.map((c) => (
+              <p key={`${c.label}:${c.since}`} className="live-tx mono">
+                <span className="spin" /> {c.label}
+                <span className="dim"> · sent, still confirming on Midnight</span> <Since t={c.since} />
+              </p>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {live.joined && owed > 0 && !live.txInFlight && (
           <motion.div className="live-owed" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 30 }}>
             <p>
               {live.pending.confirm > 0
                 ? 'One of your seals was answered. Reveal it to record your match.'
-                : live.pending.respond === 1
-                  ? 'Someone sealed a half for you. Check it, so a match can land if it’s mutual.'
-                  : `${live.pending.respond} new seals for you. Check them, so a match can land if it’s mutual.`}
+                : // pending.respond counts the answers this key owes (one transaction per seal of yours with new envelopes to
+                  // answer), not how many people sealed for you: say what it is.
+                  live.pending.respond === 1
+                  ? 'New seals for you need an answer. Check them, so a match can land if it’s mutual.'
+                  : `New seals for you need answers: ${live.pending.respond} Lace approvals. Check them, so a match can land if it’s mutual.`}
             </p>
-            <button className="btn solid" onClick={sync}>
-              {live.pending.confirm > 0 ? 'Reveal your match' : 'Check new seals'} <Arrow />
+            <button className="btn solid" onClick={sync} disabled={!!live.syncing} aria-busy={!!live.syncing}>
+              {live.syncing ? (
+                <>
+                  <span className="spin" /> Checking…
+                </>
+              ) : (
+                <>
+                  {live.pending.confirm > 0 ? 'Reveal your match' : 'Check new seals'} <Arrow />
+                </>
+              )}
             </button>
           </motion.div>
         )}

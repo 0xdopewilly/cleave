@@ -3,7 +3,7 @@ import { MotionConfig } from 'motion/react';
 import Lenis from 'lenis';
 import { Nav } from './components/Nav';
 import { ChainViewProvider } from './lib/chain';
-import { usePath } from './lib/router';
+import { navigate, usePath } from './lib/router';
 import { isFinePointer, prefersReducedMotion } from './lib/motion';
 import Landing from './landing/Landing';
 
@@ -35,9 +35,41 @@ function useSmoothScroll() {
 /** The app's own pages, and a member's profile link (/u/<handle>), which opens in the app. */
 const isApp = (path: string) => path.startsWith('/app') || path.startsWith('/u/');
 
+/** The website's own pages: the landing page (with its #sections) and the docs. Anything else is a 404. */
+const isSite = (path: string) => path === '/' || path === '/index.html' || path.startsWith('/docs');
+
+/** A path nobody linked to: say so, and offer the two ways in. */
+function NotFound({ path }: { path: string }) {
+  useEffect(() => {
+    const before = document.title;
+    document.title = 'Page not found · Cleave';
+    return () => {
+      document.title = before;
+    };
+  }, []);
+  return (
+    <main className="not-found wrap">
+      <p className="eyebrow">404</p>
+      <h1 className="not-found-t">Nothing at this address.</h1>
+      <p className="lead">
+        <code className="mono">{path.length > 48 ? `${path.slice(0, 47)}…` : path}</code> isn’t a page on Cleave. The room and the website are one click away.
+      </p>
+      <div className="not-found-acts">
+        <a className="btn solid" href="/app" onClick={(e) => (e.preventDefault(), navigate('/app'))}>
+          Open the app
+        </a>
+        <a className="btn" href="/" onClick={(e) => (e.preventDefault(), navigate('/'))}>
+          Go to the website
+        </a>
+      </div>
+    </main>
+  );
+}
+
 function Page({ path }: { path: string }) {
   if (isApp(path)) return <AppView />;
   if (path.startsWith('/docs')) return <Docs />;
+  if (!isSite(path)) return <NotFound path={path} />;
   return <Landing />;
 }
 

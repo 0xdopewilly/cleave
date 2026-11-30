@@ -170,7 +170,8 @@ function Body({
       <ProfileCard handle={r.handle} profile={profile} fp={r.fp} you={r.isYou} mutual={r.mutual} />
 
       {(r.mutual || sealedOnly) && (
-        <p className={`psheet-status${r.mutual ? ' is-mutual' : ''}`}>
+        // Your seal and a match are this device's knowledge, not the ledger's: chain view hatches them.
+        <p className={`psheet-status${r.mutual ? ' is-mutual' : ''}`} data-seal>
           <HalfGlyph state={r.mutual ? 'mutual' : 'half'} />
           {r.mutual ? 'It’s mutual. Only the two of you can see it.' : 'You sealed a half. Only this device knows.'}
         </p>
@@ -213,7 +214,9 @@ function Body({
               </motion.div>
             ) : (
               <motion.div key="v" className="psheet-note-view" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25, ease: EASE_OUT }}>
-                <NoteView note={draft} file={draftFile} empty="No note yet. Write what you’d say if it turns out to be mutual." />
+                <div className="psheet-note-body" data-seal>
+                  <NoteView note={draft} file={draftFile} empty="No note yet. Write what you’d say if it turns out to be mutual." />
+                </div>
                 <button className="btn sm" onClick={startEdit} disabled={!engine}>
                   {hasDraft ? 'Edit note' : 'Add a note'}
                 </button>
@@ -230,7 +233,7 @@ function Body({
             Edit your profile <Arrow />
           </button>
         ) : r.mutual ? (
-          <button className="btn accent" onClick={() => onOpenPair(r.handle)}>
+          <button className="btn accent" data-seal onClick={() => onOpenPair(r.handle)}>
             Open your notes <Arrow />
           </button>
         ) : !r.youSealed && joined ? (
@@ -244,18 +247,18 @@ function Body({
           <div className="psheet-join">
             {sendHere ? (
               <SendToComputer handle={r.handle}>
-                Send <span data-seal>@{r.handle}</span> to my computer
+                Send @{r.handle} to my computer
               </SendToComputer>
             ) : (
               <button className="btn solid" onClick={() => onJoin(r.handle)}>
                 <span>
-                  Join the room to seal for <span data-seal>@{r.handle}</span>
+                  Join the room to seal for @{r.handle}
                 </span>
                 <Arrow />
               </button>
             )}
             <p className="psheet-what">
-              Sealing tells <span data-seal>@{r.handle}</span> that someone in the room would like to talk. They only find out it was you if they seal for
+              Sealing tells @{r.handle} that someone in the room would like to talk. They only find out it was you if they seal for
               you too.
             </p>
             <p className="psheet-fine">

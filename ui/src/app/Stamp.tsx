@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { MidName } from './MidName';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { EASE_OUT } from '../lib/motion';
@@ -301,6 +302,8 @@ export function Stamp({
   );
 }
 
+export { MidName };
+
 // ---------- the confirm sheet ----------
 
 type Phase = 'hash' | 'ready' | 'prove' | 'submit' | 'filed' | 'done' | 'error';
@@ -444,7 +447,7 @@ function StampSheet({
       <div className="stamp-head">
         <h3 className="sheet-title">Stamp this file on chain</h3>
         <p className="sheet-sub stamp-lead">
-          A record on Midnight that you had this exact file, for your match with <span data-seal>@{them}</span>.
+          {live ? 'A record on Midnight' : 'A record on the in-tab ledger'} that you had this exact file, for your match with <span data-seal>@{them}</span>.
         </p>
       </div>
 
@@ -468,7 +471,7 @@ function StampSheet({
       <div className="stamp-file">
         <FileBadge kind={file.kind} />
         <span className="stamp-file-t">
-          <b title={att?.name ?? name}>{att?.name ?? name ?? (whose === 'mine' ? 'Your file' : 'Attachment')}</b>
+          <MidName name={att?.name ?? name ?? (whose === 'mine' ? 'Your file' : 'Attachment')} />
           <span className="mono">
             {digest ? (
               <>

@@ -7,11 +7,14 @@
   --bg-sunken: #161618;
   --fg: #ededee;
   --fg-2: #a3a3aa;
-  --fg-3: #6c6c74;
+  /* Quiet text, at least 4.9:1 on all three backgrounds (the site's Night value). */
+  --fg-3: #85858d;
   --line: rgba(255, 255, 255, 0.08);
   --line-2: rgba(255, 255, 255, 0.14);
   --line-3: rgba(255, 255, 255, 0.28);
   --accent: #ff5a2e;
+  /* Vermilion as text. On Night the accent itself reads; Day slides get a deeper ink (below). */
+  --accent-ink: #ff5a2e;
   --accent-soft: rgba(255, 90, 46, 0.12);
 }
 
@@ -21,11 +24,14 @@
   --bg-sunken: #eaeae5;
   --fg: #0b0b0c;
   --fg-2: #4d4e53;
-  --fg-3: #8a8b90;
+  /* 4.97:1 on --bg, 5.48:1 on white. */
+  --fg-3: #68696e;
   --line: rgba(11, 11, 12, 0.09);
   --line-2: rgba(11, 11, 12, 0.16);
   --line-3: rgba(11, 11, 12, 0.32);
   --accent: #ff4a1c;
+  /* The accent is 3.4:1 on white; as text it is this, 5.25:1. Rules, rings and dots keep --accent. */
+  --accent-ink: #c9350e;
   --accent-soft: rgba(255, 74, 28, 0.1);
 }
 
@@ -49,34 +55,34 @@ html:has(.dk:not(.dk-print)) {
   inset: 0;
 }
 
+/* Desktop: the slide is laid out at the design size (Deck.tsx sets width, height and scale) and scaled to the window. */
+.dk-fit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+}
+
 .dk-slide {
   position: relative;
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: clamp(20px, 3.2vw, 52px) clamp(20px, 5vw, 84px) 88px;
+  padding: 56px 88px 64px;
   background: var(--bg);
   color: var(--fg);
   font-family: var(--sans);
-  font-size: clamp(15px, 1.18vw, 24px);
+  font-size: 19px;
   overflow: hidden;
 }
-
-/* A faint grid of hairlines behind every slide, like a product spec sheet. */
-.dk-slide::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(var(--line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--line) 1px, transparent 1px);
-  background-size: 80px 80px;
-  background-position: -1px -1px;
-  mask-image: radial-gradient(ellipse 70% 60% at 70% 40%, #000 0%, transparent 75%);
-  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 70% 40%, #000 0%, transparent 75%);
-  opacity: 0.55;
+.dk.is-fit .dk-slide {
+  padding-bottom: var(--dk-pb, 88px);
+  /* Every slide fits from 1440 x 900 up; in a smaller window a dense one may run long, and then it scrolls rather than hide a line. */
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
 .dk-top {
@@ -101,7 +107,7 @@ html:has(.dk:not(.dk-print)) {
 
 .dk-kick {
   justify-self: center;
-  font-size: 0.74rem;
+  font-size: max(var(--dk-min, 11px), 0.74rem);
   text-transform: uppercase;
   color: var(--fg-2);
   letter-spacing: 0.01em;
@@ -109,7 +115,7 @@ html:has(.dk:not(.dk-print)) {
 
 .dk-n {
   justify-self: end;
-  font-size: 0.74rem;
+  font-size: max(var(--dk-min, 11px), 0.74rem);
   color: var(--fg);
 }
 .dk-n span {
@@ -118,12 +124,15 @@ html:has(.dk:not(.dk-print)) {
 
 .dk-body {
   position: relative;
-  flex: 1;
+  /* Grows to fill the slide, never shrinks below its content: a long slide scrolls to its last line, clear of the nav. */
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: clamp(20px, 3.4vh, 40px);
+  /* Centred while it fits; if a slide ever runs long, it starts under the header instead of climbing over it. */
+  justify-content: safe center;
+  gap: 36px;
   min-height: 0;
+  padding-top: 14px;
 }
 
 .dk-hero {
@@ -183,7 +192,8 @@ html:has(.dk:not(.dk-print)) {
 .dk .label,
 .dk-slide .label {
   font-family: var(--mono);
-  font-size: 0.68em;
+  /* Never under 11 px on screen, however small the slide is drawn. */
+  font-size: max(var(--dk-min, 11px), 0.68em);
   text-transform: uppercase;
   letter-spacing: 0.01em;
   color: var(--fg-3);
@@ -199,7 +209,7 @@ html:has(.dk:not(.dk-print)) {
 
 .dk-small {
   font-size: 1.02em;
-  max-width: 72ch;
+  max-width: 88ch;
 }
 
 .dk-kicker {
@@ -274,7 +284,7 @@ html:has(.dk:not(.dk-print)) {
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
 .dk-card.is-good .label {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .dk-code {
@@ -306,14 +316,14 @@ html:has(.dk:not(.dk-print)) {
   border-radius: 18px;
 }
 .dk-steps li > span {
-  font-size: 0.74rem;
+  font-size: max(var(--dk-min, 11px), 0.74rem);
   color: var(--fg-3);
 }
 .dk-steps li:last-child {
   border-color: color-mix(in oklab, var(--accent) 50%, transparent);
 }
 .dk-steps li:last-child > span {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .dk-steps strong {
@@ -343,7 +353,7 @@ html:has(.dk:not(.dk-print)) {
 
 .dk-table th {
   font-family: var(--mono);
-  font-size: 0.72rem;
+  font-size: max(var(--dk-min, 11px), 0.72rem);
   font-weight: 400;
   text-transform: uppercase;
   letter-spacing: 0.01em;
@@ -366,11 +376,11 @@ html:has(.dk:not(.dk-print)) {
   color: var(--fg);
 }
 .dk-table td.mono {
-  font-size: 0.9rem;
+  font-size: max(var(--dk-min, 11px), 0.9rem);
 }
 
 .dk-table .is-m {
-  color: var(--accent);
+  color: var(--accent-ink);
   font-weight: 500;
 }
 
@@ -382,7 +392,7 @@ html:has(.dk:not(.dk-print)) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 0.76em;
+  font-size: max(var(--dk-min, 11px), 0.76em);
 }
 .dk-k span {
   padding: 6px 12px;
@@ -423,9 +433,19 @@ html:has(.dk:not(.dk-print)) {
 }
 
 .dk-links {
-  font-size: 0.8em;
+  font-size: max(var(--dk-min, 11px), 0.8em);
   line-height: 1.8;
   color: var(--fg-2);
+}
+.dk-links a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--line-3);
+  text-underline-offset: 0.22em;
+  transition: text-decoration-color 0.25s;
+}
+.dk-links a:hover {
+  text-decoration-color: currentColor;
 }
 
 .dk-note {
@@ -442,7 +462,7 @@ html:has(.dk:not(.dk-print)) {
 /* ---------- dense slides: a smaller heading, a tighter rhythm ---------- */
 
 .dk-slide.is-dense .dk-body {
-  gap: clamp(14px, 2.4vh, 26px);
+  gap: 18px;
 }
 
 .dk-h.is-sm {
@@ -461,11 +481,11 @@ html:has(.dk:not(.dk-print)) {
   border-color: color-mix(in oklab, var(--accent) 50%, transparent);
 }
 .dk-cell.is-new strong {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .dk-k span.is-m {
-  color: var(--accent);
+  color: var(--accent-ink);
   border-color: color-mix(in oklab, var(--accent) 50%, transparent);
 }
 .dk-k span.is-plain {
@@ -490,14 +510,14 @@ html:has(.dk:not(.dk-print)) {
 /* Proof on Preview: nine rows. */
 .dk-proof th,
 .dk-proof td {
-  padding: 8px 16px;
+  padding: 7px 16px;
   white-space: nowrap;
 }
 .dk-proof td {
   font-size: 0.92em;
 }
 .dk-proof td.mono {
-  font-size: 0.8em;
+  font-size: max(var(--dk-min, 11px), 0.8em);
 }
 .dk-proof td:first-child {
   color: var(--fg-2);
@@ -522,7 +542,7 @@ html:has(.dk:not(.dk-print)) {
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
 .dk-band .label {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .dk-band-cols {
   display: grid;
@@ -564,7 +584,7 @@ html:has(.dk:not(.dk-print)) {
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
 .dk-plans > div.is-good .label {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .dk-price {
   font-family: var(--display);
@@ -590,7 +610,7 @@ html:has(.dk:not(.dk-print)) {
 .dk-nav {
   position: fixed;
   left: 50%;
-  bottom: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 5;
   display: flex;
@@ -607,8 +627,8 @@ html:has(.dk:not(.dk-print)) {
 .dk-arrow {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   color: var(--fg);
   transition: background-color 0.25s;
@@ -620,17 +640,29 @@ html:has(.dk:not(.dk-print)) {
   opacity: 0.25;
 }
 
+/* On a Day slide the pill takes the Day palette too. */
+.dk:has(.dk-slide.is-light) .dk-nav {
+  --bg-raised: #ffffff;
+  --bg-sunken: #eaeae5;
+  --fg: #0b0b0c;
+  --fg-2: #4d4e53;
+  --fg-3: #68696e;
+  --line-2: rgba(11, 11, 12, 0.16);
+  --line-3: rgba(11, 11, 12, 0.32);
+  box-shadow: 0 12px 32px -12px rgba(11, 11, 12, 0.18);
+}
+
 .dk-dots {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 6px;
+  padding: 0 2px;
 }
 
+/* Each dot is a 24 x 32 target, side by side: the dot is small, the place to press is not. */
 .dk-dots button {
   position: relative;
-  width: 14px;
-  height: 22px;
+  width: 24px;
+  height: 32px;
   display: grid;
   place-items: center;
 }
@@ -646,16 +678,16 @@ html:has(.dk:not(.dk-print)) {
   background: var(--fg-2);
 }
 .dk-dots button.is-on {
-  width: 30px;
+  width: 36px;
 }
 .dk-dots button.is-on::before {
   display: none;
 }
 .dk-dot-on {
   position: absolute;
-  left: 3px;
-  right: 3px;
-  top: 8.5px;
+  left: 6px;
+  right: 6px;
+  top: 13.5px;
   height: 5px;
   border-radius: 3px;
   background: var(--fg);
@@ -684,60 +716,199 @@ html:has(.dk:not(.dk-print)) {
   }
 }
 
+/* ---------- compact: phones, and windows too small to scale a slide into ---------- */
+/* Deck.tsx sets .is-compact. Each slide reflows into one column and scrolls; the nav pill shows a count, not dots. */
+
+.dk.is-compact .dk-slide {
+  font-size: 14px;
+  padding: calc(18px + env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* The room under the content for the nav pill, and a fade that stays at the bottom edge while there is more to scroll:
+   it hints that the slide goes on, and keeps text from running under the pill. */
+.dk.is-compact .dk-slide::after {
+  content: '';
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex: none;
+  display: block;
+  height: calc(112px + env(safe-area-inset-bottom));
+  margin: 0 calc(-1 * max(18px, env(safe-area-inset-right))) 0 calc(-1 * max(18px, env(safe-area-inset-left)));
+  background: linear-gradient(to bottom, color-mix(in oklab, var(--bg) 0%, transparent), var(--bg) 70%);
+  pointer-events: none;
+}
+.dk.is-compact .dk-hero {
+  font-size: 3.4em;
+}
+.dk.is-compact .dk-h {
+  font-size: 2.6em;
+}
+.dk.is-compact .dk-h.is-sm {
+  font-size: 2.2em;
+}
+.dk.is-compact .dk-cover,
+.dk.is-compact .dk-cols3,
+.dk.is-compact .dk-cols2,
+.dk.is-compact .dk-grid,
+.dk.is-compact .dk-grid.is-4,
+.dk.is-compact .dk-steps,
+.dk.is-compact .dk-plans,
+.dk.is-compact .dk-band-cols {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dk.is-compact .dk-cover {
+  gap: 32px;
+}
+.dk.is-compact .dk-top {
+  grid-template-columns: 1fr auto;
+}
+.dk.is-compact .dk-kick {
+  display: none;
+}
+.dk.is-compact .dk-body {
+  justify-content: flex-start;
+  padding-top: 24px;
+}
+.dk.is-compact .dk-disc {
+  width: min(70%, 260px);
+}
+.dk.is-compact .dk-table {
+  font-size: 0.92em;
+}
+.dk.is-compact .dk-table td,
+.dk.is-compact .dk-table th {
+  padding: 10px 12px;
+}
+.dk.is-compact .dk-proof td,
+.dk.is-compact .dk-proof th {
+  white-space: normal;
+}
+.dk.is-compact .dk-proof td.mono {
+  white-space: nowrap;
+}
+.dk.is-compact .dk-why {
+  table-layout: auto;
+}
+
+/* Up to 820 px wide, a table becomes a stack of cards: one per row, each value under its column's name.
+   Nothing scrolls sideways, so a swipe always means the next slide. */
 @media (max-width: 820px) {
-  .dk-slide {
-    font-size: 14px;
+  .dk.is-compact .dk-table,
+  .dk.is-compact .dk-table tbody,
+  .dk.is-compact .dk-table tr,
+  .dk.is-compact .dk-table td {
+    display: block;
   }
-  .dk-hero {
-    font-size: 3.4em;
+  .dk.is-compact .dk-table {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
   }
-  .dk-h {
-    font-size: 2.6em;
-  }
-  .dk-cover,
-  .dk-cols3,
-  .dk-cols2,
-  .dk-grid,
-  .dk-grid.is-4,
-  .dk-steps,
-  .dk-plans,
-  .dk-band-cols {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .dk-h.is-sm {
-    font-size: 2.2em;
-  }
-  .dk-why {
-    table-layout: auto;
-  }
-  .dk-why td {
-    white-space: normal;
-    min-width: 200px;
-  }
-  .dk-top {
-    grid-template-columns: 1fr auto;
-  }
-  .dk-kick {
+  .dk.is-compact .dk-table thead,
+  .dk.is-compact .dk-table colgroup {
     display: none;
   }
-  .dk-slide {
-    overflow-y: auto;
+  .dk.is-compact .dk-table tbody {
+    display: grid;
+    gap: 10px;
   }
-  .dk-body {
-    justify-content: flex-start;
-    padding-top: 24px;
+  .dk.is-compact .dk-table tr {
+    display: flex;
+    flex-direction: column;
+    padding: 12px 14px;
+    background: var(--bg-raised);
+    border: 1px solid var(--line);
+    border-radius: 14px;
   }
-  .dk-disc {
-    width: min(70%, 260px);
+  .dk.is-compact .dk-table tr.is-public {
+    background: var(--bg-sunken);
   }
-  .dk-table {
+  .dk.is-compact .dk-table td,
+  .dk.is-compact .dk-why tr.is-public td {
+    display: grid;
+    grid-template-columns: 6.6rem minmax(0, 1fr);
+    gap: 12px;
+    padding: 5px 0;
+    border: 0;
+    background: none;
+    white-space: normal;
+    min-width: 0;
+    width: auto;
+  }
+  .dk.is-compact .dk-table td::before {
+    content: attr(data-label);
+    font-family: var(--mono);
+    font-size: max(11px, 0.78em);
+    line-height: 1.9;
+    text-transform: uppercase;
+    letter-spacing: 0.01em;
+    color: var(--fg-3);
+  }
+  /* The row's subject (a cell with no column name) heads the card. */
+  .dk.is-compact .dk-table td:not([data-label]) {
+    order: -1;
     display: block;
-    overflow-x: auto;
+    padding: 0 0 9px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--line);
+    font-weight: 500;
+    color: var(--fg);
+  }
+  .dk.is-compact .dk-table td:not([data-label])::before {
+    content: none;
+  }
+  .dk.is-compact .dk-table td.mono {
     font-size: 0.92em;
   }
-  .dk-table td,
-  .dk-table th {
-    white-space: nowrap;
-    padding: 12px 14px;
+  /* The proof rows are short values: two to a line, each under its name. */
+  .dk.is-compact .dk-proof tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
   }
+  .dk.is-compact .dk-proof td:not([data-label]) {
+    grid-column: 1 / -1;
+  }
+  .dk.is-compact .dk-proof td[data-label] {
+    display: block;
+    padding: 4px 0;
+  }
+  .dk.is-compact .dk-proof td[data-label]::before {
+    display: block;
+    line-height: 1.6;
+  }
+}
+
+/* Phones on their side: wide and short. The grids get their columns back, and the slide scrolls. */
+@media (min-width: 640px) {
+  .dk.is-compact .dk-cols3,
+  .dk.is-compact .dk-steps,
+  .dk.is-compact .dk-band-cols {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dk.is-compact .dk-cols2,
+  .dk.is-compact .dk-grid,
+  .dk.is-compact .dk-grid.is-4,
+  .dk.is-compact .dk-plans {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dk.is-compact .dk-cover {
+    grid-template-columns: 1.2fr 1fr;
+  }
+}
+
+.dk.is-compact .dk-nav {
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+.dk-count {
+  min-width: 64px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--fg);
+}
+.dk-count span {
+  color: var(--fg-3);
 }

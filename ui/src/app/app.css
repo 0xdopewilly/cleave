@@ -2658,6 +2658,21 @@ a.pf-link:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A file name cut in the middle (MidName in Stamp.tsx): the start gives way, the end and extension stay. */
+.mid-name {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.mid-name .mid-a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mid-name .mid-b {
+  flex: none;
+}
 .att-meta {
   font-size: 0.72rem;
   color: var(--fg-3);

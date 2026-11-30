@@ -10,6 +10,7 @@
   --hl-com: var(--fg-3);
   --side-top: 96px;
   min-height: 100vh;
+  min-height: 100dvh;
   padding: 104px 0 120px;
 }
 :root[data-theme='dark'] .docs-search,
@@ -41,6 +42,7 @@ html.docs-lock {
   position: sticky;
   top: var(--side-top);
   max-height: calc(100vh - var(--side-top) - 16px);
+  max-height: calc(100dvh - var(--side-top) - 16px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px 6px 40px 0;
@@ -346,7 +348,7 @@ html.docs-lock {
   align-items: center;
   justify-content: center;
   min-width: 76px;
-  height: 28px;
+  height: 32px;
   padding: 0 10px;
   overflow: hidden;
   border-radius: 8px;
@@ -368,6 +370,10 @@ html.docs-lock {
   gap: 6px;
 }
 
+.doc-pre:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: -2px;
+}
 .doc-pre {
   margin: 0;
   padding: 16px 18px 18px;
@@ -472,7 +478,7 @@ html.docs-lock {
 }
 .doc-table {
   width: 100%;
-  min-width: 540px;
+  min-width: var(--min-w, 540px);
   border-collapse: collapse;
   font-size: 0.93rem;
   line-height: 1.5;
@@ -753,6 +759,7 @@ html.docs-lock {
   position: sticky;
   top: calc(var(--side-top) + 8px);
   max-height: calc(100vh - var(--side-top) - 24px);
+  max-height: calc(100dvh - var(--side-top) - 24px);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -816,6 +823,8 @@ html.docs-lock {
   width: 100%;
   max-width: 600px;
   max-height: 70vh;
+  /* dvh follows the browser bars that slide in and out on phones; 70vh can run under them. */
+  max-height: 70dvh;
   display: flex;
   flex-direction: column;
   background: var(--bg-raised);
@@ -938,9 +947,16 @@ html.docs-lock {
     padding-top: 22px;
   }
 
+  /* Headings land below the nav pill and the sticky docs bar, not under them. */
+  .doc-h2,
+  .doc-h3 {
+    scroll-margin-top: 144px;
+  }
+
   .docs-bar {
     position: sticky;
-    top: 76px;
+    top: calc(76px + env(safe-area-inset-top));
+    transition: transform 0.45s var(--ease-out);
     z-index: 30;
     display: flex;
     align-items: center;
@@ -998,9 +1014,16 @@ html.docs-lock {
     z-index: 28;
     background: color-mix(in oklab, var(--bg-inverse) 20%, transparent);
   }
+  /* Reading down a page, the site's nav pill slides away (Nav.tsx) and the docs bar moves up into its place. */
+  html.nav-tucked .docs-bar {
+    transform: translateY(-66px);
+  }
+  html.nav-tucked .docs-sheet {
+    top: calc(68px + env(safe-area-inset-top));
+  }
   .docs-sheet {
     position: fixed;
-    top: 134px;
+    top: calc(134px + env(safe-area-inset-top));
     left: max(10px, calc(var(--gutter) - 14px));
     right: max(10px, calc(var(--gutter) - 14px));
     z-index: 29;
@@ -1058,7 +1081,69 @@ html.docs-lock {
   .docs-search-foot {
     display: none;
   }
-  .doc-table td:not(.mono) {
-    min-width: 28ch;
+
+  /* Tables become a stack of cards, one per row, each value under its column's name: no sideways scrolling. */
+  .doc-table-wrap {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .doc-table,
+  .doc-table tbody,
+  .doc-table tr,
+  .doc-table td {
+    display: block;
+    min-width: 0;
+  }
+  .doc-table thead {
+    display: none;
+  }
+  .doc-table tbody {
+    display: grid;
+    gap: 10px;
+  }
+  .doc-table tr {
+    padding: 12px 14px;
+    background: var(--bg-raised);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  .doc-table td,
+  .doc-table td.mono {
+    padding: 4px 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .doc-table td:first-child {
+    padding: 0 0 9px;
+    margin-bottom: 5px;
+    border-bottom: 1px solid var(--line);
+  }
+  .doc-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 1px;
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    font-weight: 450;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    color: var(--fg-3);
+  }
+}
+
+/* Targets a finger can hit: at least 44 px where the pointer is coarse. */
+@media (pointer: coarse) {
+  .docs-search-btn.is-compact {
+    width: 44px;
+    height: 44px;
+  }
+  .docs-bar-menu {
+    height: 44px;
+  }
+  .doc-copy {
+    height: 40px;
   }
 }

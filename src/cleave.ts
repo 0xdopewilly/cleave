@@ -3,8 +3,9 @@
 // exported pure circuits, so off-chain values match the circuit exactly.
 // SPDX-License-Identifier: Apache-2.0
 //
-// Browser-safe: it uses Web Crypto and nothing from node:*.
+// Browser-safe: it uses Web Crypto, @noble/hashes and nothing from node:*.
 import type { JubjubPoint } from '@midnight-ntwrk/compact-runtime';
+import { sha512 } from '@noble/hashes/sha2.js';
 import { pureCircuits, type Ledger } from '../contract/index.js';
 import type { CleavePrivateState, OutgoingSignal } from '../contract/witnesses.js';
 
@@ -137,21 +138,70 @@ const requireKey = (ps: CleavePrivateState): bigint => {
   return ps.secretKey;
 };
 
+const be32 = (x: bigint): Uint8Array => {
+  const out = new Uint8Array(32);
+  for (let i = 31, v = x; i >= 0; i--, v >>= 8n) out[i] = Number(v & 0xffn);
+  return out;
+};
+const EPH_DOMAIN = new TextEncoder().encode('cleave:eph:v1');
+
+/**
+ * The one-time key for this member's seal for `target`:
+ * SHA-512("cleave:eph:v1" ‖ sk ‖ target.x ‖ target.y ‖ counter) mod the Jubjub order (each value as 32 big-endian
+ * bytes, the counter as one byte), with the counter raised in the (2^-251) case that gives 0, which the contract refuses.
+ *
+ * Why derived and not random: confirm needs e, and a random e lived only in the browser that sealed. A tab closed
+ * while the seal was in flight, two tabs overwriting each other's storage, or an old backup restored lost it for
+ * good, and with it the pair's match (the pair nullifier stops the seal being redone). Derived, e can always be
+ * rebuilt from the member key alone (recoverOutgoing).
+ *
+ * Privacy is unchanged. e stays a witness and never reaches the ledger. Without sk, e is a PRF output: E = e·G and
+ * the inbox tag H(1, e·pkT) are as pseudorandom to everyone else, the target included, as with a random e. The only
+ * thing determinism adds is that the same (sk, target) always gives the same E, and the contract already allows one
+ * seal per (sk, target) (the pair nullifier H(4, sk, target), also a deterministic function of the same two values),
+ * so no second envelope can ever repeat or link to the first. A key reused in another room links through its public
+ * key and pair nullifiers already; E adds nothing to that.
+ */
+export function derivedEphemeral(sk: bigint, target: JubjubPoint): bigint {
+  const msg = new Uint8Array(EPH_DOMAIN.length + 3 * 32 + 1);
+  msg.set(EPH_DOMAIN, 0);
+  msg.set(be32(sk), EPH_DOMAIN.length);
+  msg.set(be32(target.x), EPH_DOMAIN.length + 32);
+  msg.set(be32(target.y), EPH_DOMAIN.length + 64);
+  for (let counter = 0; counter < 256; counter++) {
+    msg[msg.length - 1] = counter;
+    let x = 0n;
+    for (const v of sha512(msg)) x = (x << 8n) | BigInt(v);
+    const e = x % JUBJUB_ORDER;
+    if (e !== 0n) return e;
+  }
+  throw new Error('No usable one-time key'); // unreachable: 256 hashes in a row reducing to 0
+}
+
+/** Whether the envelope for one-time key `e` addressed to `target` is in the inbox. */
+export function envelopeOnLedger(ledger: Ledger, e: bigint, target: JubjubPoint): boolean {
+  if (e === 0n) return false;
+  const tag = pureCircuits.inboxTag(pureCircuits.dh(target, e));
+  if (!ledger.inbox.member(tag)) return false;
+  return samePoint(ledger.inbox.lookup(tag), publicKey(e));
+}
+
 /**
  * Private state for `signal()` to `target`. It answers up to INCOMING inbox
  * entries in the same transaction. The returned state already records the
- * outgoing signal; if the call fails, keep the previous state.
+ * outgoing signal; if the call fails, keep the previous state. The one-time key
+ * is derivedEphemeral(sk, target), so the record can always be rebuilt.
  */
 export function prepareSignal(ps: CleavePrivateState, ledger: Ledger, target: JubjubPoint): CleavePrivateState {
   const sk = requireKey(ps);
   const slot = nextFreeSlot(ledger, sk);
   if (slot === undefined) throw new Error('No signal slots left');
-  const ephemeral = randomScalar();
+  const ephemeral = derivedEphemeral(sk, target);
   const incoming = padIncoming(unanswered(ledger, sk, target).slice(0, INCOMING));
   return {
     ...ps,
     call: { target, ephemeral, slot, incoming },
-    outgoing: [...ps.outgoing, { target, ephemeral, slot }],
+    outgoing: [...ps.outgoing.filter((o) => !samePoint(o.target, target)), { target, ephemeral, slot }],
   };
 }
 
@@ -173,19 +223,85 @@ export function prepareNote(ps: CleavePrivateState, target: JubjubPoint): Cleave
   return { ...ps, call: { target, ephemeral: 1n, slot: 0, incoming: padIncoming([]) } };
 }
 
+/** Options for recoverOutgoing and pendingActions. Engines with caches pass them; the defaults read the ledger. */
+export interface RecoverOptions {
+  /** The room's member keys (defaults to the ledger's directory). This member's own key is skipped. */
+  members?: readonly JubjubPoint[];
+  /** Whether this key sealed for `target` (defaults to alreadySignalled). */
+  sealed?: (target: JubjubPoint) => boolean;
+  /** How many of this key's SLOTS are spent (defaults to counting slot nullifiers). */
+  slotsUsed?: number;
+}
+
+/**
+ * Seals this key made that its private state has no record of: every member whose pair nullifier H(4, sk, pk) is
+ * spent although `ps.outgoing` has no entry for them (a tab closed while the seal was in flight, storage overwritten
+ * by another tab, an old backup restored).
+ *
+ * - `recovered`: the seal used derivedEphemeral(sk, pk) and its envelope is in the inbox, so the full record is
+ *   rebuilt and confirm works as if nothing was lost. Keep these in the private state.
+ * - `lost`: an older seal whose random one-time key is gone. It can never be confirmed from this side, but
+ *   respond needs no one-time key, so this key can still answer their envelopes and THEIR client records the match.
+ *
+ * Cheap when nothing is missing: it compares how many slots are spent with how many landed seals are on record,
+ * and scans the directory only if the counts differ. A rebuilt slot is a best guess (respond and confirm never read it).
+ */
+export function recoverOutgoing(
+  ledger: Ledger,
+  ps: CleavePrivateState,
+  opts: RecoverOptions = {},
+): { recovered: OutgoingSignal[]; lost: OutgoingSignal[] } {
+  const sk = requireKey(ps);
+  const sealed = opts.sealed ?? ((t: JubjubPoint) => alreadySignalled(ledger, sk, t));
+  const known = new Set<string>();
+  for (const o of ps.outgoing) if (!known.has(pointKey(o.target)) && sealed(o.target)) known.add(pointKey(o.target));
+  const used = opts.slotsUsed ?? SLOTS - slotsLeft(ledger, sk);
+  if (used <= known.size) return { recovered: [], lost: [] };
+  const me = publicKey(sk);
+  const members = opts.members ?? directory(ledger).map((d) => d.publicKey);
+  // Slots on record, so a rebuilt entry gets one that was spent and isn't claimed (only a label: no circuit reads it).
+  const claimed = new Set(ps.outgoing.filter((o) => known.has(pointKey(o.target))).map((o) => o.slot));
+  const free: number[] = [];
+  for (let i = 0; i < SLOTS; i++) if (!claimed.has(i) && ledger.spent.member(pureCircuits.slotNullifier(sk, BigInt(i)))) free.push(i);
+  const recovered: OutgoingSignal[] = [];
+  const lost: OutgoingSignal[] = [];
+  for (const pk of members) {
+    if (samePoint(pk, me) || known.has(pointKey(pk)) || !sealed(pk)) continue;
+    known.add(pointKey(pk));
+    const slot = free.shift() ?? 0;
+    const e = derivedEphemeral(sk, pk);
+    if (envelopeOnLedger(ledger, e, pk)) recovered.push({ target: pk, ephemeral: e, slot });
+    else lost.push({ target: pk, ephemeral: 0n, slot });
+    if (known.size >= used) break;
+  }
+  return { recovered, lost };
+}
+
+/** One transaction a member's client owes. `lost`: a seal whose one-time key is gone (see recoverOutgoing); never confirm it. */
+export type PendingAction =
+  | { kind: 'confirm'; sig: OutgoingSignal }
+  | { kind: 'respond'; sig: OutgoingSignal; count: number; lost?: true };
+
 /**
  * What this member's client should do next: confirm any answered signal, and
  * answer new inbox entries for each target it has signalled. A client runs
  * this on every sync, so a match lands no matter who signalled first.
+ *
+ * Seals on record that never landed (in flight, or failed) are skipped: respond
+ * and confirm both require the pair nullifier. Seals that landed without a record
+ * are recovered (recoverOutgoing): rebuilt ones act as usual, and lost ones still
+ * get their answers, so the other side's client can record the match.
  */
-export function pendingActions(
-  ledger: Ledger,
-  ps: CleavePrivateState,
-): ({ kind: 'confirm'; sig: OutgoingSignal } | { kind: 'respond'; sig: OutgoingSignal; count: number })[] {
+export function pendingActions(ledger: Ledger, ps: CleavePrivateState, opts: RecoverOptions = {}): PendingAction[] {
   const sk = requireKey(ps);
-  const out: ({ kind: 'confirm'; sig: OutgoingSignal } | { kind: 'respond'; sig: OutgoingSignal; count: number })[] =
-    [];
-  for (const sig of ps.outgoing) {
+  const sealed = opts.sealed ?? ((t: JubjubPoint) => alreadySignalled(ledger, sk, t));
+  const { recovered, lost } = recoverOutgoing(ledger, ps, { ...opts, sealed });
+  const out: PendingAction[] = [];
+  const done = new Set<string>();
+  for (const sig of [...ps.outgoing, ...recovered]) {
+    const k = pointKey(sig.target);
+    if (done.has(k) || !sealed(sig.target)) continue;
+    done.add(k);
     if (isMatched(ledger, sk, sig.target)) continue;
     if (canConfirm(ledger, sk, sig)) {
       out.push({ kind: 'confirm', sig });
@@ -193,6 +309,11 @@ export function pendingActions(
     }
     const n = unanswered(ledger, sk, sig.target).length;
     if (n > 0) out.push({ kind: 'respond', sig, count: n });
+  }
+  for (const sig of lost) {
+    if (isMatched(ledger, sk, sig.target)) continue;
+    const n = unanswered(ledger, sk, sig.target).length;
+    if (n > 0) out.push({ kind: 'respond', sig, count: n, lost: true });
   }
   return out;
 }

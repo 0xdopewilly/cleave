@@ -52,9 +52,31 @@ export interface FeedItem {
   bits: { label: string; hex: string }[];
   /** Whether this device authored it (known locally, never published). */
   mine: boolean;
+  /** Live: a move from before this page opened, listed by the indexer (circuit, block and hash only). Show it as history. */
+  history?: boolean;
+  /** Live: the transaction's hash (hex), when the indexer listed it. */
+  tx?: string;
+  /** Live: the block's time, ms since the epoch, when known. */
+  at?: number;
 }
 
 export type SealStage = 'prove' | 'submit' | 'filed' | 'sync';
+
+/**
+ * What seal() resolves with. It resolves once the seal itself is on chain (or sent and still confirming), and throws
+ * only when the seal did not happen. Show "Sealed." whenever it resolves; `followUp`, if present, is one more sentence
+ * to show under it (answers still to send, or still confirming). Sandbox returns only `mutualWith`.
+ */
+export interface SealResult {
+  /** The seal made a match (both sides sealed and the match is recorded): reveal it. */
+  mutualWith?: string;
+  /** Live: the seal landed or was sent. Always true when Live resolves. */
+  sealed?: boolean;
+  /** Live: sent, but not seen on the ledger yet after the wait. The page picks it up when it lands. */
+  pending?: boolean;
+  /** Live: a sentence to show under "Sealed.", e.g. "2 answers still to send. Press “Check new seals” when you’re ready." */
+  followUp?: string;
+}
 
 /** Where one member's stamp of a file landed, as far as this device knows. Both fields are absent until it learns them. */
 export interface StampMark {
@@ -97,6 +119,12 @@ export interface LiveStatus {
   txSince?: number;
   /** When the ledger was last read (ms since epoch). */
   lastRead?: number;
+  /** The last few reads failed in a row: what is on screen is from `lastRead` and isn't updating. */
+  stale?: boolean;
+  /** sync() is running (respond/confirm transactions owed). A second call joins it. */
+  syncing?: boolean;
+  /** Transactions sent that the indexer hasn't shown yet after the wait. Each disappears when it lands (or after an hour). */
+  confirming?: { label: string; since: number }[];
 }
 
 /** One message in a pair's conversation, as this device sees it. Only the two members can read it. */
@@ -179,7 +207,8 @@ export interface Engine {
   pause?(): void;
   resume?(): void;
   actAs(handle: string): void;
-  seal(target: string, onStage?: (s: SealStage) => void): Promise<{ mutualWith?: string }>;
+  /** Seals a half for `target`. Resolves once the seal is made (see SealResult: a follow-up that failed doesn't make it throw). */
+  seal(target: string, onStage?: (s: SealStage) => void): Promise<SealResult>;
   reset(): Promise<void>;
   /** Live only: connect Lace. Call it straight from a click handler: the wallet popup needs the user gesture. */
   connect?(): Promise<void>;
@@ -205,7 +234,7 @@ export interface Engine {
   notes(handle: string): Promise<{ mine?: Note; theirs?: Note }>;
   /** After a match: fetch and open the attachment on `whose` note for the pair. Decrypted on this device; the ref in the note is checked first. */
   openAttachment(handle: string, whose: 'mine' | 'theirs'): Promise<Attachment>;
-  /** Live only: run the respond/confirm transactions this device owes (one Lace approval each). */
+  /** Live only: run the respond/confirm transactions this device owes (one Lace approval each). One run at a time: a call while one runs gets the same promise (live.syncing is true meanwhile). */
   sync?(): Promise<{ mutualWith?: string }>;
   /** Live only: a JSON backup of this browser's member key and outgoing signals. Losing it loses the ability to confirm. */
   exportIdentity?(): string;

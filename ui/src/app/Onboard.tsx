@@ -12,7 +12,8 @@ import { RestoreKey } from './SeatKey';
 import { RoomInfo } from './RoomInfo';
 import { SendToComputer } from './ShareProfile';
 import { touchFirst } from '../lib/media';
-import { emptyProfile, HANDLE, type Profile } from './profileKit';
+import { emptyProfile, HANDLE, isHidden, type Profile } from './profileKit';
+import { detectWallet, waitForWallet } from './engine/wallet-detect';
 import { ROOM_NAME, ROOM_NUMBER } from '../../../src/room-public';
 
 // The front door. One decision (try it here, or go live), a handle, a short public profile, one button.
@@ -116,6 +117,23 @@ function readLastProfile(): Profile {
   }
 }
 
+/**
+ * Lace, as this page can see it before the live engine reports: found at once if it is injected already, otherwise
+ * "checking" while Lace has a moment to inject itself after the page loads, then found or not. Never "found" on a guess.
+ */
+function useLaceProbe(active: boolean): 'checking' | 'found' | 'none' {
+  const [st, setSt] = useState<'checking' | 'found' | 'none'>(() => (detectWallet() ? 'found' : 'checking'));
+  useEffect(() => {
+    if (!active || st !== 'checking') return;
+    let alive = true;
+    void waitForWallet(3000).then((found) => alive && setSt(found ? 'found' : 'none'));
+    return () => {
+      alive = false;
+    };
+  }, [active, st]);
+  return st;
+}
+
 const clean = (p: Profile): Profile => ({ headline: p.headline.trim(), about: p.about.trim(), link: p.link.trim(), openTo: p.openTo });
 
 /** The handle you picked, with a way back to change it. */
@@ -145,7 +163,8 @@ function HandleField({ value, onChange, taken, autoFocus }: { value: string; onC
         <input
           className="ob-input"
           value={value}
-          onChange={(e) => onChange(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+          // A typed or pasted "@" is the prefix already shown: drop it rather than call the handle invalid.
+          onChange={(e) => onChange(e.target.value.toLowerCase().replace(/\s+/g, '').replace(/^@+/, ''))}
           placeholder="your-handle"
           maxLength={24}
           spellCheck={false}
@@ -155,7 +174,15 @@ function HandleField({ value, onChange, taken, autoFocus }: { value: string; onC
           enterKeyHint="go"
         />
       </span>
-      <span className="ob-hint">{dup ? `@${value} is already in this room.` : bad ? 'Letters, numbers, dots, dashes or underscores. 2–24 long.' : 'This is how people find you in the room.'}</span>
+      <span className="ob-hint">
+        {dup
+          ? isHidden(value)
+            ? `Handles starting with “probe” are kept for test seats. Pick another.`
+            : `@${value} is already in this room.`
+          : bad
+            ? 'Letters, numbers, dots, dashes or underscores. 2–24 long.'
+            : 'This is how people find you in the room.'}
+      </span>
     </label>
   );
 }
@@ -166,6 +193,7 @@ export function Onboard({
   engine,
   view,
   error,
+  retry,
   want,
   onWatch,
 }: {
@@ -174,6 +202,8 @@ export function Onboard({
   engine: Engine | null;
   view: EngineView;
   error: string | null;
+  /** Loads the engine again after a failed load (useEngine's retry). */
+  retry?: () => void;
   /** The member whose profile brought you here: it opens again once you have a seat. */
   want?: string | null;
   onWatch: () => void;
@@ -184,8 +214,11 @@ export function Onboard({
   const [liveStep, setLiveStep] = useState<'handle' | 'profile'>('handle');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [retries, setRetries] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
-  const taken = view.directory.map((d) => d.handle);
+  // Test seats are left out of the room's list but still hold their handles: they count as taken here too.
+  const listed = view.directory.map((d) => d.handle);
+  const taken = isHidden(handle) && !listed.includes(handle) ? [...listed, handle] : listed;
   const ok = HANDLE.test(handle) && !taken.includes(handle);
   const blockers = profileBlockers(profile);
   const profileOk = blockers.length === 0;
@@ -194,7 +227,8 @@ export function Onboard({
   const live = view.live;
   const onPhone = touchFirst();
 
-  useEffect(() => setErr(''), [mode]);
+  // An error is about what was submitted: once the handle or the profile changes, it no longer applies.
+  useEffect(() => setErr(''), [mode, handle, profile]);
 
   const remember = () => {
     try {
@@ -254,10 +288,26 @@ export function Onboard({
         ) : phase === 'profile' ? (
           <motion.div key="p" className="ob-fields" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.35, ease: EASE_OUT }}>
             <Who handle={handle} onChange={() => setPhase('form')} />
+            {/* The room finished loading after the handle was picked, and it has this handle already. */}
+            {view.ready && HANDLE.test(handle) && taken.includes(handle) && (
+              <p className="fld-err" role="alert">
+                {isHidden(handle) ? 'Handles starting with “probe” are kept for test seats.' : `@${handle} is already in this room.`} Press Change to pick another.
+              </p>
+            )}
             <ProfileForm value={profile} onChange={setProfile} autoFocus={!onPhone} />
             <ProfilePreview handle={handle} profile={profile} />
             {shownBlockers.length > 0 && <p className="fld-err">{shownBlockers.join(' ')}</p>}
-            <button className="btn solid lg ob-go" type="submit" disabled={!ok || !profileOk || !view.ready || !engine}>
+            {!profileOk && shownBlockers.length === 0 && (
+              <p className="ob-why" id="ob-why">
+                Add a headline to take your seat: one line on what you do.
+              </p>
+            )}
+            <button
+              className="btn solid lg ob-go"
+              type="submit"
+              disabled={!ok || !profileOk || !view.ready || !engine}
+              aria-describedby={!profileOk && shownBlockers.length === 0 ? 'ob-why' : undefined}
+            >
               {view.ready ? (
                 <>
                   Take my seat <Arrow />
@@ -288,9 +338,11 @@ export function Onboard({
   // Live: three steps that tick themselves off as the wallet connects and the join lands.
   // Until the live engine has read the room, its wallet state is unknown. Lace is a desktop extension, so a phone
   // starts from "no wallet" rather than a moment of desktop steps.
-  const wallet = live?.wallet ?? (onPhone ? 'no-wallet' : 'disconnected');
+  // Before it reports, this page looks for Lace itself, and says it is looking rather than guess.
+  const probe = useLaceProbe(mode === 'live' && !live?.wallet && !onPhone);
+  const wallet = live?.wallet ?? (onPhone || probe === 'none' ? 'no-wallet' : probe === 'found' ? 'disconnected' : 'checking');
   const phoneNoLace = onPhone && mode === 'live' && wallet === 'no-wallet';
-  const s1: StepState = wallet === 'no-wallet' ? 'now' : 'done';
+  const s1: StepState = wallet === 'checking' ? 'doing' : wallet === 'no-wallet' ? 'now' : 'done';
   const s2: StepState = wallet === 'connected' ? 'done' : wallet === 'connecting' ? 'doing' : s1 === 'done' ? 'now' : 'todo';
   const working = !!live?.txInFlight || busy;
   const s3: StepState = live?.joined ? 'done' : working ? 'doing' : s2 === 'done' ? 'now' : 'todo';
@@ -317,8 +369,8 @@ export function Onboard({
         </div>
       ) : (
         <ol className="ob-steps">
-          <Step n={1} state={s1} title={s1 === 'done' ? 'Lace found' : 'Install Lace'}>
-            {s1 !== 'done' && (
+          <Step n={1} state={s1} title={s1 === 'done' ? 'Lace found' : s1 === 'doing' ? 'Checking for Lace…' : 'Install Lace'}>
+            {s1 === 'now' && (
               <>
                 <p className="ob-step-d">Add Lace to Chrome, create a wallet, switch it to Preview, get tNIGHT from the faucet and generate tDUST. Then reload this page.</p>
                 <div className="ob-row">
@@ -378,6 +430,7 @@ export function Onboard({
                 <ProfileForm value={profile} onChange={setProfile} />
                 <ProfilePreview handle={handle} profile={profile} />
                 {shownBlockers.length > 0 && <p className="fld-err">{shownBlockers.join(' ')}</p>}
+                {!profileOk && shownBlockers.length === 0 && <p className="ob-why">Add a headline to join: one line on what you do.</p>}
                 <button className="btn solid ob-go" type="submit" disabled={!ok || !profileOk}>
                   Join the open room <Arrow />
                 </button>
@@ -459,7 +512,7 @@ export function Onboard({
             <Avatar handle={want} size={36} />
             <p className="ob-want-t">
               <b>
-                You followed a link to <span data-seal>@{want}</span>.
+                You followed a link to @{want}.
               </b>{' '}
               {phoneNoLace
                 ? 'Lace runs on a computer, so send yourself this link and take a seat there.'
@@ -476,7 +529,7 @@ export function Onboard({
                 )}
                 <button type="button" className="btn sm ghost" onClick={onWatch}>
                   <span>
-                    Back to <span data-seal>@{want}</span>
+                    Back to @{want}
                   </span>
                 </button>
               </div>
@@ -516,7 +569,31 @@ export function Onboard({
             </motion.div>
           </AnimatePresence>
 
-          {(err || error) && <p className="ob-err mono">{err || `Couldn’t start: ${error}`}</p>}
+          {/* Shown once: a join that failed with the same message the Live steps already show (Lace disconnected…) isn't repeated. */}
+          {err && err !== live?.error && <p className="ob-err mono">{err}</p>}
+          {!err && error && (
+            <div className="ob-load-err" role="alert">
+              <p className="ob-err mono">Couldn’t start {mode === 'live' ? 'Live' : 'the Sandbox'}: {error}</p>
+              <div className="ob-row">
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => {
+                    setRetries((n) => n + 1);
+                    retry?.();
+                  }}
+                >
+                  Try again
+                </button>
+                {/* A module the browser failed to download can stay failed until the page reloads. */}
+                {retries >= 2 && (
+                  <button type="button" className="btn sm ghost" onClick={() => window.location.reload()}>
+                    Reload the page
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </motion.div>
 
         <p className="ob-foot">

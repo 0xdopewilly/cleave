@@ -10,6 +10,11 @@
   justify-content: center;
   padding-inline: max(10px, calc(var(--gutter) - 14px));
   pointer-events: none;
+  transition: transform 0.45s var(--ease-out);
+}
+/* Docs on a phone, reading down: out of the way (Nav.tsx). */
+.site-nav.is-tucked {
+  transform: translateY(calc(-100% - 12px - env(safe-area-inset-top)));
 }
 
 .nav-pill {
@@ -278,6 +283,20 @@
 
 html.menu-open {
   overflow: hidden;
+}
+
+/* Targets a finger can hit: 44 px where the pointer is coarse. */
+@media (pointer: coarse) {
+  .site-nav .icon-btn,
+  .site-nav .theme-toggle:not(.with-label),
+  .menu-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .menu-btn span {
+    left: 14px;
+    right: 14px;
+  }
 }
 
 @media (max-width: 920px) {

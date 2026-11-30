@@ -134,7 +134,8 @@ export function Sheet({
           className={`sheet-backdrop${drawer ? ' is-drawer' : ''}`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          // A closing backdrop must not swallow the next tap while it fades.
+          exit={{ opacity: 0, pointerEvents: 'none' }}
           transition={{ duration: 0.3 }}
           onClick={() => !locked && onClose()}
         >

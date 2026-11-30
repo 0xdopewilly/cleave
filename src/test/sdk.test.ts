@@ -54,6 +54,8 @@ const answer = (who: Id, x: JubjubPoint, other: JubjubPoint) => M.answerTag(x, w
 const slots = (sk: bigint, idx: number[]) => idx.map((i) => pureCircuits.slotNullifier(sk, BigInt(i)));
 const sigTo = (t: Id, slot = 0): OutgoingSignal => ({ target: t.pk, ephemeral: M.randomScalar(), slot });
 const stateOf = (me: Id, outgoing: OutgoingSignal[] = []): CleavePrivateState => ({ ...emptyPrivateState(), secretKey: me.sk, outgoing });
+/** What landed seals leave in `spent`: a slot nullifier and a pair nullifier each. */
+const landed = (me: Id, sigs: OutgoingSignal[]) => sigs.flatMap((s) => [pureCircuits.slotNullifier(me.sk, BigInt(s.slot)), pureCircuits.pairNullifier(me.sk, s.target)]);
 
 describe('handles', () => {
   it('accepts 1 to 32 UTF-8 bytes, zero-pads to 32, and reads back the same string', () => {
@@ -194,6 +196,7 @@ describe('pendingActions', () => {
   const inboxFor = (e: JubjubPoint) => [pureCircuits.inboxTag(pureCircuits.dh(e, me.sk)), e] as [Uint8Array, JubjubPoint];
   const l = fakeLedger({
     inbox: inMine.map(inboxFor),
+    spent: landed(me, [sx, sy, sz, sw]),
     responses: [
       answer(y, M.publicKey(sy.ephemeral), me.pk),
       ...inMine.map((e) => answer(me, e, w.pk)),
@@ -210,24 +213,30 @@ describe('pendingActions', () => {
       { kind: 'respond', sig: sz, count: 2 },
       { kind: 'confirm', sig: sy },
     ]);
+    // With no records (and an empty directory to recover from) there is nothing to do.
     expect(M.pendingActions(l, stateOf(me, []))).toEqual([]);
+  });
+
+  it('skips seals on record that never landed: respond and confirm both need the pair nullifier', () => {
+    const notYet = fakeLedger({ inbox: inMine.map(inboxFor), responses: [answer(y, M.publicKey(sy.ephemeral), me.pk)] });
+    expect(M.pendingActions(notYet, stateOf(me, [sy, sz]))).toEqual([]);
   });
 
   it('counts every unanswered envelope, while one respond answers at most 4', () => {
     const six = Array.from({ length: 6 }, () => M.publicKey(M.randomScalar()));
-    const before = fakeLedger({ inbox: six.map(inboxFor) });
+    const before = fakeLedger({ inbox: six.map(inboxFor), spent: landed(me, [sz]) });
     const ps = stateOf(me, [sz]);
     expect(M.pendingActions(before, ps)).toEqual([{ kind: 'respond', sig: sz, count: 6 }]);
     const call = M.prepareRespond(ps, before, sz).call!;
     expect(call.incoming).toEqual(six.slice(0, 4));
     expect([call.target, call.ephemeral, call.slot]).toEqual([sz.target, sz.ephemeral, sz.slot]);
-    const after = fakeLedger({ inbox: six.map(inboxFor), responses: call.incoming.map((e) => answer(me, e, z.pk)) });
+    const after = fakeLedger({ inbox: six.map(inboxFor), spent: landed(me, [sz]), responses: call.incoming.map((e) => answer(me, e, z.pk)) });
     expect(M.pendingActions(after, ps)).toEqual([{ kind: 'respond', sig: sz, count: 2 }]);
   });
 });
 
 describe('prepare', () => {
-  it('prepareSignal uses the next free slot and a fresh ephemeral, answers waiting envelopes, and records the seal', () => {
+  it('prepareSignal uses the next free slot and the derived ephemeral, answers waiting envelopes, and records the seal', () => {
     const [me, t] = [id(), id()];
     const waiting = Array.from({ length: 2 }, () => M.publicKey(M.randomScalar()));
     const l = fakeLedger({
@@ -243,7 +252,10 @@ describe('prepare', () => {
     expect(call.incoming.slice(0, 2)).toEqual(waiting);
     expect(next.outgoing).toEqual([{ target: t.pk, ephemeral: call.ephemeral, slot: 1 }]);
     expect(ps.outgoing).toEqual([]); // the input state is not changed
-    expect(M.prepareSignal(ps, l, t.pk).call!.ephemeral).not.toBe(call.ephemeral);
+    // Derived from the key and the target, so the record can be rebuilt (see recovery.sim.test.ts).
+    expect(call.ephemeral).toBe(M.derivedEphemeral(me.sk, t.pk));
+    expect(M.prepareSignal(ps, l, t.pk).call!.ephemeral).toBe(call.ephemeral);
+    expect(M.prepareSignal(ps, l, id().pk).call!.ephemeral).not.toBe(call.ephemeral);
   });
 
   it('prepareConfirm and prepareNote carry the seal or target and pad the rest', () => {

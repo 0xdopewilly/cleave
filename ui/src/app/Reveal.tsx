@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { haptic } from '../lib/motion';
 
@@ -36,21 +36,57 @@ export function Reveal({
   /** Go to the pair's page: both profiles and both notes. */
   onOpen: (handle: string) => void;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  // A modal dialog, like every sheet: focus moves to "Open your notes" once it shows, Tab and Shift+Tab stay on its
+  // two buttons, Escape closes it, and focus goes back to where it was (the app finds a place if that is gone).
   useEffect(() => {
     if (!them) return;
+    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const t = window.setTimeout(() => haptic(28), HIT * 1000);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const f = window.setTimeout(() => box.current?.querySelector<HTMLElement>('.reveal-btn')?.focus({ preventScroll: true }), (HIT + 0.75) * 1000);
+    box.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        close.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !box.current) return;
+      const items = [...box.current.querySelectorAll<HTMLElement>('button:not([disabled])')];
+      if (!items.length) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const at = document.activeElement;
+      if (!box.current.contains(at) || at === box.current) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && at === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && at === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => {
       window.clearTimeout(t);
+      window.clearTimeout(f);
       window.removeEventListener('keydown', onKey);
+      if (back?.isConnected && (!document.activeElement || document.activeElement === document.body || box.current?.contains(document.activeElement)))
+        back.focus({ preventScroll: true });
     };
-  }, [them, onClose]);
+  }, [them]);
 
   return (
     <AnimatePresence>
       {them && (
         <motion.div
+          ref={box}
+          tabIndex={-1}
           className="reveal"
           role="dialog"
           aria-modal="true"

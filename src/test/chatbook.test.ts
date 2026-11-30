@@ -176,6 +176,37 @@ describe('ChatBook', () => {
     second.book.dispose();
   });
 
+  it('a message no relay accepted is not counted as missing after a reload', async () => {
+    const bus = new MemoryBus();
+    const seen = memorySeen();
+    const inner = new MemoryTransport({ bus, latencyMs: 1 });
+    // Every relay refuses or never answers: publish resolves with 0 OKs and nothing is stored.
+    const refusing: ChatTransport = {
+      publish: async () => 0,
+      subscribe: (a, on, o) => inner.subscribe(a, on, o),
+      status: () => inner.status(),
+      onStatus: (cb) => inner.onStatus(cb),
+      close: () => inner.close(),
+    };
+    const book = new ChatBook({ sk: alice.secretKey, transport: () => refusing, ownsTransport: false, seen, onChange: () => {}, quietMs: 30, maxWaitMs: 2000 });
+    book.setPairs(new Map([['bob', bob.publicKey]]));
+    await until(() => !book.thread('bob').loading);
+    await book.send('bob', 'never left this device');
+    await until(() => book.thread('bob').messages[0]?.state === 'failed');
+    expect(seen.get(bobToAlice.relayPk.slice(0, 16)).me).toBe(0);
+    book.dispose();
+    // The next page load: nothing is missing, and the number is used again.
+    const second = aliceBook(bus, seen);
+    second.book.setPairs(new Map([['bob', bob.publicKey]]));
+    await until(() => !second.book.thread('bob').loading);
+    expect(second.book.thread('bob').missingMine).toBe(0);
+    const id = await second.book.send('bob', 'this one goes');
+    expect(second.book.message('bob', id!)?.seq).toBe(1);
+    await until(() => second.book.thread('bob').messages.every((m) => m.state === 'sent'));
+    expect(seen.get(bobToAlice.relayPk.slice(0, 16)).me).toBe(1);
+    second.book.dispose();
+  });
+
   it('pause() closes the relays it owns and resume() reads the threads again', async () => {
     const bus = new MemoryBus();
     const { book, made } = aliceBook(bus, memorySeen(), true);

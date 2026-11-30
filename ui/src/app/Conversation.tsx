@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useMedia } from '../lib/media';
+import { useChainView } from '../lib/chain';
 import { clock } from '../lib/time';
 import { Avatar, CopyChip, HalfGlyph } from './bits';
 import { FileChip, hasFiles, readAttachment } from './NoteComposer';
@@ -162,7 +163,7 @@ function NoteEntry({
   note?: Note;
   engine: Engine | null;
   view: EngineView;
-  missing: string;
+  missing: React.ReactNode;
 }) {
   const has = !!note && (!!note.text.trim() || !!note.contact.trim() || !!note.file);
   return (
@@ -179,11 +180,18 @@ function NoteEntry({
           <p className="cnote-missing">{missing}</p>
         ) : (
           <>
-            {note!.text.trim() && <p className="msg-t">{note!.text}</p>}
+            {note!.text.trim() && (
+              <p className="msg-t" data-seal>
+                {note!.text}
+              </p>
+            )}
             {note!.contact.trim() &&
               (mine ? (
                 <p className="cnote-reach">
-                  <span className="label">Reach me</span> <span className="mono">{note!.contact}</span>
+                  <span className="label">Reach me</span>{' '}
+                  <span className="mono" data-seal>
+                    {note!.contact}
+                  </span>
                 </p>
               ) : (
                 <div className="cnote-reach">
@@ -245,6 +253,8 @@ export function Conversation({
   }, [phone]);
 
   // ---------- the two notes ----------
+  // A note written before the match waits on this device until it is sent from the pair page.
+  const drafted = !pair?.mineSent && (!!engine?.draftNote(them) || !!engine?.draftFile(them));
   const [notes, setNotes] = useState<{ mine?: Note; theirs?: Note } | null>(null);
   useEffect(() => {
     if (!engine) return;
@@ -410,7 +420,18 @@ export function Conversation({
                       note={notes.mine}
                       engine={engine}
                       view={view}
-                      missing="You haven’t sent your note. It’s optional: you can write here instead."
+                      missing={
+                        drafted ? (
+                          <>
+                            Your note is drafted, not sent.{' '}
+                            <button type="button" className="cnote-act" onClick={onOpenPair}>
+                              Review and send it
+                            </button>
+                          </>
+                        ) : (
+                          'You haven’t sent your note. It’s optional: you can write here instead.'
+                        )
+                      }
                     />
                   </>
                 )}
@@ -464,7 +485,11 @@ export function Conversation({
                         <div className="turn-body">
                           {it.msgs.map((m) => (
                             <div key={m.id} className={`msg is-${m.state}${!turnNew && isNew(m.id) ? ' is-new' : ''}`} title={fullTime(m.at)}>
-                              {m.text && <p className="msg-t">{m.text}</p>}
+                              {m.text && (
+                                <p className="msg-t" data-seal>
+                                  {m.text}
+                                </p>
+                              )}
                               {m.file && (
                                 <SealedFile
                                   engine={engine}
@@ -487,7 +512,7 @@ export function Conversation({
               )}
               {missing > 0 && (
                 <p className="convo-gap mono">
-                  {howMany(missing)} from @{them} {missing === 1 ? 'is' : 'are'} missing from the relays.
+                  {howMany(missing)} from <span data-seal>@{them}</span> {missing === 1 ? 'is' : 'are'} missing from the relays.
                 </p>
               )}
               {missingMine > 0 && (
@@ -528,6 +553,8 @@ function Composer({ me, them, mode, engine, onSent }: { me: string; them: string
   const errId = useId();
   // On touch keyboards Return is a new line; Send is the button.
   const touch = useMedia('(hover: none) and (pointer: coarse)');
+  // Chain view: a placeholder can't be hatched, so it stops naming who this is to.
+  const chain = useChainView().on;
 
   useEffect(() => {
     if (text) drafts.set(draftKey, text);
@@ -670,7 +697,7 @@ function Composer({ me, them, mode, engine, onSent }: { me: string; them: string
             rows={1}
             value={text}
             disabled={busy}
-            placeholder={over ? 'Drop to attach' : `Write to @${them}…`}
+            placeholder={over ? 'Drop to attach' : chain ? 'Write a message…' : `Write to @${them}…`}
             aria-label={`Message to @${them}`}
             aria-describedby={err || tooLong ? errId : undefined}
             aria-invalid={tooLong ? true : undefined}

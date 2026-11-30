@@ -6,6 +6,9 @@ import { HalfGlyph } from './bits';
 // "Your first match", as one line: where you are of four steps, and the one thing to do next.
 // It ticks itself off from the room's real state.
 
+/** Sandbox members the tip suggests, in order: open to hiring, so in this demo room they reply. */
+const TIP_PICKS = ['acme', 'quietledger'];
+
 export function NextStep({
   view,
   isLive,
@@ -27,6 +30,23 @@ export function NextStep({
   const doneCount = done.filter(Boolean).length;
   // The next thing to do: sealing is up to you, so it comes before waiting to be noticed.
   const step = matched ? 3 : !sealed ? 2 : !noticed ? 1 : 3;
+  // The Sandbox is a demo with simulated members: once you've sealed and nothing came of it yet, say how this room
+  // behaves, without saying who sealed for you. On Live there are only real people, so there is no tip.
+  const pick = TIP_PICKS.find((h) => view.directory.some((d) => d.handle === h && !d.isYou && !d.youSealed && !d.mutual));
+  const tip =
+    !isLive && sealed && !matched ? (
+      <p className="next-tip">
+        <b>Sandbox tip:</b> in this demo room, people open to Hiring or Co-founding tend to reply.
+        {pick ? (
+          <>
+            {' '}
+            Try <span className="next-tip-h">@{pick}</span>.
+          </>
+        ) : (
+          ' Give it a minute: the room is still noticing you.'
+        )}
+      </p>
+    ) : null;
 
   const copy: Record<number, { t: string; d: string; cta?: React.ReactNode }> = {
     1: {
@@ -43,7 +63,7 @@ export function NextStep({
     2: { t: 'Seal for someone you’d want', d: 'Open a profile below, or press Seal and hold. They see a count, never you.' },
     3: matched
       ? {
-          t: `It’s mutual with @${view.matches[0]}`,
+          t: `It’s mutual with`,
           d: 'You both sealed, so only the two of you can see it. Your notes are waiting.',
           cta: (
             <button className="btn sm accent" onClick={() => onOpenPair(view.matches[0]!)}>
@@ -70,8 +90,16 @@ export function NextStep({
           <motion.div key={c.t} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
             <p className="next-t">
               {matched && <HalfGlyph state="mutual" />} {c.t}
+              {/* Who you matched with is between the two of you: chain view hatches it. */}
+              {matched && (
+                <>
+                  {' '}
+                  <span data-seal>@{view.matches[0]}</span>
+                </>
+              )}
             </p>
             <p className="next-d">{c.d}</p>
+            {step === 3 && tip}
           </motion.div>
         </AnimatePresence>
       </div>

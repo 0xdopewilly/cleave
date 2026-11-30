@@ -23,7 +23,7 @@ interface RowProps {
   quick: boolean;
   words: readonly string[];
   entry: Entry | undefined;
-  /** "Sealed by you" is on: in chain view the rows' public lines are sealed too. */
+  /** "Sealed by you" is on. Kept for the row's memo: the rows' public lines stay public, only their status is sealed. */
   sealedView: boolean;
   joined: boolean;
   busy: boolean;
@@ -34,7 +34,7 @@ interface RowProps {
 }
 
 const DirRow = memo(
-  function DirRow({ r, i, animate, quick, words, entry, sealedView, joined, busy, noSlots, onOpen, onSeal, onOpenPair }: RowProps) {
+  function DirRow({ r, i, animate, quick, words, entry, joined, busy, noSlots, onOpen, onSeal, onOpenPair }: RowProps) {
     const prof = profileOf(r.profile);
     const hit = aboutHit(prof.about, entry, words);
     return (
@@ -52,7 +52,6 @@ const DirRow = memo(
             headline={prof.headline}
             you={r.isYou}
             mutual={r.mutual}
-            sealed={sealedView}
             hint={
               hit && (
                 <>
@@ -71,15 +70,24 @@ const DirRow = memo(
         <span className="dir-act" onClick={(e) => e.stopPropagation()}>
           <AnimatePresence mode="popLayout" initial={false}>
             {r.isYou ? null : r.mutual ? (
-              <motion.button key="m" className="status-pill is-mutual" onClick={() => onOpenPair(r.handle)} initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 24 }}>
+              // Handles and profiles are public; your seal and a match are not, so chain view hatches the status.
+              <motion.button key="m" className="status-pill is-mutual" data-seal onClick={() => onOpenPair(r.handle)} initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 24 }}>
                 <HalfGlyph state="mutual" /> Mutual
               </motion.button>
             ) : r.youSealed ? (
-              <motion.button key="s" className="status-pill" title="You sealed a half. Only this device can see it." onClick={() => onOpen(r.handle)} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} transition={{ type: 'spring', stiffness: 520, damping: 30 }}>
+              <motion.button key="s" className="status-pill" data-seal title="You sealed a half. Only this device can see it." onClick={() => onOpen(r.handle)} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }} transition={{ type: 'spring', stiffness: 520, damping: 30 }}>
                 <HalfGlyph state="half" /> Sealed
               </motion.button>
             ) : !joined ? null : (
-              <motion.button key="b" className="btn sm dir-seal" onClick={() => onSeal(r)} disabled={busy || noSlots} exit={{ scale: 0.8, opacity: 0 }}>
+              <motion.button
+                key="b"
+                className="btn sm dir-seal"
+                onClick={() => onSeal(r)}
+                disabled={busy || noSlots}
+                title={noSlots ? 'All eight of your halves are sealed.' : undefined}
+                aria-label={noSlots ? `Seal for @${r.handle}: no halves left` : `Seal a half for @${r.handle}`}
+                exit={{ scale: 0.8, opacity: 0 }}
+              >
                 Seal <Arrow />
               </motion.button>
             )}
@@ -107,6 +115,8 @@ const DirRow = memo(
 
 export const Directory = memo(function Directory({
   people,
+  total,
+  hiddenSeats = 0,
   ready,
   readError,
   isLive,
@@ -121,6 +131,9 @@ export const Directory = memo(function Directory({
   onOpenPair,
 }: {
   people: DirectoryRow[];
+  /** Members on the chain: the headline count. The list can be shorter by the test seats it leaves out. */
+  total?: number;
+  hiddenSeats?: number;
   ready: boolean;
   readError?: string;
   isLive: boolean;
@@ -190,8 +203,29 @@ export const Directory = memo(function Directory({
     <section ref={box} className={`card dir${deferred.mine ? ' is-mine-only' : ''}`} aria-label="Members">
       <div className="card-head dir-top">
         <h2 className="h3">Members</h2>
-        <span className="label">{ready ? `${n(people.length)} verified` : readError ? 'unavailable' : 'loading'}</span>
+        <span className="label">
+          {ready ? (
+            <>
+              {n(total ?? people.length)} members
+              {hiddenSeats > 0 && (
+                <span className="dim">
+                  {' '}
+                  · {n(people.length)} shown, {hiddenSeats} test seat{hiddenSeats === 1 ? '' : 's'} hidden
+                </span>
+              )}
+            </>
+          ) : readError ? (
+            'unavailable'
+          ) : (
+            'loading'
+          )}
+        </span>
       </div>
+      {ready && joined && noSlots && (
+        <p className="dir-noslots" role="status">
+          All eight of your halves are sealed, so the Seal buttons are off. A half is spent for good: that is what keeps seals scarce and honest.
+        </p>
+      )}
       {ready && people.length > 0 && (
         <DirTools
           filter={filter}
@@ -287,7 +321,7 @@ export const Directory = memo(function Directory({
         <span>
           <HalfGlyph state="mutual" /> mutual
         </span>
-        <span className="dir-legend-r">Profiles are public. Your seals are not.</span>
+        <span className="dir-legend-r">Handles and profiles are public. Your seals are not.</span>
       </p>
     </section>
   );

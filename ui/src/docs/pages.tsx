@@ -35,7 +35,7 @@ const REPO = 'https://github.com/0xdopewilly/cleave';
 const THREATS = `${REPO}/blob/main/THREAT-MODEL.md`;
 const EVIDENCE = `${REPO}/blob/main/EVIDENCE.md`;
 /** Filled in by the maintainer from the final `npm test` run. */
-const TEST_COUNT = '261';
+const TEST_COUNT = '299';
 
 const seedKey = (a: string, b: string) => `${a}>${b}`;
 const SEEDS = new Set(ROOM_SEEDS.map(([a, b]) => seedKey(a, b)));
@@ -286,7 +286,7 @@ const how: DocPage = {
     'Rate limits',
   ],
   keywords:
-    'jubjub keys merkle historic membership envelope stealth inbox tag nullifier slot pair respond confirm match crossing diffie-hellman dh leak forgery v1 answer note profile leaveNote setProfile rate limit attachment file pdf docx word resume sealFile ref padding conversation conversations messages chat reply talk end-to-end encrypted off chain nostr relay kind 30078 nip-78 schnorr secp256k1 seq deniable stamp stamps stampIndex stampMark sha-256 digest hold to stamp stamped on chain find the block not deniable offer letter agreement',
+    'jubjub keys merkle historic membership envelope stealth inbox tag nullifier slot pair respond confirm match crossing diffie-hellman dh leak forgery v1 answer note profile leaveNote setProfile rate limit attachment file pdf docx word resume résumé sealFile ref padding conversation conversations messages chat reply talk end-to-end encrypted off chain nostr relay kind 30078 nip-78 schnorr secp256k1 seq deniable stamp stamps stampIndex stampMark sha-256 digest hold to stamp stamped on chain find the block not deniable offer letter agreement',
   Body: () => (
     <>
       <H2>Keys and membership</H2>
@@ -407,7 +407,7 @@ const how: DocPage = {
 
       <H2>Attachments</H2>
       <p>
-        A note can carry one file: a PDF or a Word (<C>.docx</C>) file of up to 2 MB, such as a resume. That is far too big for the chain, so the file
+        A note can carry one file: a PDF or a Word (<C>.docx</C>) file of up to 2 MB, such as a résumé. That is far too big for the chain, so the file
         is sealed on your device and parked with a file host. Your note carries its address.
       </p>
       <Code
@@ -601,7 +601,7 @@ const privacy: DocPage = {
     'What leaves your device',
   ],
   keywords:
-    'who sees what chain target bystander operator helper second key sybil collusion withhold timing correlation feed leak link proof server local storage threat model attachment file host blob upload pdf docx resume expiry conversation messages chat nostr relay ip address deniable forward secrecy retention stamp stamps sha-256 digest not deniable find the block indexer deployer maintenance key verifier key ContractUpdate permanence',
+    'who sees what chain target bystander operator helper second key sybil collusion withhold timing correlation feed leak link proof server local storage threat model attachment file host blob upload pdf docx resume résumé expiry conversation messages chat nostr relay ip address deniable forward secrecy retention stamp stamps sha-256 digest not deniable find the block indexer deployer maintenance key verifier key ContractUpdate permanence',
   Body: () => (
     <>
       <H2>What each seat can see</H2>
@@ -833,7 +833,7 @@ const privacy: DocPage = {
         head={['Value', 'Where it lives']}
         rows={[
           ['Secret scalar sk', 'Your device only: local storage and your backup file, in plain text'],
-          ['Who you sealed for, and each envelope’s one-time e', 'Your device only, in plain text'],
+          ['Who you sealed for, and each envelope’s one-time e', 'Your device only, in plain text. Each e is derived from sk and the target, so sk alone can rebuild it'],
           ['Your note draft, before a match', 'Your device only'],
           ['A file attached to your draft, before a match', 'Your device only'],
           ['Slot number, incoming entries', 'Your device only (witnesses slot, incoming)'],
@@ -941,20 +941,20 @@ const contract: DocPage = {
       <H2>Circuits</H2>
       <Table
         mono={[0, 1, 2, 3]}
-        head={['Circuit', 'Prover key (v2)', 'Proving (v1, measured)', 'Inclusion (v1)']}
+        head={['Circuit', 'Prover key', 'Proving (v2, Preview)', 'Fee (DUST)']}
         rows={[
-          ['admit', '24.6 MB', '2.7–3.2 s', '~22–24 s'],
-          ['signal', '24.7 MB', '5.5–8.3 s', '~24–29 s'],
-          ['respond', '4.2 MB', '3.1–4.4 s', '~24 s'],
-          ['confirm', '4.2 MB', '2.8–3.2 s', '~24 s'],
-          ['leaveNote', '2.1 MB', 'pending', 'pending'],
-          ['setProfile', '2.1 MB', 'pending', 'pending'],
-          ['stamp', '2.1 MB', '0.8 s (v2)', 'pending'],
+          ['admit', '24.6 MB', '4.6–5.0 s', '0.21–0.49'],
+          ['signal', '24.7 MB', '5.3–6.1 s', '0.24–0.53'],
+          ['respond', '4.2 MB', '1.4–1.6 s', '0.23–0.26'],
+          ['confirm', '4.2 MB', '1.3–1.4 s', '0.31–0.33'],
+          ['leaveNote', '2.1 MB', '0.8 s', '0.26–0.65'],
+          ['setProfile', '2.1 MB', '—', '—'],
+          ['stamp', '2.1 MB', '0.8 s', '0.26'],
         ]}
       />
       <p className="doc-note">
-        Proving times were measured on v1, with the proof server on 4 vCPUs. Inclusion is time to a block on Preview. v2 times will be measured after the
-        v2 redeploy. <C>stamp</C> has no v1 time: its 0.8 s is from its first call on the live v2 room.
+        Proving times are from the v2 room’s seed run and its first stamp on Preview (proof server 9.0.2, in a codespace). Fees are the indexer’s paid
+        fees across the room’s transactions. <C>setProfile</C> hasn’t run on Preview yet. Every transaction is in <L to={EVIDENCE}>EVIDENCE.md</L>.
       </p>
       <H3>admit(handle, pk, profile)</H3>
       <p>
@@ -1545,6 +1545,9 @@ npm test               # ${TEST_COUNT} passing`}
           ],
           ['stamp-engine.sim.test.ts', 'The app’s stamp flow through the real circuit: who stamped a file, from either seat; refusals; the feed shows a stamp as a stamp, never as a note'],
           ['cheat.sim.test.ts', 'The Try to cheat page: every attack runs through the page’s own code and must end with the exact refusal, with the ledger unchanged; each cited assert must sit at its linked line'],
+          ['recovery.sim.test.ts', 'A seal whose one-time key was lost can still match: the key is rebuilt from the member key, and older seals recover through respond'],
+          ['explain.test.ts', 'Every wallet, indexer, circuit-file and contract error becomes one plain sentence; after submission it never says nothing was sent'],
+          ['guards.test.ts, indexer.test.ts', 'One sync at a time and in-order reads; indexer error handling, including dating a stamp'],
         ]}
       />
       <p>
@@ -1624,7 +1627,7 @@ const faq: DocPage = {
   summary: 'Short answers to the questions people ask first, plus the known limits.',
   sections: ['Questions', 'Limits and next steps'],
   keywords:
-    'questions limits next steps lose key take back undo how many operator fake match forge three transactions wallet helper attach file resume pdf docx reply conversation messages chat relay stamp record on chain proof deployer maintenance key room what is a room join admit find search filter share profile link qr code event',
+    'questions limits next steps lose key take back undo how many operator fake match forge three transactions wallet helper attach file resume résumé pdf docx reply conversation messages chat relay stamp record on chain proof deployer maintenance key room what is a room join admit find search filter share profile link qr code event',
   Body: () => (
     <>
       <H2>Questions</H2>
@@ -1676,7 +1679,7 @@ const faq: DocPage = {
       <p>No. Sealing spends a slot and a pair nullifier on chain. That is why the button is press-and-hold.</p>
       <H3>How many people can I seal for?</H3>
       <p>Eight per key, and each person once.</p>
-      <H3>Can I attach a resume?</H3>
+      <H3 id="can-i-attach-a-resume">Can I attach a résumé?</H3>
       <p>
         Yes. Your note can carry one PDF or Word (<C>.docx</C>) file of up to 2 MB. It stays on your device until you match and send the note. Then it is
         sealed for the two of you and stored with the app’s file host, which can’t read it. Files are kept for 90 days. See{' '}

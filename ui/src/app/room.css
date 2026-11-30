@@ -482,11 +482,6 @@
   padding: 0 2px;
 }
 
-/* Chain view with "Sealed by you" on: the list is who you sealed for, which the chain never shows. Their headlines
-   are sealed (RowWho), and what they're open to is hidden too, since it would name them as well. */
-html[data-chain='on'] .dir.is-mine-only .dir-ot {
-  visibility: hidden;
-}
 
 /* Phones: the chips keep to one line and scroll inside it, never the page; "OPEN TO" stays put beside them. */
 @media (max-width: 760px) {

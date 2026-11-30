@@ -30,7 +30,7 @@ export const CHAT_KIND = 30078;
 /** Public relays that accept and return kind 30078. Publish to all, read from all, dedupe by id. */
 export const CHAT_RELAYS: readonly string[] = Object.freeze([
   'wss://nos.lol',
-  'wss://relay.primal.net',
+  'wss://relay.nostr.net',
   'wss://nostr.mom',
   'wss://offchain.pub',
   'wss://relay.snort.social',

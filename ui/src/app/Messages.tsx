@@ -40,7 +40,12 @@ function Row({ c, view, on, now, onOpen }: { c: ChatSummary; view: EngineView; o
             </b>
             {last && <span className="mrow-at mono">{ago(last.at, now)}</span>}
           </span>
-          {headline && <span className="mrow-head">{headline}</span>}
+          {/* Chain view: who you talk to, and what was said, never reach the ledger. */}
+          {headline && (
+            <span className="mrow-head" data-seal>
+              {headline}
+            </span>
+          )}
           <span className="mrow-prev">
             {last?.hasFile && (
               <svg className="mrow-clip" viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden>
@@ -53,7 +58,9 @@ function Row({ c, view, on, now, onOpen }: { c: ChatSummary; view: EngineView; o
                 />
               </svg>
             )}
-            <span className={`mrow-prev-t${last ? '' : ' is-hello'}`}>{preview}</span>
+            <span className={`mrow-prev-t${last ? '' : ' is-hello'}`} data-seal>
+              {preview}
+            </span>
             {c.unread > 0 && <span className="mrow-n mono">{c.unread}</span>}
           </span>
         </span>
@@ -69,6 +76,7 @@ export function MessagesPage({
   joined,
   room,
   onOpen,
+  onAutoOpen,
   onBack,
   onOpenPair,
   onRoom,
@@ -80,6 +88,8 @@ export function MessagesPage({
   joined: boolean;
   room: string;
   onOpen: (handle: string) => void;
+  /** Opens a conversation the person didn't pick (the newest, on wide windows): no history step to go back to. */
+  onAutoOpen?: (handle: string) => void;
   onBack: () => void;
   onOpenPair: (handle: string) => void;
   onRoom: () => void;
@@ -104,7 +114,7 @@ export function MessagesPage({
   // so it stays open when another thread gets a message, and the person never loses their place mid-sentence.
   const first = showing ? chats[0]!.handle : null;
   useEffect(() => {
-    if (two && !pair && first) onOpen(first);
+    if (two && !pair && first) (onAutoOpen ?? onOpen)(first);
     // Only when the URL has no conversation: a reorder of the list must not move the open one.
   }, [two, pair, first]);
 
@@ -122,7 +132,9 @@ export function MessagesPage({
         {head}
         <section className="card msgs-empty">
           <div className="msgs-empty-art" aria-hidden>
-            <span className="mono">@{joined ? view.me : 'you'}</span>
+            <span className="mono" data-seal={joined ? '' : undefined}>
+              @{joined ? view.me : 'you'}
+            </span>
             <span className="msgs-empty-join">
               <i />
               <b />

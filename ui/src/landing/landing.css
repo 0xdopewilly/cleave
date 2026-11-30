@@ -11,7 +11,7 @@
 
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2.15fr) minmax(0, 1fr);
   grid-template-areas:
     'chip chip'
     'h1 side';
@@ -31,7 +31,9 @@
 
 .hero-h1 {
   grid-area: h1;
-  font-size: clamp(3rem, 0.5rem + 5.1vw, 6.6rem);
+  /* Each line is one unbroken row from 1000 px up (below), inside an overflow mask for the reveal, so the size stops
+     where the longest line still fits the 2fr column at the 1320 px max width: past that it would be cut off. */
+  font-size: clamp(3rem, 0.5rem + 5.1vw, 5.4rem);
 }
 @media (min-width: 1000px) {
   .hero-h1 .line {
@@ -660,7 +662,7 @@
   white-space: nowrap;
   transition: color 0.3s;
 }
-.seats .seg-btn span {
+.seats .seg-btn > span:not(.seg-pill) {
   position: relative;
 }
 .seats .seg-btn.is-on {
@@ -672,6 +674,11 @@
   border-radius: inherit;
   background: var(--bg-raised);
   box-shadow: var(--shadow-1), 0 0 0 1px var(--line);
+}
+/* On Night the raised surface is a shade off the track; lift the pill so the chosen seat reads at a glance. */
+:root[data-theme='dark'] .seats .seg-pill {
+  background: color-mix(in oklab, var(--fg) 12%, var(--bg-raised));
+  box-shadow: 0 0 0 1px var(--line-2);
 }
 .seats .seat-rows {
   list-style: none;
@@ -806,7 +813,8 @@
   font-size: 0.97rem;
   color: var(--fg-2);
 }
-.rooms .room.is-flag .room-d {
+.rooms .room.is-flag .room-d,
+.rooms .room.is-flag .room-k {
   color: color-mix(in oklab, var(--fg-inverse) 62%, transparent);
 }
 .rooms .room-mark {
@@ -1089,7 +1097,7 @@
   color: color-mix(in oklab, var(--fg) 62%, transparent);
 }
 .cta .dim {
-  color: color-mix(in oklab, var(--fg) 42%, transparent);
+  color: color-mix(in oklab, var(--fg) 55%, transparent);
 }
 .cta-actions {
   position: relative;
@@ -1520,5 +1528,12 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     padding: 0 6px;
+  }
+}
+
+/* Small phones: the three hero buttons stack, each the full width, instead of two sharing a row unevenly. */
+@media (max-width: 430px) {
+  .hero-ctas .btn {
+    flex: 1 1 100%;
   }
 }

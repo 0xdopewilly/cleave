@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ByteCount } from './bits';
+import { MidName } from './MidName';
 import { bytes, NOTE_LIMITS, type Note } from './profileKit';
 import { FILE_ACCEPT, FILE_MAX, attachmentProblems, mb, cleanName, describeFile, sniffKind, type Attachment, type FileKind } from '../../../src/file-format';
 
@@ -116,9 +117,7 @@ export function FileChip({ file, onRemove }: { file: Attachment; onRemove?: () =
       <span className="att-main">
         <FileBadge kind={file.kind} />
         <span className="att-t">
-          <b className="att-name" title={file.name}>
-            {file.name}
-          </b>
+          <MidName name={file.name} className="att-name" />
           <span className="att-meta mono">{describeFile({ kind: file.kind, kb: kbOf(file.bytes.length) })}</span>
         </span>
       </span>

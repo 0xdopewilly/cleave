@@ -216,7 +216,9 @@ export function DirTools({
             <span>
               Sealed<span className="dir-mine-long"> by you</span>
             </span>
-            <span className="dir-chip-n mono">{mineCount}</span>
+            <span className="dir-chip-n mono" data-seal>
+              {mineCount}
+            </span>
           </button>
         )}
       </div>

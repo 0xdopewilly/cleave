@@ -148,7 +148,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.side-me-t span {
+.side-me-t > span {
   display: block;
   font-size: 0.68rem;
   color: var(--fg-3);
@@ -360,6 +360,24 @@
   color: var(--fg-2);
   font-size: 0.9rem;
   line-height: 1.45;
+}
+/* The Sandbox's tip after a seal that hasn't turned mutual: how this demo room behaves, set apart by a hairline. */
+.next-tip {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.next-tip b {
+  color: var(--fg);
+  font-weight: 600;
+}
+.next-tip-h {
+  color: var(--fg);
+  font-weight: 500;
 }
 .next-side {
   display: flex;
@@ -1181,4 +1199,264 @@
   margin: 0;
   font-size: 0.86rem;
   color: #dc2626;
+}
+
+/* ---------- toasts: above sheets, clear of page titles ---------- */
+
+/* Above a sheet's backdrop (80), below the reveal (90). Desktop: bottom right, where no page title lives. Phone: above
+   the tab bar. */
+.app.shell .toast {
+  z-index: 85;
+  /* Information only: a tap meant for the row or the composer underneath goes through. */
+  pointer-events: none;
+  cursor: default;
+}
+.app.shell:not(.is-mobile) .toast {
+  top: auto;
+  left: auto;
+  right: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  translate: none;
+  max-width: min(440px, calc(100vw - 48px));
+}
+
+/* While a sheet or the reveal is open: a phone's bottom sheet owns the bottom of the screen, so the toast moves to the
+   top edge; a desktop drawer owns the right edge, so it moves to the left of the page. */
+html:has(.sheet-backdrop, .reveal) .app.shell.is-mobile .toast {
+  top: calc(8px + env(safe-area-inset-top));
+  bottom: auto;
+}
+html:has(.sheet-backdrop.is-drawer) .app.shell:not(.is-mobile) .toast {
+  right: auto;
+  left: calc(252px + 24px);
+}
+@media (max-width: 1000px) {
+  html:has(.sheet-backdrop.is-drawer) .app.shell:not(.is-mobile) .toast {
+    left: calc(212px + 16px);
+  }
+}
+
+/* A conversation's composer owns the bottom of the screen: the toast rises above it. */
+.app.shell:not(.is-mobile):has(.composer) .toast {
+  bottom: 156px;
+}
+.app.shell.is-mobile:has(.composer) .toast {
+  bottom: calc(136px + env(safe-area-inset-bottom));
+}
+
+/* ---------- chain view's legend: in the page, under the top bar ---------- */
+
+/* Desktop: it stays in view under the sticky top bar as the page scrolls; content passes under it like under a header.
+   In a filled page (Messages) it simply takes its line above the conversation. Phones keep it in the flow. */
+.app.shell:not(.is-mobile) .page > .chain-legend {
+  position: sticky;
+  top: calc(62px + 12px);
+  z-index: 25;
+}
+.app.shell:not(.is-mobile) .page.is-fill > .chain-legend {
+  position: static;
+}
+
+/* ---------- the Sandbox lives in this tab ---------- */
+
+.side-room-tab {
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--fg-3);
+}
+.sandbox-tab {
+  flex: none;
+  font-size: 0.68rem;
+  letter-spacing: 0.02em;
+  color: var(--fg-3);
+  padding: 4px 8px;
+  border: 1px dashed var(--line-2);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* ---------- phone header: room, status, chain view, Day/Night ---------- */
+
+.m-bar {
+  gap: 8px;
+}
+.m-bar .chain-switch {
+  flex: none;
+  gap: 6px;
+  height: 34px;
+  padding: 0 4px 0 10px;
+  font-size: 0.78rem;
+}
+.m-bar .chain-switch::before {
+  content: 'Chain';
+}
+.m-bar .chain-switch .chain-switch-track {
+  width: 32px;
+  height: 20px;
+}
+.m-bar .chain-switch .chain-switch-knob {
+  width: 12px;
+  height: 12px;
+}
+.m-bar .theme-toggle {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-right: -6px;
+}
+.m-bar .shell-status {
+  flex: none;
+}
+@media (max-width: 440px) {
+  .m-room .dim {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .m-bar .chain-switch::before {
+    content: none;
+  }
+  .m-bar .chain-switch {
+    padding-left: 4px;
+  }
+}
+
+/* ---------- narrow desktop windows (761 to about 1000 px) ---------- */
+
+@media (min-width: 761px) and (max-width: 1000px) {
+  .app.shell {
+    grid-template-columns: 212px minmax(0, 1fr);
+  }
+  /* The narrower sidebar: the status keeps its word, the simulated block number goes. */
+  .side-room .shell-status .dim {
+    display: none;
+  }
+  /* The switch keeps its track; its words go, so the crumbs keep theirs. */
+  .topbar-r .chain-switch > span:not(.chain-switch-track) {
+    display: none;
+  }
+  .topbar-r .chain-switch {
+    padding: 0 6px;
+  }
+  .topbar-r {
+    gap: 10px;
+  }
+}
+.crumbs > :last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crumbs > .crumbs-link,
+.crumbs > .crumbs-sep {
+  flex: none;
+}
+/* Two profile columns need room: below this they stack, their note first, as on a phone. */
+@media (max-width: 1000px) {
+  .pair-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pair-col.is-me {
+    order: 0;
+  }
+}
+
+/* ---------- pair heading: handles wrap at their dots and dashes, never mid-word ---------- */
+
+.pair-title > span {
+  overflow-wrap: break-word;
+}
+@media (max-width: 760px) {
+  .pair-title {
+    font-size: clamp(1.4rem, 7.2vw, 2rem);
+  }
+}
+
+/* ---------- misc ---------- */
+
+.dir-noslots {
+  margin: 0 20px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.ob-why {
+  color: var(--fg-3);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.sheet-hash.is-pending {
+  color: var(--fg-3);
+}
+.sheet-done-follow {
+  margin-top: -4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.ob-load-err {
+  display: grid;
+  gap: 10px;
+}
+
+/* ---------- Live: not updating, still confirming ---------- */
+
+.live-notes {
+  display: grid;
+  gap: 4px;
+}
+.live-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--fg-2);
+}
+.live-note.is-stale {
+  color: var(--fg);
+  font-weight: 500;
+}
+.live-note .spin {
+  width: 10px;
+  height: 10px;
+}
+.live-notes-bar {
+  display: none;
+}
+.app.shell.is-mobile .live-notes-bar {
+  display: block;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-raised);
+}
+
+/* Live history: moves from before this page opened, listed by the indexer. Dimmed, and said so. */
+.feed-item.is-history {
+  opacity: 0.62;
+}
+.feed-earlier {
+  justify-self: start;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.02em;
+  color: var(--fg-3);
+  padding: 2px 6px;
+  border: 1px dashed var(--line-2);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+@media (max-width: 860px) {
+  .feed-earlier {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
 }

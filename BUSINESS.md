@@ -71,7 +71,7 @@ A member who joins, seals twice, matches once and leaves a note uses 1.5 to 2.8 
 
 **Who could pay.** Payers number in the hundreds to low thousands:
 - 800+ VC, private-equity and professional networks run job boards on Getro ([Findem](https://www.findem.ai/news/findem-acquires-getro-and-launches-the-first-intelligent-job-post)). They would run hiring rooms, the main source of revenue.
-- About 88 international crypto conferences in 2025, from a vendor blog with no stated method ([qubit-labs](https://qubit-labs.com/blockchain-and-crypto-conferences/)). Event rooms.
+- Crypto conferences: one 2026 roundup lists 37 worth attending, TOKEN2049 among them ([NinjaPromo](https://ninjapromo.io/best-crypto-conferences)). Event rooms.
 - 1,000+ communities on Guild.xyz ([Guild](https://careers.guild.xyz)). Community rooms.
 
 **Who would use it free, and bring members:** hackathons. 184 MLH hackathons and programs in the 2025 season ([MLH](https://blog.mlh.com/welcome-to-the-2026-hackathon-season-07-08-2025)), 300+ Devfolio hackathons in 2024 ([Devfolio](https://devfolio.co/blog/2024-wrapped/)), 44 AKINDO WaveHack events in 2024 ([AKINDO](https://akindo.substack.com/p/recapwavehack-global-1st-season)). Student events have small budgets, so they get rooms free. Where a chain sponsors the event, the sponsor may pay.

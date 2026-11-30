@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { HoldToStamp } from './HoldToStamp';
 import { Avatar, DemoTag, OpenToChips } from './bits';
 import { EASE_OUT } from '../lib/motion';
-import type { Attachment, DirectoryRow, Engine, SealStage } from './engine/types';
+import type { Attachment, DirectoryRow, Engine, SealResult, SealStage } from './engine/types';
 import { TxStage } from './Since';
 import { Sheet, SheetHead } from './Sheet';
 import { NOTE_PRIVACY, NoteComposer } from './NoteComposer';
@@ -18,10 +18,10 @@ const STAGES: { k: SealStage; t: string; d: string }[] = [
   { k: 'sync', t: 'Checking for a fit', d: 'A match lands only if they sealed for you.' },
 ];
 
-function randomHex(bytes: number) {
-  const a = new Uint8Array(bytes);
-  crypto.getRandomValues(a);
-  return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+/** The envelope your newest seal put on the ledger, read back from the public feed once it is there. */
+function sealedEnvelope(engine: Engine | null): string | undefined {
+  const f = engine?.getView().feed.find((x) => x.mine && x.circuit === 'signal');
+  return f?.bits.find((b) => b.label === 'envelope')?.hex;
 }
 
 const blank = (n: Note) => !n.text.trim() && !n.contact.trim();
@@ -38,7 +38,7 @@ export function SealSheet({
   engine: Engine | null;
   slotsLeft: number;
   onClose: () => void;
-  onSeal: (t: string, stage: (s: SealStage) => void) => Promise<{ mutualWith?: string }>;
+  onSeal: (t: string, stage: (s: SealStage) => void) => Promise<SealResult>;
   /** Live only: what Lace and the proof server are doing right now. */
   live?: { stage?: string; since?: number };
 }) {
@@ -50,13 +50,19 @@ export function SealSheet({
   const [noteOpen, setNoteOpen] = useState(false);
   // Keep the last target while the sheet animates out.
   const [shown, setShown] = useState<DirectoryRow | null>(target);
-  const envelope = useMemo(() => randomHex(12), [target?.handle]);
+  // The real envelope, once your seal has made it. Before that there is nothing to show: it is made when you seal.
+  const [envelope, setEnvelope] = useState<string | undefined>();
+  // Live: one more sentence under "Sealed." (answers still to send, or the seal still confirming).
+  const [followUp, setFollowUp] = useState<string | undefined>();
+  const inTab = !live;
 
   useEffect(() => {
     if (!target) return;
     setShown(target);
     setPhase('ready');
     setErr('');
+    setEnvelope(undefined);
+    setFollowUp(undefined);
     const d = engine?.draftNote(target.handle);
     const f = engine?.draftFile(target.handle);
     setNote(d ?? emptyNote());
@@ -88,7 +94,13 @@ export function SealSheet({
       }
     }
     try {
-      const r = await onSeal(target.handle, (s) => setPhase(s));
+      const r = await onSeal(target.handle, (s) => {
+        setPhase(s);
+        if (s === 'filed' || s === 'sync') setEnvelope(sealedEnvelope(engine));
+      });
+      setEnvelope(sealedEnvelope(engine));
+      // It resolved, so the seal happened: "Sealed.", with Live's follow-up under it when there is one.
+      setFollowUp(r.followUp);
       if (r.mutualWith) onClose();
       else setPhase('done');
     } catch (e) {
@@ -114,18 +126,26 @@ export function SealSheet({
                 </span>
                 <DemoTag handle={t.handle} />
               </h3>
-              <p className="sheet-sub">{profile.headline.trim() || 'No headline yet'}</p>
+              <p className="sheet-sub" data-seal>
+                {profile.headline.trim() || 'No headline yet'}
+              </p>
               <OpenToChips keys={profile.openTo} max={3} className="sheet-chips" />
             </div>
           </div>
 
           <div className="sheet-split">
             <div className="sheet-col">
-              <span className="label">Goes on chain</span>
+              <span className="label">{inTab ? 'Goes on the in-tab ledger' : 'Goes on chain'}</span>
               <ul className="sheet-list mono">
                 <li>
                   <span>envelope</span>
-                  <span className="sheet-hash">0x{envelope}…</span>
+                  {envelope ? (
+                    <span className="sheet-hash" title="Your seal's envelope, as the public ledger holds it">
+                      {envelope}
+                    </span>
+                  ) : (
+                    <span className="sheet-hash is-pending">made when you seal</span>
+                  )}
                 </li>
                 <li>
                   <span>nullifiers</span>
@@ -248,13 +268,19 @@ export function SealSheet({
               </motion.ol>
             )}
             {phase === 'done' && (
-              <motion.div key="done" className="sheet-done" initial={{ opacity: 0, clipPath: 'inset(0 0 100% 0)' }} animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0)' }} transition={{ duration: 0.5, ease: EASE_OUT }}>
+              // A rise, not a clip-path wipe: "Back to the room" can be pressed the moment it shows.
+              <motion.div key="done" className="sheet-done" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE_OUT }}>
                 <p className="sheet-done-big">Sealed.</p>
                 <p className="sheet-done-p">
-                  Your half is on the chain and nobody can read it. If <span data-seal>@{t.handle}</span> ever seals theirs, you’ll both know at once. If not,
-                  this is where it ends, silently.
+                  {inTab ? 'Your half is on the in-tab ledger' : 'Your half is on the chain'} and nobody can read it. If <span data-seal>@{t.handle}</span> ever
+                  seals theirs, you’ll both know at once. If not, this is where it ends, silently.
                   {hasNote && file ? ' Your note and file wait on this device until then.' : hasNote ? ' Your note waits on this device until then.' : file ? ' Your file waits on this device until then.' : ''}
                 </p>
+                {followUp && (
+                  <p className="sheet-done-follow" role="status">
+                    {followUp}
+                  </p>
+                )}
                 <button className="btn solid" onClick={onClose}>
                   Back to the room
                 </button>

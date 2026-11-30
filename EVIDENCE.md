@@ -23,7 +23,7 @@ compact update 0.36.1
 git clone https://github.com/0xdopewilly/cleave && cd cleave
 npm ci                  # Node 22.12 or later
 npm run compile:fast    # compiles contract/cleave.compact, without proving keys
-npm test                # expected: 261 passing, in 13 files
+npm test                # expected: 299 passing, in 17 files
 ```
 
 To watch the contract refuse attacks, run only the attack files. Each test calls the compiled contract and checks the exact assert message:
@@ -32,7 +32,7 @@ To watch the contract refuse attacks, run only the attack files. Each test calls
 npx vitest run src/test/v2-fixes.sim.test.ts src/test/attacks.sim.test.ts
 ```
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the same steps on every push: compile, root type check, tests, and a UI type check. A green run on the public repository: [actions/runs/46115895383](https://github.com/0xdopewilly/cleave/actions/runs/46115895383), on 2026-11-27 (compile with Compact 0.36.1, root type check, 261 tests in 13 files, UI type check).
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the same steps on every push: compile, root type check, tests, and a UI type check. A green run on the public repository: [actions/runs/46115895383](https://github.com/0xdopewilly/cleave/actions/runs/46115895383), on 2026-11-27 (compile with Compact 0.36.1, root type check, the tests, UI type check).
 
 ### 2. Look up our transactions on the Preview indexer (1 minute)
 

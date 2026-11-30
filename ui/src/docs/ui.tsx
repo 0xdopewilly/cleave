@@ -114,7 +114,8 @@ export function Code({ code, lang = 'ts', title }: { code: string; lang?: Lang; 
           </AnimatePresence>
         </button>
       </figcaption>
-      <pre className={`doc-pre lang-${lang}`}>
+      {/* Focusable, so a keyboard can scroll a long line sideways. */}
+      <pre className={`doc-pre lang-${lang}`} tabIndex={0} aria-label={`${title ?? LANG_LABEL[lang]} code`}>
         <code>
           {toks.map(([cls, t], i) =>
             cls ? (
@@ -158,7 +159,7 @@ export function Callout({ kind = 'note', title, children }: { kind?: 'note' | 'w
 export function Table({ head, rows, mono = [] }: { head: ReactNode[]; rows: ReactNode[][]; mono?: number[] }) {
   return (
     <div className="doc-table-wrap">
-      <table className="doc-table" style={{ minWidth: Math.max(540, head.length * 150) }}>
+      <table className="doc-table" style={{ '--min-w': `${Math.max(540, head.length * 120)}px` } as React.CSSProperties}>
         <thead>
           <tr>
             {head.map((h, i) => (
@@ -172,7 +173,8 @@ export function Table({ head, rows, mono = [] }: { head: ReactNode[]; rows: Reac
           {rows.map((r, i) => (
             <tr key={i}>
               {r.map((c, j) => (
-                <td key={j} className={mono.includes(j) ? 'mono' : undefined}>
+                // On a phone each row becomes a card, and each value is shown under its column's name.
+                <td key={j} className={mono.includes(j) ? 'mono' : undefined} data-label={j > 0 && typeof head[j] === 'string' && head[j] ? (head[j] as string) : undefined}>
                   {c}
                 </td>
               ))}

@@ -200,8 +200,10 @@ export function noteCounts(ledger: NotesView): { notes: number; stamps: number }
 /**
  * The first block height in [from, to] whose state holds `index`, by binary search; undefined if
  * the entry isn't there at `to`. No circuit removes entries from the notes map, so presence only
- * grows with height. `readAt` returns the ledger as of a block (or null if it can't be read).
- * Browser-safe: pass a reader built on any PublicDataProvider.
+ * grows with height. `readAt` returns the ledger as of a block, or null only when there is no contract
+ * state at that height (before the deploy). A read that fails must throw, never return null: a failure
+ * taken for "not there yet" would steer the search to a later block and date the stamp wrongly. Any
+ * error from `readAt` rejects the whole search. Browser-safe: pass a reader built on any PublicDataProvider.
  *
  * Privacy: the ~log2(to - from) reads converge on the stamp's block, and that block's stamp call
  * names its match, so whoever serves `readAt` (the public indexer, normally) learns which stamp,
