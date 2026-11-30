@@ -174,7 +174,7 @@ export function SealSheet({
                 </li>
                 <li>
                   <span>one-time key</span>
-                  <span>e</span>
+                  <span>made for this seal</span>
                 </li>
                 <li>
                   <span>note</span>

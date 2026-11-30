@@ -120,16 +120,22 @@ function readLastProfile(): Profile {
 /**
  * Lace, as this page can see it before the live engine reports: found at once if it is injected already, otherwise
  * "checking" while Lace has a moment to inject itself after the page loads, then found or not. Never "found" on a guess.
+ * After "not found" it keeps looking, once a second, while active: Lace can inject itself late (a slow machine, a
+ * wallet unlocked after the page opened), and the page should say "Lace found" when it does.
  */
 function useLaceProbe(active: boolean): 'checking' | 'found' | 'none' {
   const [st, setSt] = useState<'checking' | 'found' | 'none'>(() => (detectWallet() ? 'found' : 'checking'));
   useEffect(() => {
-    if (!active || st !== 'checking') return;
+    if (!active || st === 'found') return;
     let alive = true;
-    void waitForWallet(3000).then((found) => alive && setSt(found ? 'found' : 'none'));
-    return () => {
-      alive = false;
-    };
+    if (st === 'checking') {
+      void waitForWallet(3000).then((found) => alive && setSt(found ? 'found' : 'none'));
+      return () => {
+        alive = false;
+      };
+    }
+    const t = window.setInterval(() => detectWallet() && setSt('found'), 1000);
+    return () => window.clearInterval(t);
   }, [active, st]);
   return st;
 }
@@ -339,8 +345,12 @@ export function Onboard({
   // Until the live engine has read the room, its wallet state is unknown. Lace is a desktop extension, so a phone
   // starts from "no wallet" rather than a moment of desktop steps.
   // Before it reports, this page looks for Lace itself, and says it is looking rather than guess.
-  const probe = useLaceProbe(mode === 'live' && !live?.wallet && !onPhone);
-  const wallet = live?.wallet ?? (onPhone || probe === 'none' ? 'no-wallet' : probe === 'found' ? 'disconnected' : 'checking');
+  // It stays on while the engine says "no wallet" too (desktop), so a Lace that injects late still turns up here.
+  const probe = useLaceProbe(mode === 'live' && (!live?.wallet || live.wallet === 'no-wallet') && !onPhone);
+  const wallet =
+    live?.wallet === 'no-wallet' && probe === 'found' && !onPhone
+      ? 'disconnected'
+      : (live?.wallet ?? (onPhone || probe === 'none' ? 'no-wallet' : probe === 'found' ? 'disconnected' : 'checking'));
   const phoneNoLace = onPhone && mode === 'live' && wallet === 'no-wallet';
   const s1: StepState = wallet === 'checking' ? 'doing' : wallet === 'no-wallet' ? 'now' : 'done';
   const s2: StepState = wallet === 'connected' ? 'done' : wallet === 'connecting' ? 'doing' : s1 === 'done' ? 'now' : 'todo';
@@ -569,8 +579,13 @@ export function Onboard({
             </motion.div>
           </AnimatePresence>
 
-          {/* Shown once: a join that failed with the same message the Live steps already show (Lace disconnected…) isn't repeated. */}
-          {err && err !== live?.error && <p className="ob-err mono">{err}</p>}
+          {/* Shown once: a join that failed with the same message the Live steps already show (Lace disconnected…) isn't
+              repeated. Step 2 only shows it while that step is open; once the wallet is connected it is here or nowhere. */}
+          {err && !(err === live?.error && mode === 'live' && (s2 === 'now' || s2 === 'doing')) && (
+            <p className="ob-err mono" role="alert">
+              {err}
+            </p>
+          )}
           {!err && error && (
             <div className="ob-load-err" role="alert">
               <p className="ob-err mono">Couldn’t start {mode === 'live' ? 'Live' : 'the Sandbox'}: {error}</p>

@@ -566,6 +566,10 @@ export default function Deck() {
   const [dir, setDir] = useState(1);
   const fit = useFit();
   const touch = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    document.title = 'Deck · Cleave';
+    return () => void (document.title = 'Cleave: shoot your shot');
+  }, []);
   const go = useCallback((d: number) => {
     setDir(d);
     setI((v) => Math.min(SLIDES.length - 1, Math.max(0, v + d)));

@@ -36,6 +36,8 @@ import './room.css';
 // Each place does one job. Phones keep five tabs: Try to cheat opens from the Ledger page and belongs to its tab.
 
 const SPRING = { type: 'spring', stiffness: 520, damping: 40 } as const;
+/** After a "sealed for you" toast, how long before another can appear (ms): a burst of seals is one toast. */
+const TOAST_QUIET = 20_000;
 const ROOM = `Room ${ROOM_NUMBER} · ${ROOM_NAME}`;
 
 function Slots({ left }: { left: number }) {
@@ -262,12 +264,18 @@ export default function AppView() {
     const next = urlFor({ mode, watch: watchingRef.current, page: p, pair: hasPair(p) ? h : null, u: null, q: filter.query });
     if (next !== window.location.pathname + window.location.search) {
       if (replace) window.history.replaceState({ cleave: 1 }, '', next);
-      else window.history.pushState({ cleave: 1 }, '', next);
+      // A conversation opened from the Messages list remembers it, so its ← can step back to the list (see backToList).
+      else window.history.pushState({ cleave: 1, fromList: page === 'messages' && !pair && p === 'messages' && !!h }, '', next);
     }
     window.scrollTo({ top: 0 });
   };
   const openPair = (h: string) => go('matches', h);
   const openChat = (h: string) => go('messages', h);
+  /** A phone thread's ←: the list it came from is the entry before, so step back to it; otherwise swap this one for it. */
+  const backToList = () => {
+    if ((window.history.state as { fromList?: boolean } | null)?.fromList) window.history.back();
+    else go('messages', null, { replace: true });
+  };
 
   const { engine, view, error, retry } = useEngine(mode);
   const [target, setTarget] = useState<DirectoryRow | null>(null);
@@ -292,7 +300,17 @@ export default function AppView() {
       return false;
     }
   })();
-  const firstPair = view.matches[0] ? view.pairs.find((pr) => pr.handle === view.matches[0]) : undefined;
+  // The guide's "first match" is the first one this seat got, not whichever the list happens to put first: engines list
+  // matches in room order, so a later match can sort ahead of it. Remembered per seat while it stays a match.
+  const firstBy = useRef(new Map<string, string>());
+  const seatKey = `${mode}:${view.me}`;
+  let firstMatch = firstBy.current.get(seatKey);
+  if (!firstMatch || !view.matches.includes(firstMatch)) {
+    firstMatch = view.matches[0];
+    if (firstMatch) firstBy.current.set(seatKey, firstMatch);
+    else firstBy.current.delete(seatKey);
+  }
+  const firstPair = firstMatch ? view.pairs.find((pr) => pr.handle === firstMatch) : undefined;
   const guide = !guideDismissed && !firstPair?.mineSent;
   const hideGuide = () => {
     if (!guideKey) return;
@@ -307,6 +325,8 @@ export default function AppView() {
   };
   const [toast, setToast] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  // "Keep my seat" puts focus back on the "Start over" button it came from, not on <body>.
+  const refocusReset = useRef(false);
   const [shareOpen, setShareOpen] = useState(false);
   const mobile = useMedia('(max-width: 760px)');
   const shellShown = joined || (isLive && spectate);
@@ -324,9 +344,16 @@ export default function AppView() {
   // search once it settles) replaces the current entry, so Back is never a profile closing or a letter typed.
   const watching = isLive && spectate && !joined;
   watchingRef.current = watching;
+  // Starting or stopping watching the live room is a new screen (the room, or the front door), so it is one history
+  // step: Back returns to the screen before. The move sets this just before it happens; the effect below spends it.
+  const pushUrl = useRef(false);
   useEffect(() => {
     const next = urlFor({ mode, watch: watching, page, pair, u: profileFor ?? want, q: filter.query });
-    if (next !== window.location.pathname + window.location.search) window.history.replaceState({}, '', next);
+    if (next !== window.location.pathname + window.location.search) {
+      if (pushUrl.current) window.history.pushState({ cleave: 1 }, '', next);
+      else window.history.replaceState(window.history.state, '', next);
+    }
+    pushUrl.current = false;
   }, [mode, watching, page, pair, profileFor, want, filter.query]);
 
   // Back and Forward: the page and pair come from the URL again, and so does an open profile.
@@ -341,6 +368,8 @@ export default function AppView() {
         return p;
       });
       setPairState(h);
+      // Watching the live room, or at its front door: as that entry was. (A member's own URL never says watch=1.)
+      setSpectate(new URLSearchParams(window.location.search).get('watch') === '1');
       const u = new URLSearchParams(window.location.search).get('u');
       if (u && /^[a-z0-9_.-]{2,24}$/.test(u)) setWant(u);
       else setProfileFor(null);
@@ -371,6 +400,7 @@ export default function AppView() {
 
   /** A visitor without a seat wants to seal for `h`: join first, then come back to their profile. */
   const joinFor = (h: string) => {
+    if (watching) pushUrl.current = true;
     setProfileFor(null);
     setWant(h);
     writeJoinFor(h);
@@ -416,9 +446,15 @@ export default function AppView() {
   }, [joined, view.ready, view.me, view.matches]);
 
   // Someone sealed for you: say so, briefly, without a name (there isn't one to say).
-  // Switching seats in the Sandbox is not news, so it never raises the toast.
+  // Switching seats in the Sandbox is not news, so it never raises the toast. Seals can arrive in a burst (the Sandbox's
+  // cast notices a newcomer within a minute), so one toast speaks for a burst: while it is up, a new seal updates its
+  // count in place, and after it goes, nothing new pops up for TOAST_QUIET. It never appears over an open sheet or the
+  // reveal, or while you're typing. The count itself is always on the Matches page.
   const lastCount = useRef<{ me: string; n: number } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  const toastAt = useRef(-Infinity);
+  const toastUp = useRef(false);
+  toastUp.current = toast !== null;
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   useEffect(() => {
     if (!joined || !view.ready) {
@@ -427,11 +463,19 @@ export default function AppView() {
     }
     const prev = lastCount.current;
     lastCount.current = { me: view.me, n: view.sealedForMe };
-    if (prev && prev.me === view.me && view.sealedForMe > prev.n) {
-      setToast(view.sealedForMe === 1 ? 'Someone sealed a half for you.' : `${view.sealedForMe} people have sealed for you.`);
-      window.clearTimeout(toastTimer.current);
-      toastTimer.current = window.setTimeout(() => setToast(null), 4200);
+    if (!prev || prev.me !== view.me || view.sealedForMe <= prev.n) return;
+    const msg = view.sealedForMe === 1 ? 'Someone sealed a half for you.' : `${view.sealedForMe} people have sealed for you.`;
+    if (toastUp.current) {
+      setToast(msg);
+      return;
     }
+    const a = document.activeElement;
+    const typing = a instanceof HTMLElement && (a.isContentEditable || a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(button|checkbox|radio|range|file|submit|reset)$/.test((a as HTMLInputElement).type)));
+    if (typing || document.querySelector('.sheet-backdrop, .reveal') || Date.now() - toastAt.current < TOAST_QUIET) return;
+    toastAt.current = Date.now();
+    setToast(msg);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3000);
   }, [joined, view.ready, view.me, view.sealedForMe]);
 
   // Sandbox: the seat you took. When you sit in another member's seat, every page says so.
@@ -557,6 +601,7 @@ export default function AppView() {
         want={want}
         onWatch={() => {
           // Watching shows the profile you came for again, without the seal.
+          if (isLive && !joined) pushUrl.current = true;
           writeJoinFor(null);
           setSpectate(true);
           window.scrollTo({ top: 0 });
@@ -574,7 +619,10 @@ export default function AppView() {
   const notesWaiting = pairs.filter((p) => p.theirsIn && !p.mineSent).length;
   const unread = unreadTotal(view);
   const cur = PAGES.find((p) => p.k === page)!;
-  const takeSeat = () => setSpectate(false);
+  const takeSeat = () => {
+    if (watching) pushUrl.current = true;
+    setSpectate(false);
+  };
   openPairRef.current = openPair;
   // A phone can't take a Live seat: Lace is a desktop extension. It gets "send this to my computer" instead.
   const noLaceHere = isLive && touchFirst() && (live?.wallet ?? 'no-wallet') === 'no-wallet';
@@ -637,7 +685,7 @@ export default function AppView() {
   const watchBanner = isLive && !joined && (
     <div className="watch-banner">
       <span>
-        <span className="pulse-dot" /> You’re watching the live room. Take a seat to seal.
+        <span className={`pulse-dot${live?.stale ? ' is-idle' : ''}`} /> You’re watching the live room. Take a seat to seal.
       </span>
       <button className="btn solid sm" onClick={takeSeat}>
         Take a seat <Arrow />
@@ -782,7 +830,7 @@ export default function AppView() {
   const roomPage = (
     <>
       {linkNoteEl}
-      {joined && guide && view.ready && <NextStep view={view} isLive={isLive} onDismiss={hideGuide} onOpenPair={openPair} onShare={() => setShareOpen(true)} />}
+      {joined && guide && view.ready && <NextStep view={view} first={firstMatch} isLive={isLive} onDismiss={hideGuide} onOpenPair={openPair} onShare={() => setShareOpen(true)} />}
       {directory}
     </>
   );
@@ -1046,7 +1094,17 @@ export default function AppView() {
           )}
           {isLive && !joined && <RestoreKey engine={engine} />}
           {!isLive && joined && !confirmReset && (
-            <button className="btn sm" onClick={() => setConfirmReset(true)} disabled={!view.ready || view.busy}>
+            <button
+              className="btn sm"
+              ref={(el) => {
+                if (el && refocusReset.current) {
+                  refocusReset.current = false;
+                  el.focus();
+                }
+              }}
+              onClick={() => setConfirmReset(true)}
+              disabled={!view.ready || view.busy}
+            >
               Start over
             </button>
           )}
@@ -1075,7 +1133,14 @@ export default function AppView() {
               >
                 Start over
               </button>
-              <button type="button" className="btn sm ghost" onClick={() => setConfirmReset(false)}>
+              <button
+                type="button"
+                className="btn sm ghost"
+                onClick={() => {
+                  refocusReset.current = true;
+                  setConfirmReset(false);
+                }}
+              >
                 Keep my seat
               </button>
             </div>
@@ -1160,9 +1225,16 @@ export default function AppView() {
           <p className="seats-note">Every member’s device lives in this tab, so you can sit in their seat and see exactly what they see. On Preview you only ever hold your own key.</p>
           <LayoutGroup id="seats">
             <div className="seats">
-              {[...view.seats].sort((a, b) => Number(b.handle === home) - Number(a.handle === home)).map((s) => (
-                <button key={s.handle} className={`seat-chip${s.handle === view.me ? ' is-on' : ''}`} onClick={() => engine?.actAs(s.handle)} disabled={!view.ready || view.busy}>
-                  {s.handle === view.me && <motion.span layoutId="seat-on" className="seat-chip-bg" transition={SPRING} />}
+              {/* Chain view: which seat is this device's (the highlighted chip, and yours listed first) is not on the
+                  ledger, so every chip looks the same and they keep the room's order. The handles are public. */}
+              {(chainView.on ? view.seats : [...view.seats].sort((a, b) => Number(b.handle === home) - Number(a.handle === home))).map((s) => (
+                <button
+                  key={s.handle}
+                  className={`seat-chip${s.handle === view.me && !chainView.on ? ' is-on' : ''}`}
+                  onClick={() => engine?.actAs(s.handle)}
+                  disabled={!view.ready || view.busy}
+                >
+                  {s.handle === view.me && !chainView.on && <motion.span layoutId="seat-on" className="seat-chip-bg" transition={SPRING} />}
                   <span>@{s.handle}</span>
                 </button>
               ))}
@@ -1202,7 +1274,7 @@ export default function AppView() {
             room={ROOM}
             onOpen={openChat}
             onAutoOpen={(h) => go('messages', h, { replace: true })}
-            onBack={() => go('messages', null)}
+            onBack={backToList}
             onOpenPair={openPair}
             onRoom={() => go('room')}
           />

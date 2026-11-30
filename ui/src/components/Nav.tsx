@@ -106,7 +106,8 @@ function isActive(href: string, path: string) {
 
 export function Nav() {
   const path = usePath();
-  const onApp = path.startsWith('/app');
+  // The app itself, not /apple or a 404 under /app/: those still offer Launch app.
+  const onApp = path === '/app' || path === '/app/';
   const { scrollY } = useScroll();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);

@@ -11,12 +11,15 @@ const TIP_PICKS = ['acme', 'quietledger'];
 
 export function NextStep({
   view,
+  first,
   isLive,
   onDismiss,
   onOpenPair,
   onShare,
 }: {
   view: EngineView;
+  /** Your first match: the one the guide is about, even after later ones arrive. Defaults to the list's first. */
+  first?: string;
   isLive: boolean;
   onDismiss: () => void;
   onOpenPair: (h: string) => void;
@@ -26,6 +29,7 @@ export function NextStep({
   const noticed = view.sealedForMe > 0;
   const sealed = view.directory.some((d) => d.youSealed) || view.matches.length > 0;
   const matched = view.matches.length > 0;
+  const firstMatch = first && view.matches.includes(first) ? first : view.matches[0];
   const done = [true, noticed, sealed, matched];
   const doneCount = done.filter(Boolean).length;
   // The next thing to do: sealing is up to you, so it comes before waiting to be noticed.
@@ -66,7 +70,7 @@ export function NextStep({
           t: `It’s mutual with`,
           d: 'You both sealed, so only the two of you can see it. Your notes are waiting.',
           cta: (
-            <button className="btn sm accent" onClick={() => onOpenPair(view.matches[0]!)}>
+            <button className="btn sm accent" onClick={() => onOpenPair(firstMatch!)}>
               Open your notes
             </button>
           ),
@@ -94,7 +98,7 @@ export function NextStep({
               {matched && (
                 <>
                   {' '}
-                  <span data-seal>@{view.matches[0]}</span>
+                  <span data-seal>@{firstMatch}</span>
                 </>
               )}
             </p>

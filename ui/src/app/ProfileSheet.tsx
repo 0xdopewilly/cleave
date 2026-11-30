@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { EASE_OUT } from '../lib/motion';
+import { useChainView } from '../lib/chain';
 import { Arrow } from '../components/Brand';
 import { HalfGlyph, ProfileCard } from './bits';
 import { Sheet, SheetHead } from './Sheet';
@@ -125,6 +126,9 @@ function Body({
 }) {
   const profile = profileOf(r.profile);
   const sealedOnly = r.youSealed && !r.mutual;
+  // The ledger can't tell how this device relates to a member (sealed for, matched, or the seat itself), so chain view
+  // shows every profile the same way: one hatched status line, no actions whose presence would tell them apart.
+  const veil = useChainView().on && joined;
   const [draft, setDraft] = useState<Note | undefined>(() => engine?.draftNote(r.handle));
   const [draftFile, setDraftFile] = useState<Attachment | undefined>(() => engine?.draftFile(r.handle));
   const [editing, setEditing] = useState<Note | null>(null);
@@ -162,14 +166,21 @@ function Body({
       {/* A visitor from a link sees which room this is. A Sandbox seat of your own has no live link to copy; the
           cast's handles do (the open room is seeded with the same cast). */}
       <SheetHead
-        label={!joined ? <RoomLabel room={room} /> : r.isYou ? 'Your profile' : 'Member'}
+        label={!joined ? <RoomLabel room={room} /> : r.isYou && !veil ? 'Your profile' : 'Member'}
         onClose={onClose}
         actions={isLive || isCast(r.handle) ? <CopyProfileLink handle={r.handle} /> : undefined}
       />
 
-      <ProfileCard handle={r.handle} profile={profile} fp={r.fp} you={r.isYou} mutual={r.mutual} />
+      <ProfileCard handle={r.handle} profile={profile} fp={r.fp} you={r.isYou && !veil} mutual={r.mutual && !veil} />
 
-      {(r.mutual || sealedOnly) && (
+      {veil ? (
+        <p className="psheet-status" data-seal title="Not on the ledger">
+          <span className="sr-only">Not on the ledger</span>
+          <span aria-hidden>
+            <HalfGlyph state="half" /> Your seals and matches stay on this device.
+          </span>
+        </p>
+      ) : (r.mutual || sealedOnly) && (
         // Your seal and a match are this device's knowledge, not the ledger's: chain view hatches them.
         <p className={`psheet-status${r.mutual ? ' is-mutual' : ''}`} data-seal>
           <HalfGlyph state={r.mutual ? 'mutual' : 'half'} />
@@ -177,7 +188,7 @@ function Body({
         </p>
       )}
 
-      {sealedOnly && (
+      {sealedOnly && !veil && (
         <section className="psheet-note" aria-label="Your note">
           <div className="card-head">
             <span className="label">Your note</span>
@@ -228,7 +239,7 @@ function Body({
       )}
 
       <div className="psheet-acts">
-        {r.isYou ? (
+        {veil ? null : r.isYou ? (
           <button className="btn solid" onClick={onEditMe}>
             Edit your profile <Arrow />
           </button>

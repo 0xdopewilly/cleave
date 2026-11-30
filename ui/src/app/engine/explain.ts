@@ -118,6 +118,8 @@ function explainConnect(chain: Link[], msg: string): string {
   if (code === 'Disconnected' || /disconnected/i.test(msg)) return 'Lace closed the connection. Press Connect Lace again.';
   if (/still syncing|syncing/i.test(msg)) return 'Lace is still syncing. Wait until it’s done, then press Connect Lace again.';
   if (code === 'InternalError') return `Lace couldn’t connect right now.${laceSaid(chain)} Open Lace, let it finish loading, then press Connect Lace again.`;
+  if (code === 'InvalidRequest')
+    return `Lace turned the connection request down.${laceSaid(chain)} Check that Lace is set to Midnight Preview, then press Connect Lace again.`;
   const c = shortCode(chain);
   return `Lace couldn’t connect. Press Connect Lace to try again.${c ? ` (${c})` : ''}`;
 }

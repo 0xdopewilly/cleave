@@ -116,7 +116,10 @@ describe('explain: Lace', () => {
   it('connect: wrong network, internal error and an unknown failure', () => {
     expect(explain(new Error('Network mismatch: wallet is on preprod'), { phase: 'connect' })).toMatch(/switch Midnight to Preview/);
     expect(explain(lace('InternalError', 'Something broke'), { phase: 'connect' })).toMatch(/Lace said: “Something broke”/);
-    expect(explain(lace('InvalidRequest', 'x'), { phase: 'connect' })).toBe('Lace couldn’t connect. Press Connect Lace to try again. (InvalidRequest)');
+    expect(explain(lace('InvalidRequest', 'Bad network id'), { phase: 'connect' })).toBe(
+      'Lace turned the connection request down. Lace said: “Bad network id” Check that Lace is set to Midnight Preview, then press Connect Lace again.',
+    );
+    expect(explain(lace('SomethingNew', 'x'), { phase: 'connect' })).toBe('Lace couldn’t connect. Press Connect Lace to try again. (SomethingNew)');
   });
 
   it('an InternalError during a transaction is a sentence, not "InternalError: …"', () => {

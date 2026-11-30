@@ -365,9 +365,10 @@ ol {
 /* Marked [data-seal] by shared components but public in most places: handles in directory rows, profile cards and the
    profile preview, and avatars (a handle's initials). Private contexts hatch them again below. */
 html[data-chain='on'] [data-seal]:not(.app-ava, :is(.dir-handle, .pprev-h, .pf-handle) > *),
-html[data-chain='on'] :is(.pair, .plist, .mrow, .convo, .side-me, .seat-away, .reveal, .msgs-note, .seal-sheet, .stamp-sheet) :is(.app-ava, .pf-handle > *)[data-seal],
-/* The pair page's two profile cards are the match itself: everything that names either side is hatched. */
-html[data-chain='on'] .pair :is(.pf-fp, .pf-headline, .pf-about, .pf-card .ot-chips, .pf-card a, .demo-tag),
+html[data-chain='on'] :is(.pair, .plist, .mrow, .convo, .side-me, .seat-away, .reveal, .msgs-note, .seal-sheet, .stamp-sheet, .seat-prof) :is(.app-ava, .pf-handle > *, .pprev-h > *)[data-seal],
+/* The pair page's two profile cards are the match itself: everything that names either side is hatched. The Seat
+   page's "Your profile" card names the member on this device, as the key, share link and sidebar beside it do. */
+html[data-chain='on'] :is(.pair, .seat-prof) :is(.pf-fp, .pf-headline, .pf-about, .pf-card .ot-chips, .pf-card a, .demo-tag),
 /* Contacts in notes, and "you" tags: which member is on this device is not on the ledger. */
 html[data-chain='on'] :is(.pair-contact, .cnote-reach) .copy-chip,
 html[data-chain='on'] .you-tag {
@@ -387,7 +388,7 @@ html[data-chain='on'] .you-tag {
 }
 /* Inside a hatched block, nothing shows through: nested text, icons, chips and buttons all go. */
 html[data-chain='on'] [data-seal]:not(.app-ava, :is(.dir-handle, .pprev-h, .pf-handle) > *) *,
-html[data-chain='on'] .pair :is(.pf-fp, .pf-headline, .pf-about, .pf-card .ot-chips, .pf-card a, .demo-tag) *,
+html[data-chain='on'] :is(.pair, .seat-prof) :is(.pf-fp, .pf-headline, .pf-about, .pf-card .ot-chips, .pf-card a, .demo-tag) *,
 html[data-chain='on'] :is(.pair-contact, .cnote-reach) .copy-chip * {
   color: transparent !important;
   background: transparent !important;
@@ -395,7 +396,7 @@ html[data-chain='on'] :is(.pair-contact, .cnote-reach) .copy-chip * {
   box-shadow: none !important;
 }
 /* Hatched avatars stay discs. */
-html[data-chain='on'] :is(.pair, .plist, .mrow, .convo, .side-me, .seat-away, .reveal, .msgs-note, .seal-sheet, .stamp-sheet) .app-ava[data-seal] {
+html[data-chain='on'] :is(.pair, .plist, .mrow, .convo, .side-me, .seat-away, .reveal, .msgs-note, .seal-sheet, .stamp-sheet, .seat-prof) .app-ava[data-seal] {
   border-radius: 50%;
 }
 /* Rows and rings that say "mutual" or "you" by their colour alone go plain too. */

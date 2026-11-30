@@ -5,6 +5,7 @@ import { Nav } from './components/Nav';
 import { ChainViewProvider } from './lib/chain';
 import { navigate, usePath } from './lib/router';
 import { isFinePointer, prefersReducedMotion } from './lib/motion';
+import { useLaunchReady } from './lib/splash';
 import Landing from './landing/Landing';
 
 // The app talks to Midnight (WASM ledger, proof provider, Lace), so it loads only when /app (or a /u/ profile link) opens.
@@ -32,14 +33,19 @@ function useSmoothScroll() {
   }, []);
 }
 
-/** The app's own pages, and a member's profile link (/u/<handle>), which opens in the app. */
-const isApp = (path: string) => path.startsWith('/app') || path.startsWith('/u/');
+/** A route and the pages under it: /docs and /docs/faq, never /docsx. */
+const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
+
+/** The app (one address: its pages live in the query), and a member's profile link (/u/<handle>), which opens in it. */
+const isApp = (path: string) => path === '/app' || path === '/app/' || path.startsWith('/u/');
 
 /** The website's own pages: the landing page (with its #sections) and the docs. Anything else is a 404. */
-const isSite = (path: string) => path === '/' || path === '/index.html' || path.startsWith('/docs');
+const isSite = (path: string) => path === '/' || path === '/index.html' || under(path, '/docs');
 
 /** A path nobody linked to: say so, and offer the two ways in. */
 function NotFound({ path }: { path: string }) {
+  // An /app… address holds the launch splash (index.html); there is no room to wait for here.
+  useLaunchReady(true);
   useEffect(() => {
     const before = document.title;
     document.title = 'Page not found · Cleave';
@@ -68,7 +74,7 @@ function NotFound({ path }: { path: string }) {
 
 function Page({ path }: { path: string }) {
   if (isApp(path)) return <AppView />;
-  if (path.startsWith('/docs')) return <Docs />;
+  if (under(path, '/docs')) return <Docs />;
   if (!isSite(path)) return <NotFound path={path} />;
   return <Landing />;
 }
@@ -76,7 +82,7 @@ function Page({ path }: { path: string }) {
 export function App() {
   const path = usePath();
   useSmoothScroll();
-  if (path.startsWith('/deck'))
+  if (under(path, '/deck'))
     return (
       <MotionConfig reducedMotion="user">
         <Suspense fallback={null}>

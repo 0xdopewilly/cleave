@@ -2,6 +2,7 @@ import { memo, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Arrow } from '../components/Brand';
 import { EASE_OUT } from '../lib/motion';
+import { useChainView } from '../lib/chain';
 import { HalfGlyph, OpenToChips } from './bits';
 import { RowWho } from './ProfileForm';
 import { profileOf } from './profileKit';
@@ -25,6 +26,8 @@ interface RowProps {
   entry: Entry | undefined;
   /** "Sealed by you" is on. Kept for the row's memo: the rows' public lines stay public, only their status is sealed. */
   sealedView: boolean;
+  /** Chain view: every row's status cell is the same hatched bar, so no row stands out as one you sealed for. */
+  chain: boolean;
   joined: boolean;
   busy: boolean;
   noSlots: boolean;
@@ -34,7 +37,7 @@ interface RowProps {
 }
 
 const DirRow = memo(
-  function DirRow({ r, i, animate, quick, words, entry, joined, busy, noSlots, onOpen, onSeal, onOpenPair }: RowProps) {
+  function DirRow({ r, i, animate, quick, words, entry, chain, joined, busy, noSlots, onOpen, onSeal, onOpenPair }: RowProps) {
     const prof = profileOf(r.profile);
     const hit = aboutHit(prof.about, entry, words);
     return (
@@ -69,7 +72,16 @@ const DirRow = memo(
         <span className="mono dir-key">{r.fp}</span>
         <span className="dir-act" onClick={(e) => e.stopPropagation()}>
           <AnimatePresence mode="popLayout" initial={false}>
-            {r.isYou ? null : r.mutual ? (
+            {chain ? (
+              // The ledger can't tell a row you sealed for from any other, so chain view can't either: one identical
+              // hatched cell on every row (yours too), and no Seal buttons whose absence would point at the rest.
+              <span key="c" className="status-pill dir-veil" data-seal title="Not on the ledger">
+                <span className="sr-only">Not on the ledger</span>
+                <span aria-hidden>
+                  <HalfGlyph state="half" /> Sealed
+                </span>
+              </span>
+            ) : r.isYou ? null : r.mutual ? (
               // Handles and profiles are public; your seal and a match are not, so chain view hatches the status.
               <motion.button key="m" className="status-pill is-mutual" data-seal onClick={() => onOpenPair(r.handle)} initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 24 }}>
                 <HalfGlyph state="mutual" /> Mutual
@@ -105,6 +117,7 @@ const DirRow = memo(
     a.r.isYou === b.r.isYou &&
     a.words === b.words &&
     a.sealedView === b.sealedView &&
+    a.chain === b.chain &&
     a.joined === b.joined &&
     a.busy === b.busy &&
     a.noSlots === b.noSlots &&
@@ -151,7 +164,15 @@ export const Directory = memo(function Directory({
   onOpenPair: (h: string) => void;
 }) {
   const [filter, setFilter] = useState<DirFilter>(initial);
-  const deferred = useDeferredValue(filter);
+  // Chain view hides who you sealed for, so "Sealed by you" goes with it: the chip, its count, and the filter if it
+  // was on (cleared, so turning chain view off doesn't bring back a list of exactly the people you sealed for).
+  const chain = useChainView().on;
+  const unsealed = chain && filter.mine;
+  useEffect(() => {
+    if (unsealed) setFilter((f) => ({ ...f, mine: false }));
+  }, [unsealed]);
+  const shown = unsealed ? { ...filter, mine: false } : filter;
+  const deferred = useDeferredValue(shown);
   const found = useDirFilter(people, deferred);
   const searchRef = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLElement>(null);
@@ -228,12 +249,12 @@ export const Directory = memo(function Directory({
       )}
       {ready && people.length > 0 && (
         <DirTools
-          filter={filter}
+          filter={shown}
           onChange={setFilter}
           options={found.options}
           tags={found.tags}
           mineCount={found.mineCount}
-          showMine={joined && (found.mineCount > 0 || filter.mine)}
+          showMine={!chain && joined && (found.mineCount > 0 || filter.mine)}
           shown={found.rows.length}
           total={people.length}
           active={found.active}
@@ -299,6 +320,7 @@ export const Directory = memo(function Directory({
           words={found.words}
           entry={found.index.get(r.handle)}
           sealedView={deferred.mine}
+          chain={chain}
           joined={joined}
           busy={busy}
           noSlots={noSlots}

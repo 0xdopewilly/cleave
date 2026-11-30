@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type PanInfo } from 'motion/react';
 import { EASE_OUT } from '../lib/motion';
 
@@ -20,6 +20,9 @@ export function useNarrow() {
 }
 
 const OUT = [0.65, 0, 0.35, 1] as const;
+
+/** For this long after a sheet opens, a tap on its backdrop doesn’t close it (ms): a double-click’s second half. */
+const OPEN_GRACE = 500;
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -48,9 +51,17 @@ export function Sheet({
   const narrow = useNarrow();
   const drawer = variant === 'drawer' && !narrow;
   const box = useRef<HTMLDivElement>(null);
-  // The latest values, so the key handler below is installed once per opening.
-  const latest = useRef({ locked, onClose });
-  latest.current = { locked, onClose };
+  // The latest values, so the key handler below is installed once per opening. A closing sheet is still on screen
+  // while it animates out, and its handlers are the ones from when it was open: they read `open` from here.
+  const latest = useRef({ locked, onClose, open });
+  latest.current = { locked, onClose, open };
+  // When this opening began: the second click of a double-click that opened the sheet must not close it again.
+  const openedAt = useRef(0);
+
+  // Noted as the sheet is committed, before any further event can reach it (a passive effect can run a frame later).
+  useLayoutEffect(() => {
+    if (open) openedAt.current = performance.now();
+  }, [open]);
 
   // A modal dialog: focus moves in when it opens, Tab and Shift+Tab stay inside, Escape closes it (unless a proof
   // is running), and focus goes back to what opened it.
@@ -106,24 +117,25 @@ export function Sheet({
     if (!locked && (info.offset.y > 110 || info.velocity.y > 600)) onClose();
   };
 
+  // Leaving, the sheet takes no taps (they fall to the backdrop, which ignores them); a sheet reopened mid-exit takes them again.
   const motionProps = narrow
     ? {
         initial: { y: '100%' },
-        animate: { y: '0%' },
-        exit: { y: '100%', transition: { duration: 0.35, ease: OUT } },
+        animate: { y: '0%', pointerEvents: 'auto' as const },
+        exit: { y: '100%', pointerEvents: 'none' as const, transition: { duration: 0.35, ease: OUT } },
         transition: { duration: 0.55, ease: EASE_OUT },
       }
     : drawer
       ? {
           initial: { x: '104%' },
-          animate: { x: '0%' },
-          exit: { x: '104%', transition: { duration: 0.32, ease: OUT } },
+          animate: { x: '0%', pointerEvents: 'auto' as const },
+          exit: { x: '104%', pointerEvents: 'none' as const, transition: { duration: 0.32, ease: OUT } },
           transition: { type: 'spring' as const, stiffness: 340, damping: 36 },
         }
       : {
           initial: { opacity: 0, y: 28, scale: 0.97 },
-          animate: { opacity: 1, y: 0, scale: 1 },
-          exit: { opacity: 0, y: 16, scale: 0.98, transition: { duration: 0.22 } },
+          animate: { opacity: 1, y: 0, scale: 1, pointerEvents: 'auto' as const },
+          exit: { opacity: 0, y: 16, scale: 0.98, pointerEvents: 'none' as const, transition: { duration: 0.22 } },
           transition: { type: 'spring' as const, stiffness: 380, damping: 32 },
         };
 
@@ -134,10 +146,17 @@ export function Sheet({
           className={`sheet-backdrop${drawer ? ' is-drawer' : ''}`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          // A closing backdrop must not swallow the next tap while it fades.
-          exit={{ opacity: 0, pointerEvents: 'none' }}
+          // While it fades out, the backdrop still takes taps and does nothing with them: the second click of a
+          // double-click on "Back to the room" or "Seal a half" must not reach the row or the tab bar underneath. The
+          // sheet itself stops taking taps as it leaves (its exit), so they land here. A tap in the first moments after
+          // opening is the rest of the double-click that opened it, not a request to close.
+          exit={{ opacity: 0 }}
           transition={{ duration: 0.3 }}
-          onClick={() => !locked && onClose()}
+          onClick={() => {
+            const l = latest.current;
+            if (!l.open || l.locked || performance.now() - openedAt.current < OPEN_GRACE) return;
+            l.onClose();
+          }}
         >
           <motion.div
             ref={box}

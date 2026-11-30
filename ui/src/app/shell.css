@@ -1220,20 +1220,10 @@
   max-width: min(440px, calc(100vw - 48px));
 }
 
-/* While a sheet or the reveal is open: a phone's bottom sheet owns the bottom of the screen, so the toast moves to the
-   top edge; a desktop drawer owns the right edge, so it moves to the left of the page. */
-html:has(.sheet-backdrop, .reveal) .app.shell.is-mobile .toast {
-  top: calc(8px + env(safe-area-inset-top));
-  bottom: auto;
-}
-html:has(.sheet-backdrop.is-drawer) .app.shell:not(.is-mobile) .toast {
-  right: auto;
-  left: calc(252px + 24px);
-}
-@media (max-width: 1000px) {
-  html:has(.sheet-backdrop.is-drawer) .app.shell:not(.is-mobile) .toast {
-    left: calc(212px + 16px);
-  }
+/* While a sheet or the reveal is open, the toast stays out of the way: it would sit on the sheet's own controls. The
+   count it carries is on the Matches page. */
+html:has(.sheet-backdrop, .reveal) .app.shell .toast {
+  visibility: hidden;
 }
 
 /* A conversation's composer owns the bottom of the screen: the toast rises above it. */
@@ -1312,7 +1302,8 @@ html:has(.sheet-backdrop.is-drawer) .app.shell:not(.is-mobile) .toast {
     display: none;
   }
 }
-@media (max-width: 370px) {
+/* Phone widths: the room's name needs the room, so the switch is just its track (it has an aria-label and a title). */
+@media (max-width: 430px) {
   .m-bar .chain-switch::before {
     content: none;
   }

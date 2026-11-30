@@ -60,6 +60,8 @@ const INDEXER_WS = 'wss://indexer.preview.midnight.network/api/v4/graphql/ws';
 const POLL_MS = 8_000;
 /** Polls in a row that may fail before the view says it is not updating. */
 const STALE_AFTER = 3;
+/** How long a page that found no wallet keeps looking for Lace to inject. */
+const WALLET_WATCH_MS = 30_000;
 /** How long to wait for Lace's connect window before offering a retry. The request stays live, so a late approval still lands. */
 const CONNECT_PATIENCE_MS = 25_000;
 /** Lace's background worker falls asleep after ~30 s of silence, and then has to wake and re-sync before its window can draw. A light call every 20 s keeps it awake while this tab is open. */
@@ -412,6 +414,7 @@ export class LiveEngine implements Engine {
   private beat = 0;
   private connectAttempt = 0;
   private connectTimer = 0;
+  private walletWatch = 0;
   private status: LiveStatus;
   private view: EngineView;
   /** This key's conversations. Made when the first match needs one, dropped with the key. */
@@ -463,13 +466,15 @@ export class LiveEngine implements Engine {
     });
     // A desktop browser with Lace: fetch the wallet half now, so Connect doesn't wait for it. A phone never does.
     if (findWallet()) void loadWalletModule().catch(() => {});
-    // Lace injects window.midnight a moment after page load.
-    window.setTimeout(() => {
-      if (this.status.wallet === 'no-wallet' && findWallet()) {
-        this.patch({ wallet: 'disconnected' });
-        void loadWalletModule().catch(() => {});
-      }
-    }, 1200);
+    // Lace injects window.midnight a moment after page load, and on a cold start that can take several seconds:
+    // keep looking for a while, and again whenever the tab comes back into focus.
+    if (this.status.wallet === 'no-wallet') {
+      const until = Date.now() + WALLET_WATCH_MS;
+      this.walletWatch = window.setInterval(() => {
+        if (this.checkWallet() || Date.now() > until) window.clearInterval(this.walletWatch);
+      }, 1000);
+      window.addEventListener('focus', this.checkWallet);
+    }
     window.addEventListener('storage', this.onStorage);
     window.addEventListener('beforeunload', this.onBeforeUnload);
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -506,6 +511,8 @@ export class LiveEngine implements Engine {
     window.clearInterval(this.timer);
     window.clearInterval(this.beat);
     window.clearTimeout(this.connectTimer);
+    window.clearInterval(this.walletWatch);
+    window.removeEventListener('focus', this.checkWallet);
     window.removeEventListener('storage', this.onStorage);
     window.removeEventListener('beforeunload', this.onBeforeUnload);
     document.removeEventListener('visibilitychange', this.onVisibility);
@@ -541,7 +548,17 @@ export class LiveEngine implements Engine {
     const hidden = document.visibilityState === 'hidden';
     if (hidden === this.hidden) return;
     this.hidden = hidden;
+    if (!hidden) this.checkWallet();
     this.schedule(!hidden);
+  };
+
+  /** No wallet yet: has Lace injected since? Returns true once there's nothing left to look for. */
+  private checkWallet = (): boolean => {
+    if (this.status.wallet !== 'no-wallet') return true;
+    if (!findWallet()) return false;
+    this.patch({ wallet: 'disconnected' });
+    void loadWalletModule().catch(() => {});
+    return true;
   };
 
   /** While a transaction is being proved or sent, closing the tab would lose it: ask first. */
@@ -869,7 +886,7 @@ export class LiveEngine implements Engine {
         id: ++this.feedId,
         block: a.block,
         circuit: a.entryPoint as CircuitName,
-        bits: [{ label: 'earlier move · tx', hex: shortHex(a.tx) }],
+        bits: [{ label: 'tx', hex: shortHex(a.tx) }],
         mine: false,
         history: true,
         tx: a.tx,
